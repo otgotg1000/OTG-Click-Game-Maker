@@ -1,0 +1,6 @@
+{
+  "name": "StageCraft Studio",
+  "description": "An offline no-code game engine for building management, agency, and visual dialogue games with one-click HTML5 ZIP export for itch.io.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

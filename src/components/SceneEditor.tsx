@@ -1,0 +1,4986 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  BarChart3,
+  Box,
+  ChevronDown,
+  ChevronRight,
+  Clipboard,
+  ClipboardPaste,
+  Copy,
+  Download,
+  Eye,
+  FolderKanban,
+  GitBranch,
+  Globe,
+  GripVertical,
+  Image as ImageIcon,
+  Layers,
+  ListTree,
+  MessageSquare,
+  Music,
+  PackagePlus,
+  Palette,
+  Play,
+  Plus,
+  Redo2,
+  Search,
+  Sliders,
+  Timer,
+  Trash2,
+  Trophy,
+  Undo2,
+  Upload,
+  Users,
+  Zap,
+} from 'lucide-react';
+import { ARTWORK_GALLERY } from '../engine/assets';
+import {
+  copyEventToTarget,
+  duplicateSceneWithNewIds,
+  getArrayFieldKeys,
+  getImageDisplayDimensions,
+  getImageObjectFitCss,
+  getImageObjectPositionCss,
+  getImageRadiusCss,
+  moveItemInList,
+} from '../engine/logic';
+import type { ImageOrientation } from '../engine/logic';
+import { STUDIO_THEMES } from '../engine/studioThemes';
+import {
+  cloneWidgetTreeWithNewIds,
+  computeSceneFlowGraph,
+  duplicateWidgetInTree,
+  findWidgetById,
+  insertWidgetIntoTree,
+  moveWidgetByDrag,
+  moveWidgetInTree,
+  removeWidgetFromTree,
+  updateWidgetInTree,
+} from '../engine/treeUtils';
+import { isContainerWidget } from '../engine/types';
+import type {
+  CharacterSlot,
+  ChoiceMenuOption,
+  ConditionOperator,
+  GalleryItemDef,
+  GameEvent,
+  GameProject,
+  GameScene,
+  ImageHotspot,
+  JukeboxTrackDef,
+  ParticleEffectType,
+  SceneTransitionType,
+  SceneWidget,
+  StudioThemeId,
+  WidgetAnimationType,
+  WidgetPrefab,
+} from '../engine/types';
+import { WIDGET_CATALOG } from '../engine/widgetCatalog';
+import { DialogueTreeEditor } from './DialogueTreeEditor';
+import { EventSheetEditor } from './EventSheetEditor';
+import { ImageDisplayControls } from './ImageDisplayControls';
+import { InsertVariableButton } from './InsertVariableButton';
+import { SafeImage } from './SafeImage';
+
+interface SceneEditorProps {
+  project: GameProject;
+  selectedSceneId: string;
+  onSelectScene: (sceneId: string) => void;
+  onUpdateProject: (updater: (prev: GameProject) => GameProject) => void;
+  onPlayScene: (sceneId: string) => void;
+  onQuickExportZip: () => void;
+  exportingZip: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  copiedWidget: SceneWidget | null;
+  onCopyWidget: (w: SceneWidget | null) => void;
+  onOpenQuickSearch?: () => void;
+  onOpenProjectManager?: () => void;
+  projectCount?: number;
+  studioTheme?: StudioThemeId;
+  onChangeStudioTheme?: (theme: StudioThemeId) => void;
+  externalJump?: {
+    nonce: number;
+    widgetId?: string | null;
+    centerMode?: 'layout' | 'events' | 'global_events' | 'dialogue_tree';
+  } | null;
+}
+
+export function SceneEditor({
+  project,
+  selectedSceneId,
+  onSelectScene,
+  onUpdateProject,
+  onPlayScene,
+  onQuickExportZip,
+  exportingZip,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  copiedWidget,
+  onCopyWidget,
+  onOpenQuickSearch,
+  onOpenProjectManager,
+  projectCount,
+  studioTheme = 'dark',
+  onChangeStudioTheme,
+  externalJump,
+}: SceneEditorProps) {
+  const [leftTab, setLeftTab] = useState<'scenes' | 'outline' | 'widgets' | 'prefabs'>('scenes');
+  const [centerMode, setCenterMode] = useState<'layout' | 'events' | 'global_events' | 'dialogue_tree' | 'flow_map'>('layout');
+  const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
+  const [collapsedOutlineIds, setCollapsedOutlineIds] = useState<Record<string, boolean>>({});
+  const [widgetSearch, setWidgetSearch] = useState('');
+  const [prefabToast, setPrefabToast] = useState<string>('');
+  const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; pos: 'before' | 'inside' | 'after' } | null>(null);
+  const [confirmDeleteSceneId, setConfirmDeleteSceneId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!externalJump) return;
+    if (externalJump.centerMode) setCenterMode(externalJump.centerMode);
+    if (externalJump.widgetId !== undefined) {
+      setSelectedWidgetId(externalJump.widgetId);
+      if (externalJump.widgetId) {
+        window.setTimeout(() => {
+          const el = document.querySelector(`[data-widget-card="${externalJump.widgetId}"]`);
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 80);
+      }
+    }
+  }, [externalJump]);
+
+  const resolvePreviewImage = (rawUrl?: string, fallback?: string): string => {
+    if (!rawUrl) return fallback ?? ARTWORK_GALLERY[0].url;
+    if (rawUrl.startsWith('asset:')) {
+      const id = rawUrl.slice(6).trim();
+      const asset = (project.imageAssets ?? []).find((a) => a.id === id);
+      if (asset?.dataUrl) return asset.dataUrl;
+    }
+    if (rawUrl.includes('{{')) return fallback ?? ARTWORK_GALLERY[0].url;
+    return rawUrl;
+  };
+
+  const activeScene: GameScene =
+    project.scenes.find((s) => s.id === selectedSceneId) ?? project.scenes[0];
+
+  const selectedWidget: SceneWidget | null = selectedWidgetId
+    ? findWidgetById(activeScene.widgets, selectedWidgetId)
+    : null;
+
+  const activeContainerId =
+    selectedWidget && isContainerWidget(selectedWidget.type) ? selectedWidget.id : null;
+
+  const updateActiveScene = (updater: (scene: GameScene) => GameScene) => {
+    onUpdateProject((prev) => ({
+      ...prev,
+      scenes: prev.scenes.map((s) => (s.id === activeScene.id ? updater(s) : s)),
+    }));
+  };
+
+  const updateSelectedWidget = (updater: (widget: SceneWidget) => SceneWidget) => {
+    if (!selectedWidgetId) return;
+    updateActiveScene((scene) => ({
+      ...scene,
+      widgets: updateWidgetInTree(scene.widgets, selectedWidgetId, updater),
+    }));
+  };
+
+  const showToast = (msg: string) => {
+    setPrefabToast(msg);
+    window.setTimeout(() => setPrefabToast(''), 3500);
+  };
+
+  const handleCopySelectedWidget = (target?: SceneWidget | null) => {
+    const w = target ?? selectedWidget;
+    if (!w) return;
+    onCopyWidget(JSON.parse(JSON.stringify(w)) as SceneWidget);
+    showToast(`Copied "${w.name}" — switch to any scene and click Paste (Ctrl+V).`);
+  };
+
+  const handlePasteCopiedWidget = () => {
+    if (!copiedWidget) return;
+    const cloned = cloneWidgetTreeWithNewIds(copiedWidget, false);
+    updateActiveScene((s) => ({
+      ...s,
+      widgets: insertWidgetIntoTree(s.widgets, cloned, activeContainerId),
+    }));
+    setSelectedWidgetId(cloned.id);
+    showToast(`Pasted "${cloned.name}" into ${activeContainerId ? selectedWidget?.name : activeScene.name}.`);
+  };
+
+  // Keyboard shortcuts: Ctrl/Cmd+C (Copy), Ctrl/Cmd+V (Paste), Delete/Backspace (Remove selected)
+  useEffect(() => {
+    if (centerMode !== 'layout') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const isMod = e.metaKey || e.ctrlKey;
+      if (isMod && e.key.toLowerCase() === 'c' && selectedWidget) {
+        e.preventDefault();
+        handleCopySelectedWidget(selectedWidget);
+      } else if (isMod && e.key.toLowerCase() === 'v' && copiedWidget) {
+        e.preventDefault();
+        handlePasteCopiedWidget();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedWidget) {
+        e.preventDefault();
+        const delId = selectedWidget.id;
+        updateActiveScene((s) => ({ ...s, widgets: removeWidgetFromTree(s.widgets, delId) }));
+        setSelectedWidgetId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const handleAddScene = () => {
+    const id = `scene_${Date.now().toString(36)}`;
+    const newScene: GameScene = {
+      id,
+      name: `Scene ${project.scenes.length + 1}`,
+      description: 'Custom scene created with universal widgets and events.',
+      transition: 'fade',
+      widgets: [
+        {
+          id: `vbox_${Date.now().toString(36)}`,
+          type: 'vbox',
+          name: 'Main VBox',
+          props: { gap: 12, padding: 20, surface: 'white', visible: true },
+          children: [
+            {
+              id: `txt_${Date.now().toString(36)}`,
+              type: 'text',
+              name: 'Scene Title',
+              props: { text: `Scene ${project.scenes.length + 1}`, textVariant: 'h2', visible: true },
+            },
+          ],
+        },
+      ],
+      events: [],
+    };
+    onUpdateProject((prev) => ({ ...prev, scenes: [...prev.scenes, newScene] }));
+    onSelectScene(id);
+    setSelectedWidgetId(null);
+  };
+
+  const handleDuplicateScene = (sceneId: string) => {
+    const source = project.scenes.find((s) => s.id === sceneId);
+    if (!source) return;
+    const makeId = (prefix: string) =>
+      `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const cloned = duplicateSceneWithNewIds(
+      source,
+      project.scenes.map((s) => s.id),
+      makeId,
+    );
+    onUpdateProject((prev) => {
+      const idx = prev.scenes.findIndex((s) => s.id === sceneId);
+      const next = [...prev.scenes];
+      next.splice(idx >= 0 ? idx + 1 : next.length, 0, cloned);
+      return { ...prev, scenes: next };
+    });
+    onSelectScene(cloned.id);
+    setSelectedWidgetId(null);
+    setConfirmDeleteSceneId(null);
+  };
+
+  const handleMoveScene = (index: number, direction: 'up' | 'down') => {
+    onUpdateProject((prev) => ({
+      ...prev,
+      scenes: moveItemInList(prev.scenes, index, direction),
+    }));
+  };
+
+  const handleCopyEventToTarget = (ev: GameEvent, targetSceneId: string) => {
+    const makeId = (prefix: string) =>
+      `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    onUpdateProject((prev) => copyEventToTarget(prev, ev, targetSceneId, makeId));
+    const destName =
+      targetSceneId === '__global__'
+        ? 'Global Events'
+        : project.scenes.find((s) => s.id === targetSceneId)?.name ?? 'target scene';
+    setPrefabToast(`Copied event "${ev.name}" to ${destName}.`);
+    window.setTimeout(() => setPrefabToast(''), 4000);
+  };
+
+  const handleDeleteScene = (sceneId: string) => {
+    if (project.scenes.length <= 1) return;
+    setConfirmDeleteSceneId(null);
+    onUpdateProject((prev) => {
+      const remaining = prev.scenes.filter((s) => s.id !== sceneId);
+      return {
+        ...prev,
+        startSceneId: prev.startSceneId === sceneId ? remaining[0].id : prev.startSceneId,
+        scenes: remaining,
+      };
+    });
+    if (selectedSceneId === sceneId) {
+      const fallback = project.scenes.find((s) => s.id !== sceneId);
+      if (fallback) onSelectScene(fallback.id);
+    }
+  };
+
+  const handleAddWidget = (templateIndex: number, targetParentId?: string | null) => {
+    const widget = WIDGET_CATALOG[templateIndex].create();
+    const parentId = targetParentId !== undefined ? targetParentId : activeContainerId;
+    updateActiveScene((scene) => ({
+      ...scene,
+      widgets: insertWidgetIntoTree(scene.widgets, widget, parentId),
+    }));
+    setSelectedWidgetId(widget.id);
+    setCenterMode('layout');
+  };
+
+  const handleInsertPrefab = (prefab: WidgetPrefab) => {
+    const inst: SceneWidget = {
+      id: `pf_inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      type: 'prefab_instance',
+      name: prefab.name,
+      props: { prefabId: prefab.id, visible: true },
+    };
+    updateActiveScene((scene) => ({
+      ...scene,
+      widgets: insertWidgetIntoTree(scene.widgets, inst, activeContainerId),
+    }));
+    setSelectedWidgetId(inst.id);
+    setCenterMode('layout');
+  };
+
+  const handleSaveAsPrefab = (widget: SceneWidget) => {
+    const newPrefab: WidgetPrefab = {
+      id: `pf_${Date.now().toString(36)}`,
+      name: `${widget.name} Prefab`,
+      description: `Reusable ${widget.type} saved from ${activeScene.name}.`,
+      rootWidget: JSON.parse(JSON.stringify(widget)) as SceneWidget,
+    };
+    onUpdateProject((prev) => ({
+      ...prev,
+      prefabs: [...(prev.prefabs ?? []), newPrefab],
+    }));
+    setPrefabToast(`Saved "${newPrefab.name}" to Prefabs.`);
+    window.setTimeout(() => setPrefabToast(''), 4000);
+  };
+
+  const handleDeletePrefab = (prefabId: string) => {
+    onUpdateProject((prev) => ({
+      ...prev,
+      prefabs: (prev.prefabs ?? []).filter((p) => p.id !== prefabId),
+    }));
+  };
+
+  const handleCreateEventForWidget = (
+    widget: SceneWidget,
+    triggerOverride?:
+      | 'on_widget_click'
+      | 'on_item_click'
+      | 'on_widget_hover'
+      | 'on_hotspot_click'
+      | 'on_choice_click'
+      | 'on_countdown_end',
+  ) => {
+    const trigType =
+      triggerOverride ??
+      (widget.type === 'data_list' || widget.type === 'item_grid'
+        ? 'on_item_click'
+        : widget.type === 'choice_menu'
+          ? 'on_choice_click'
+          : widget.type === 'countdown_timer'
+            ? 'on_countdown_end'
+            : widget.type === 'image_map'
+              ? 'on_hotspot_click'
+              : 'on_widget_click');
+
+    const newEv: GameEvent = {
+      id: `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      name:
+        trigType === 'on_item_click'
+          ? `When ${widget.name} Item Clicked`
+          : trigType === 'on_choice_click'
+            ? `When ${widget.name} Choice Clicked`
+            : trigType === 'on_countdown_end'
+              ? `When ${widget.name} Finishes`
+              : trigType === 'on_hotspot_click'
+                ? `When ${widget.name} Hotspot Clicked`
+                : trigType === 'on_widget_hover'
+                  ? `When Hovering ${widget.name}`
+                  : `When ${widget.name} Clicked`,
+      enabled: true,
+      trigger: {
+        type: trigType,
+        widgetId: widget.id,
+        ...(trigType === 'on_hotspot_click' ? { hotspotId: widget.props.hotspots?.[0]?.id ?? '' } : {}),
+        ...(trigType === 'on_choice_click' ? { choiceId: widget.props.choiceOptions?.[0]?.id ?? '' } : {}),
+      },
+      conditions: [],
+      actions: [
+        {
+          id: `act_${Date.now().toString(36)}`,
+          type: 'show_notice',
+          messageExpr:
+            trigType === 'on_hotspot_click'
+              ? 'Clicked hotspot: {{@hotspotLabel}}!'
+              : trigType === 'on_choice_click'
+                ? 'Selected choice: {{@choiceLabel}}!'
+                : trigType === 'on_countdown_end'
+                  ? 'Countdown finished!'
+                  : `Triggered from ${widget.name}!`,
+        },
+      ],
+    };
+    updateActiveScene((s) => ({ ...s, events: [...s.events, newEv] }));
+    setCenterMode('events');
+  };
+
+  const handleImageUpload = (file: File, onLoaded: (url: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') onLoaded(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Recursive WYSIWYG renderer for nested universal containers & widgets
+  const renderEditableWidget = (w: SceneWidget, depth = 0): React.ReactNode => {
+    const isSelected = selectedWidgetId === w.id;
+    const isContainer = isContainerWidget(w.type);
+    const linkedEventsCount = activeScene.events.filter((e) => e.trigger.widgetId === w.id).length;
+
+    const getCustomPreviewStyle = (): React.CSSProperties => {
+      const p = w.props;
+      const shadowMap: Record<string, string> = {
+        sm: '0 1px 3px rgba(15,23,42,0.12)',
+        md: '0 6px 16px -3px rgba(15,23,42,0.18)',
+        lg: '0 14px 30px -6px rgba(15,23,42,0.26)',
+      };
+      return {
+        ...(p.bgColor ? { backgroundColor: p.bgColor } : {}),
+        ...(p.textColor ? { color: p.textColor } : {}),
+        ...(p.fontFamily ? { fontFamily: `"${p.fontFamily}", sans-serif` } : {}),
+        ...(p.opacity != null && p.opacity < 100
+          ? { opacity: Math.max(0, Math.min(1, p.opacity / 100)) }
+          : {}),
+        ...(p.borderWidth != null && p.borderWidth > 0
+          ? {
+              borderWidth: `${p.borderWidth}px`,
+              borderStyle: 'solid',
+              borderColor: p.borderColor || '#cbd5e1',
+            }
+          : p.borderColor
+            ? { borderColor: p.borderColor }
+            : {}),
+        ...(p.borderRadiusPx != null ? { borderRadius: `${p.borderRadiusPx}px` } : {}),
+        ...(p.shadow && p.shadow !== 'none' ? { boxShadow: shadowMap[p.shadow] } : {}),
+        ...(p.textAlign ? { textAlign: p.textAlign } : {}),
+        ...(p.fontSizePx ? { fontSize: `${p.fontSizePx}px` } : {}),
+        ...(p.fontWeight ? { fontWeight: p.fontWeight } : {}),
+      };
+    };
+
+    const customStyle = getCustomPreviewStyle();
+
+    const renderBody = () => {
+      const p = w.props;
+
+      if (w.type === 'vbox' || w.type === 'panel') {
+        return (
+          <div
+            className={`flex flex-col rounded-lg ${
+              w.type === 'panel' || p.surface === 'white'
+                ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                : p.surface === 'subtle'
+                  ? 'bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800'
+                  : 'bg-slate-50/40 dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700'
+            }`}
+            style={{ gap: p.gap ?? 10, padding: Math.max(10, p.padding ?? 12), ...customStyle }}
+          >
+            {(w.children ?? []).length === 0 ? (
+              <div className="text-[11px] text-slate-400 text-center py-3">
+                Empty {w.type.toUpperCase()} — drop a widget here or select & click any widget on the left.
+              </div>
+            ) : (
+              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'hbox') {
+        return (
+          <div
+            className={`flex flex-wrap items-center rounded-lg ${
+              p.surface === 'white'
+                ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                : 'bg-slate-50/40 dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700'
+            }`}
+            style={{
+              gap: p.gap ?? 10,
+              padding: Math.max(8, p.padding ?? 10),
+              justifyContent:
+                p.justify === 'between' ? 'space-between' : p.justify === 'center' ? 'center' : 'flex-start',
+              ...customStyle,
+            }}
+          >
+            {(w.children ?? []).length === 0 ? (
+              <div className="text-[11px] text-slate-400 py-2 px-3">Empty HBox — drop widgets here or click widgets on the left.</div>
+            ) : (
+              (w.children ?? []).map((child) => (
+                <div key={child.id} className="min-w-[210px] flex-1">
+                  {renderEditableWidget(child, depth + 1)}
+                </div>
+              ))
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'grid') {
+        const cols = p.columns ?? 2;
+        return (
+          <div
+            className={`grid rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-2.5 ${
+              cols === 3 ? 'grid-cols-1 md:grid-cols-3' : cols === 4 ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-1 md:grid-cols-2'
+            }`}
+            style={{ gap: p.gap ?? 12, ...customStyle }}
+          >
+            {(w.children ?? []).length === 0 ? (
+              <div className="col-span-full text-[11px] text-slate-400 text-center py-3">
+                Empty {cols}-Column Grid — drop or add child widgets.
+              </div>
+            ) : (
+              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'tabs') {
+        const labels = p.tabLabels && p.tabLabels.length > 0 ? p.tabLabels : ['Tab 1', 'Tab 2'];
+        return (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden" style={customStyle}>
+            <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 pt-2">
+              {labels.map((lbl, i) => (
+                <span
+                  key={`${lbl}-${i}`}
+                  className={`px-3 py-1.5 text-[11px] font-semibold rounded-t-md border-b-2 ${
+                    i === (p.defaultTabIndex ?? 0)
+                      ? 'border-blue-600 text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900'
+                      : 'border-transparent text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {lbl}
+                </span>
+              ))}
+            </div>
+            <div className="p-3 space-y-2">
+              {(w.children ?? []).length === 0 ? (
+                <div className="text-[11px] text-slate-400 text-center py-3">
+                  Add child VBoxes or Panels here — child #1 maps to Tab 1, child #2 maps to Tab 2.
+                </div>
+              ) : (
+                (w.children ?? []).map((child, idx) => (
+                  <div key={child.id} className="space-y-1">
+                    <div className="text-[10px] font-mono text-slate-400">
+                      Tab {idx + 1}: {labels[idx] ?? `Tab ${idx + 1}`}
+                    </div>
+                    {renderEditableWidget(child, depth + 1)}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'modal') {
+        return (
+          <div className="rounded-lg border-2 border-dashed border-blue-300 dark:border-blue-700 bg-blue-50/30 dark:bg-blue-950/35 p-3 space-y-2" style={customStyle}>
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span>Modal Popup: {p.modalTitle || 'Popup Dialog'}</span>
+              <span className="text-[10px] font-normal opacity-75">
+                {p.openByDefault ? 'Opens on scene start' : 'Opens via Event Sheet (Open Modal)'}
+              </span>
+            </div>
+            {(w.children ?? []).length === 0 ? (
+              <div className="text-[11px] text-slate-400 text-center py-2">
+                Select this Modal and add child Text, Images, or Buttons.
+              </div>
+            ) : (
+              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'scroll_box') {
+        return (
+          <div
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-2.5 overflow-y-auto space-y-2"
+            style={{ maxHeight: p.maxHeight ?? 200, ...customStyle }}
+          >
+            {(w.children ?? []).length === 0 ? (
+              <div className="text-[11px] text-slate-400 text-center py-3">
+                Scrollable container (max {p.maxHeight ?? 240}px) — nest lists or cards inside.
+              </div>
+            ) : (
+              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'banner') {
+        const previewImg = resolvePreviewImage(p.imageUrl, ARTWORK_GALLERY[0].url);
+        return (
+          <div
+            className="relative rounded-lg overflow-hidden bg-slate-900 min-h-[160px] p-4 flex flex-col justify-end"
+            style={customStyle}
+          >
+            <SafeImage src={previewImg} alt={w.name} className="absolute inset-0 w-full h-full object-cover opacity-80" />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
+            <div className="relative z-10 space-y-2">
+              {(w.children ?? []).length === 0 ? (
+                <div className="text-xs text-slate-200">Banner Container — nest headings or buttons inside.</div>
+              ) : (
+                (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'text') {
+        const cls =
+          p.textVariant === 'h1'
+            ? 'text-2xl font-bold text-slate-900 dark:text-slate-100'
+            : p.textVariant === 'h2'
+              ? 'text-lg font-bold text-slate-900 dark:text-slate-100'
+              : p.textVariant === 'h3'
+                ? 'text-sm font-bold text-slate-900 dark:text-slate-100'
+                : p.textVariant === 'caption'
+                  ? 'text-xs text-slate-500 dark:text-slate-400'
+                  : 'text-sm text-slate-700 dark:text-slate-200';
+        return (
+          <div
+            className={`px-2 py-1 rounded ${cls}`}
+            style={customStyle}
+          >
+            {p.text || 'Text'}
+          </div>
+        );
+      }
+
+      if (w.type === 'button') {
+        const btnCls =
+          p.buttonVariant === 'danger'
+            ? 'bg-red-600 text-white'
+            : p.buttonVariant === 'secondary'
+              ? 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100'
+              : p.buttonVariant === 'ghost'
+                ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200'
+                : 'bg-blue-600 text-white';
+        return (
+          <div
+            className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-xs font-semibold ${btnCls}`}
+            style={customStyle}
+          >
+            {p.label || 'Button'}
+          </div>
+        );
+      }
+
+      if (w.type === 'choice_menu') {
+        const opts = p.choiceOptions ?? [];
+        return (
+          <div className="space-y-1.5 rounded-lg p-1" style={customStyle}>
+            {opts.length === 0 ? (
+              <div className="text-[11px] text-slate-400 py-2">No choices yet — add options in the Inspector.</div>
+            ) : (
+              opts.map((opt) => (
+                <div
+                  key={opt.id}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2"
+                  style={{
+                    ...(p.bgColor ? { backgroundColor: p.bgColor } : {}),
+                    ...(p.textColor ? { color: p.textColor } : {}),
+                  }}
+                >
+                  <span>{opt.label}</span>
+                  {opt.conditionPath && (
+                    <span className="font-mono text-[10px] opacity-70">
+                      if {opt.conditionPath}
+                    </span>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'countdown_timer') {
+        const sec = p.durationSec ?? 30;
+        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        const ss = String(sec % 60).padStart(2, '0');
+        return (
+          <div
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 space-y-1.5"
+            style={customStyle}
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Timer className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                {p.fieldLabel || 'Countdown Timer'}
+              </span>
+              <span className="font-mono font-bold tabular-nums">
+                {mm}:{ss}
+              </span>
+            </div>
+            {p.showProgressBar !== false && (
+              <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div className="h-full w-full bg-blue-600 rounded-full" />
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'item_grid') {
+        const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
+        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, 3);
+        const gDims = getImageDisplayDimensions(
+          p.imageOrientation,
+          'grid',
+          undefined,
+          undefined,
+          p.imageWidth,
+          p.imageHeight,
+        );
+        const scale = Math.min(1, 52 / Math.max(gDims.widthPx, gDims.heightPx, 1));
+        const thumbW = Math.max(24, Math.round(gDims.widthPx * scale));
+        const thumbH = Math.max(24, Math.round(gDims.heightPx * scale));
+        const gRadius = getImageRadiusCss(p.rounded, 'md');
+        const gFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const gPos = getImageObjectPositionCss(p.imagePosition, 'center');
+        const titleKey = p.itemTitleKey || 'name';
+        const imgKey = p.itemImageKey || 'photo';
+        const qtyKey = p.itemQtyKey || 'qty';
+        return (
+          <div
+            data-testid="canvas-item-grid-preview"
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
+            style={customStyle}
+          >
+            <div>
+              <div className="font-semibold">Item / Inventory Grid → {p.dataSource || 'arrays.items'}</div>
+              <div className="mt-0.5 opacity-80">
+                {p.itemColumns ?? 4}-col icon grid · {gDims.orientation} ({gDims.widthPx}×{gDims.heightPx}px) · Qty: {qtyKey}
+              </div>
+            </div>
+            {sampleRows.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const label = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const qty = row[qtyKey];
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5 flex flex-col items-center gap-1 min-w-[68px] max-w-[96px]"
+                    >
+                      {imgSrc && (
+                        <SafeImage
+                          src={imgSrc}
+                          alt={label}
+                          style={{
+                            width: `${thumbW}px`,
+                            height: `${thumbH}px`,
+                            borderRadius: gRadius,
+                            objectFit: gFit,
+                            objectPosition: gPos,
+                          }}
+                          className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                        />
+                      )}
+                      <div className="text-[10px] font-medium text-slate-800 dark:text-slate-200 truncate w-full text-center">
+                        {label}
+                      </div>
+                      {qty !== undefined && qty !== '' && (
+                        <span className="text-[9px] font-mono text-blue-600 dark:text-blue-400">×{String(qty)}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'image') {
+        const previewImg = resolvePreviewImage(p.imageUrl, ARTWORK_GALLERY[2].url);
+        const dims = getImageDisplayDimensions(
+          p.imageOrientation,
+          'image',
+          p.imageHeight,
+          p.aspectRatio,
+          p.imageWidth,
+          p.imageHeight,
+        );
+        const ori = dims.orientation;
+        const previewBoxClass =
+          ori === 'portrait' ? 'h-20 w-14' : ori === 'landscape' ? 'h-14 w-24' : 'h-16 w-16';
+        const previewRadius = getImageRadiusCss(p.rounded, 'xl');
+        const previewFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const previewPos = getImageObjectPositionCss(p.imagePosition, 'center');
+        return (
+          <div className="flex items-center gap-3 rounded-lg p-1" style={customStyle}>
+            <div
+              style={{ borderRadius: previewRadius }}
+              className={`${previewBoxClass} overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shrink-0`}
+            >
+              <SafeImage
+                src={previewImg}
+                alt={p.alt || w.name}
+                style={{ objectFit: previewFit, objectPosition: previewPos }}
+                className="h-full w-full"
+              />
+            </div>
+            <div className="text-[11px] opacity-80">
+              <div className="font-medium">
+                {p.alt || w.name}{' '}
+                <span className="capitalize opacity-70">
+                  ({ori} · {dims.widthPx}×{dims.heightPx}px · {previewFit})
+                </span>
+              </div>
+              <div>Clickable photo — link clicks &amp; hovers in Event Sheet</div>
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'image_map') {
+        const previewImg = resolvePreviewImage(p.imageUrl, ARTWORK_GALLERY[0].url);
+        const spots = p.hotspots ?? [];
+        return (
+          <div
+            className="relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900"
+            style={{ height: Math.min(200, p.imageHeight ?? 180), ...customStyle }}
+          >
+            <SafeImage src={previewImg} alt={w.name} className="w-full h-full object-cover opacity-85" />
+            {spots.map((hs) => (
+              <div
+                key={hs.id}
+                className="absolute border-2 border-blue-400 bg-blue-600/30 rounded flex items-center justify-center text-[10px] font-semibold text-white px-1 text-center"
+                style={{
+                  left: `${hs.xPct}%`,
+                  top: `${hs.yPct}%`,
+                  width: `${hs.wPct}%`,
+                  height: `${hs.hPct}%`,
+                }}
+              >
+                {hs.label}
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      if (w.type === 'dialogue_box') {
+        return (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-1" style={customStyle}>
+            {p.speakerExpr && <div className="text-xs font-bold text-blue-700 dark:text-blue-300">{p.speakerExpr}</div>}
+            <div className="text-xs">{p.text || 'Typewriter dialogue text...'}</div>
+            <div className="text-[10px] opacity-65">Typewriter speed: {p.typeSpeedMs ?? 22}ms/char</div>
+          </div>
+        );
+      }
+
+      if (w.type === 'stat_counter') {
+        return (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5" style={customStyle}>
+            <div className="text-[11px] font-medium opacity-70">{p.fieldLabel || 'Stat'}</div>
+            <div className="text-lg font-bold font-mono tabular-nums mt-0.5">
+              {p.valueExpr || '0'}
+            </div>
+            {p.statSubtext && <div className="text-[11px] opacity-65">{p.statSubtext}</div>}
+          </div>
+        );
+      }
+
+      if (w.type === 'spacer') {
+        return (
+          <div className="flex items-center" style={{ height: Math.max(8, p.spacerHeight ?? 16), ...customStyle }}>
+            {p.showDivider && <div className="w-full border-t border-slate-200 dark:border-slate-800" />}
+          </div>
+        );
+      }
+
+      if (w.type === 'checkbox') {
+        return (
+          <div className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 px-1 py-1 rounded" style={customStyle}>
+            <span className="h-4 w-4 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 inline-block" />
+            <span className="font-medium">{p.fieldLabel || 'Toggle Switch'}</span>
+            <span className="font-mono text-[10px] opacity-60">→ {p.bindPath || 'variables.flag'}</span>
+          </div>
+        );
+      }
+
+      if (w.type === 'radio_group') {
+        return (
+          <div className="space-y-1 px-1 py-1 rounded" style={customStyle}>
+            <div className="text-xs font-semibold">{p.fieldLabel || 'Radio Group'}</div>
+            <div className="flex flex-wrap gap-3 text-xs opacity-85">
+              {(p.options ?? [{ label: 'Option A', value: 'a' }]).map((opt) => (
+                <span key={opt.value} className="inline-flex items-center gap-1.5">
+                  <span className="h-3.5 w-3.5 rounded-full border border-slate-400 inline-block" />
+                  {opt.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'prefab_instance') {
+        const prefab = (project.prefabs ?? []).find((pf) => pf.id === p.prefabId);
+        return (
+          <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 p-2.5 flex items-center justify-between gap-2 text-xs" style={customStyle}>
+            <div className="flex items-center gap-2">
+              <Box className="h-4 w-4 text-blue-600 shrink-0" aria-hidden="true" />
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  Prefab Instance: {prefab?.name ?? 'Missing Prefab'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Synced automatically from Prefabs library
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'progress_bar') {
+        return (
+          <div className="space-y-1 rounded p-1" style={customStyle}>
+            <div className="flex justify-between text-xs">
+              <span>{p.fieldLabel || 'Stat'}</span>
+              <span className="font-mono opacity-75">{p.valueExpr || '75'}</span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div className="h-full w-3/4 bg-blue-600 rounded-full" />
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'input' || w.type === 'date_input' || w.type === 'select' || w.type === 'slider') {
+        return (
+          <div className="space-y-1 rounded p-1" style={customStyle}>
+            <div className="text-[11px] font-semibold">{p.fieldLabel || w.name}</div>
+            <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+              {w.type} → {p.bindPath || 'unbound'}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'data_list') {
+        const lDims = getImageDisplayDimensions(
+          p.imageOrientation,
+          'list',
+          undefined,
+          undefined,
+          p.imageWidth,
+          p.imageHeight,
+        );
+        const sizeNote = lDims.isCustomSize ? `, ${lDims.widthPx}×${lDims.heightPx}px` : '';
+        const roundNote =
+          p.rounded && p.rounded !== 'md'
+            ? `, ${p.rounded === 'full' ? 'circle' : p.rounded === 'none' ? 'sharp' : 'rounded'}`
+            : '';
+        const fitNote = p.imageFit === 'contain' ? ', contain' : '';
+        const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
+        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, 2);
+        const scale = Math.min(1, 56 / Math.max(lDims.widthPx, lDims.heightPx, 1));
+        const thumbW = Math.max(24, Math.round(lDims.widthPx * scale));
+        const thumbH = Math.max(24, Math.round(lDims.heightPx * scale));
+        const lRadius = getImageRadiusCss(p.rounded, 'md');
+        const lFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const lPos = getImageObjectPositionCss(p.imagePosition, 'center');
+        const titleKey = p.itemTitleKey || 'name';
+        const subKey = p.itemSubtitleKey || '';
+        const imgKey = p.itemImageKey || '';
+
+        return (
+          <div
+            data-testid="canvas-data-list-preview"
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
+            style={customStyle}
+          >
+            <div>
+              <div className="font-semibold">Data List → {p.dataSource || 'arrays.items'}</div>
+              <div className="mt-0.5 opacity-80">
+                Renders each item ({p.itemLayout || 'row'})
+                {imgKey ? ` · Image: ${imgKey} (${lDims.orientation}${sizeNote}${roundNote}${fitNote})` : ''}
+                {' · Supports “When Item Clicked” events'}
+              </div>
+            </div>
+            {sampleRows.length > 0 && (
+              <div className="space-y-1.5">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1.5 flex items-center gap-2.5"
+                    >
+                      {imgSrc && (
+                        <SafeImage
+                          src={imgSrc}
+                          alt={title}
+                          data-testid="canvas-list-thumb"
+                          style={{
+                            width: `${thumbW}px`,
+                            height: `${thumbH}px`,
+                            borderRadius: lRadius,
+                            objectFit: lFit,
+                            objectPosition: lPos,
+                          }}
+                          className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          {title}
+                        </div>
+                        {subtitle && (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {subtitle}
+                          </div>
+                        )}
+                      </div>
+                      {p.itemActionLabel && (
+                        <span className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[10px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                          {p.itemActionLabel}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'data_table') {
+        return (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400" style={customStyle}>
+            <div className="font-semibold">Data Table → {p.dataSource || 'arrays.leaderboard'}</div>
+            <div className="mt-0.5 opacity-80">{(p.tableColumns ?? []).map((c) => c.label).join(' · ') || 'Configurable columns'}</div>
+          </div>
+        );
+      }
+
+      if (w.type === 'stat_chart') {
+        const keys = (p.chartKeys || 'vocal,dance,charm,stamina')
+          .split(',')
+          .map((k) => k.trim())
+          .filter(Boolean)
+          .slice(0, 6);
+        const color = p.chartColor || '#2563eb';
+        return (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2" style={customStyle}>
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1.5">
+                <BarChart3 className="h-3.5 w-3.5" style={{ color }} aria-hidden="true" />
+                {p.chartTitle || 'Ability Profile'}
+              </span>
+              <span className="text-[10px] font-mono text-slate-400">
+                {p.chartType === 'bar' ? 'Bar Chart' : 'Radar Chart'} · {p.chartSourcePath || 'source'}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {(keys.length > 0 ? keys : ['Stat A', 'Stat B', 'Stat C']).map((k, idx) => {
+                const pct = 45 + ((idx * 17) % 45);
+                return (
+                  <div key={k} className="space-y-0.5">
+                    <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                      <span className="capitalize">{k}</span>
+                      <span className="font-mono tabular-nums">{pct}</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'character_stage') {
+        const slots = p.stageSlots ?? [];
+        const bgUrl = p.stageBgUrl?.startsWith('asset:')
+          ? (project.imageAssets ?? []).find((a) => a.id === p.stageBgUrl!.slice(6).trim())?.dataUrl
+          : p.stageBgUrl;
+        return (
+          <div
+            className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-end justify-around px-4 pt-6 pb-2"
+            style={{ minHeight: Math.min(200, p.stageHeight ?? 180), ...customStyle }}
+          >
+            {bgUrl && (
+              <SafeImage
+                src={bgUrl}
+                alt="Stage background"
+                className="absolute inset-0 w-full h-full object-cover opacity-55 pointer-events-none"
+              />
+            )}
+            <div className="relative z-10 flex items-end justify-around w-full gap-3">
+              {slots.length === 0 ? (
+                <div className="text-xs text-slate-200 py-8">Empty Character Stage — add character slots in Inspector</div>
+              ) : (
+                slots.map((slot) => {
+                  const rawImg = slot.expressions?.[slot.activeExpression] || Object.values(slot.expressions ?? {})[0] || '';
+                  const imgSrc = rawImg.startsWith('asset:')
+                    ? (project.imageAssets ?? []).find((a) => a.id === rawImg.slice(6).trim())?.dataUrl || ''
+                    : rawImg;
+                  const isActive = !p.activeSpeakerSlotId || p.activeSpeakerSlotId === slot.id;
+                  return (
+                    <div
+                      key={slot.id}
+                      className={`flex flex-col items-center gap-1 transition-all ${
+                        isActive ? 'scale-105 opacity-100' : 'scale-95 opacity-60'
+                      }`}
+                    >
+                      {imgSrc ? (
+                        <SafeImage
+                          src={imgSrc}
+                          alt={slot.name}
+                          className="h-24 w-24 rounded-xl object-cover border-2 border-white/80 shadow-md"
+                        />
+                      ) : (
+                        <div className="h-24 w-24 rounded-xl bg-slate-700 border border-white/40 flex items-center justify-center text-white text-xs">
+                          <Users className="h-6 w-6" aria-hidden="true" />
+                        </div>
+                      )}
+                      <span className="text-[10px] font-bold text-white bg-slate-900/80 rounded px-2 py-0.5">
+                        {slot.name} · {slot.activeExpression}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'dialogue_runner') {
+        const script = (project.dialogueScripts ?? []).find((s) => s.id === p.scriptId);
+        const startNode = script?.nodes.find((n) => n.id === script.startNodeId) ?? script?.nodes[0];
+        return (
+          <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 p-3.5 space-y-2" style={customStyle}>
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold text-blue-700 dark:text-blue-300">
+                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                {script ? script.name : 'Branching Dialogue Player'}
+              </span>
+              <span className="text-[10px] font-mono text-slate-400">
+                {script ? `${script.nodes.length} nodes` : 'Pick script'}
+              </span>
+            </div>
+            {startNode ? (
+              <div className="text-xs text-slate-700 dark:text-slate-300">
+                <strong>{startNode.speaker}:</strong> {startNode.text}
+              </div>
+            ) : (
+              <div className="text-xs text-slate-400">Select a Dialogue Script in the Inspector.</div>
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'achievements_list') {
+        const defs = project.achievements ?? [];
+        return (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2" style={customStyle}>
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1.5">
+                <Trophy className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                {p.fieldLabel || 'Achievements & Quests'}
+              </span>
+              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{defs.length} defined</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {defs.slice(0, 4).map((a) => (
+                <div key={a.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2 text-[11px]">
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">{a.title}</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{a.description}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'cg_gallery') {
+        const items = p.galleryItems ?? [];
+        return (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 space-y-2.5" style={customStyle}>
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+              <span className="inline-flex items-center gap-1.5">
+                <ImageIcon className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
+                {p.galleryTitle || 'Unlockable CG Gallery'}
+              </span>
+              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                {items.length} CGs
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {items.slice(0, 6).map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-800/80"
+                >
+                  <div className="h-16 bg-slate-200 dark:bg-slate-800 overflow-hidden relative">
+                    <SafeImage src={item.imageUrl} alt={item.title} className="w-full h-full object-cover" />
+                    {(item.unlockAchievementId || item.unlockConditionPath) && (
+                      <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-slate-900/85 text-[9px] font-semibold text-amber-300">
+                        Unlockable
+                      </span>
+                    )}
+                  </div>
+                  <div className="px-2 py-1 text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate">
+                    {item.title}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'music_jukebox') {
+        const tracks = p.jukeboxTracks ?? [];
+        return (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 space-y-2" style={customStyle}>
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+              <span className="inline-flex items-center gap-1.5">
+                <Music className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
+                {p.jukeboxTitle || 'Soundtrack Jukebox'}
+              </span>
+              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                {tracks.length} tracks
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {tracks.slice(0, 4).map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1.5 text-[11px]"
+                >
+                  <span className="font-medium text-slate-800 dark:text-slate-100 truncate">{t.title}</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {t.unlockAchievementId || t.unlockConditionPath ? 'Unlockable' : 'Unlocked'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'reading_controls') {
+        return (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 space-y-2" style={customStyle}>
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+              <span className="inline-flex items-center gap-1.5">
+                <Sliders className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
+                {p.readingTitle || 'Reading, Auto-Play & Accessibility'}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              Player toggles for Text Speed, Font Size, Auto-Play Delay, High Contrast, and Reduced Motion.
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'save_slots') {
+        return (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400" style={customStyle}>
+            Offline Save & Load Slots ({p.slotCount ?? 6} slots + portable JSON backup)
+          </div>
+        );
+      }
+
+      return (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400" style={customStyle}>
+          Audio / Song Player ({project.audioTracks.length} tracks)
+        </div>
+      );
+    };
+
+    const isDropBefore = dropTarget?.id === w.id && dropTarget.pos === 'before';
+    const isDropInside = dropTarget?.id === w.id && dropTarget.pos === 'inside';
+    const isDropAfter = dropTarget?.id === w.id && dropTarget.pos === 'after';
+
+    return (
+      <div
+        key={w.id}
+        data-widget-card={w.id}
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation();
+          setDraggedWidgetId(w.id);
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', w.id);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!draggedWidgetId || draggedWidgetId === w.id) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+          let pos: 'before' | 'inside' | 'after' = relY < 0.5 ? 'before' : 'after';
+          if (isContainer && relY > 0.25 && relY < 0.75) {
+            pos = 'inside';
+          }
+          if (!dropTarget || dropTarget.id !== w.id || dropTarget.pos !== pos) {
+            setDropTarget({ id: w.id, pos });
+          }
+        }}
+        onDragLeave={(e) => {
+          e.stopPropagation();
+          if (dropTarget?.id === w.id) {
+            setDropTarget(null);
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const sourceId = draggedWidgetId || e.dataTransfer.getData('text/plain');
+          if (sourceId && sourceId !== w.id && dropTarget) {
+            updateActiveScene((s) => ({
+              ...s,
+              widgets: moveWidgetByDrag(s.widgets, sourceId, dropTarget.id, dropTarget.pos),
+            }));
+          }
+          setDraggedWidgetId(null);
+          setDropTarget(null);
+        }}
+        onDragEnd={() => {
+          setDraggedWidgetId(null);
+          setDropTarget(null);
+        }}
+        className={`rounded-xl border transition-colors bg-white/95 dark:bg-slate-900/95 p-2.5 ${
+          isSelected
+            ? 'border-blue-600 ring-2 ring-blue-600/15'
+            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+        } ${isDropBefore ? 'border-t-2 border-t-blue-600' : ''} ${
+          isDropAfter ? 'border-b-2 border-b-blue-600' : ''
+        } ${isDropInside ? 'ring-2 ring-blue-500 bg-blue-50/40 dark:bg-blue-950/45' : ''}`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setSelectedWidgetId(w.id)}
+            className="text-left flex items-center gap-1.5 min-w-0 cursor-pointer"
+          >
+            <GripVertical
+              className="h-3.5 w-3.5 text-slate-300 hover:text-slate-500 shrink-0 cursor-grab"
+              aria-hidden="true"
+            />
+            <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100 truncate">{w.name}</span>
+            <span className="text-[10px] font-mono text-slate-400 shrink-0">{w.type}</span>
+            {linkedEventsCount > 0 && (
+              <span className="text-[10px] font-semibold text-blue-600 shrink-0">
+                · {linkedEventsCount} event{linkedEventsCount > 1 ? 's' : ''}
+              </span>
+            )}
+            {w.props.visibleCondition?.leftPath && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 shrink-0" title="Conditional Visibility active">
+                <Eye className="h-3 w-3" aria-hidden="true" />
+                if
+              </span>
+            )}
+          </button>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            {isContainer && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedWidgetId(w.id);
+                  setLeftTab('widgets');
+                }}
+                className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
+              >
+                + Child
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={`Select ${w.name}`}
+              onClick={() => setSelectedWidgetId(w.id)}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {isSelected ? 'Selected' : 'Edit'}
+            </button>
+            <button
+              type="button"
+              aria-label={`Move ${w.name} up`}
+              onClick={() =>
+                updateActiveScene((s) => ({ ...s, widgets: moveWidgetInTree(s.widgets, w.id, -1) }))
+              }
+              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <ArrowUp className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Move ${w.name} down`}
+              onClick={() =>
+                updateActiveScene((s) => ({ ...s, widgets: moveWidgetInTree(s.widgets, w.id, 1) }))
+              }
+              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <ArrowDown className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Copy ${w.name} to clipboard`}
+              title="Copy across scenes (Ctrl+C)"
+              onClick={() => handleCopySelectedWidget(w)}
+              className="p-1 rounded text-slate-400 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
+            >
+              <Clipboard className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Duplicate ${w.name}`}
+              title="Duplicate in place"
+              onClick={() =>
+                updateActiveScene((s) => ({ ...s, widgets: duplicateWidgetInTree(s.widgets, w.id) }))
+              }
+              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Copy className="h-3 w-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Delete ${w.name}`}
+              onClick={() => {
+                updateActiveScene((s) => ({ ...s, widgets: removeWidgetFromTree(s.widgets, w.id) }));
+                if (selectedWidgetId === w.id) setSelectedWidgetId(null);
+              }}
+              className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {renderBody()}
+      </div>
+    );
+  };
+
+  const widgetCategories = ['Containers', 'Basic Widgets', 'Inputs & Controls', 'Data & Media'] as const;
+  const arrayNames = Object.keys(project.data.arrays);
+  const globalEventsCount = (project.globalEvents ?? []).length;
+  const prefabs = project.prefabs ?? [];
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col lg:flex-row bg-slate-50 dark:bg-slate-950">
+      {/* Left Sidebar: Scenes, Universal Widgets & Reusable Prefabs */}
+      <aside className="w-full lg:w-[296px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col">
+        <div className="p-2.5 border-b border-slate-200 dark:border-slate-800">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setLeftTab('scenes')}
+              className={`px-1.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                leftTab === 'scenes' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Scenes ({project.scenes.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeftTab('outline')}
+              className={`px-1.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                leftTab === 'outline' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Outline
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeftTab('widgets')}
+              className={`px-1.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                leftTab === 'widgets' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Widgets
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeftTab('prefabs')}
+              className={`px-1.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                leftTab === 'prefabs' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Prefabs
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          {leftTab === 'scenes' && (
+            <>
+              <div className="flex items-center justify-between px-1 pb-1">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">All Scenes</span>
+                <button
+                  type="button"
+                  onClick={handleAddScene}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  New Scene
+                </button>
+              </div>
+              {project.scenes.map((scene, index) => {
+                const active = scene.id === activeScene.id;
+                const confirmingDelete = confirmDeleteSceneId === scene.id;
+                return (
+                  <div
+                    key={scene.id}
+                    className={`rounded-lg border px-3 py-2.5 transition-colors ${
+                      active
+                        ? 'border-blue-600 dark:border-blue-500 bg-blue-50/80 dark:bg-blue-950/80 text-slate-900 dark:text-blue-50'
+                        : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectScene(scene.id);
+                          setSelectedWidgetId(null);
+                          setConfirmDeleteSceneId(null);
+                          if (centerMode === 'global_events') setCenterMode('layout');
+                        }}
+                        className="flex-1 text-left min-w-0 cursor-pointer"
+                      >
+                        <div className="text-sm font-medium truncate">
+                          <span className="font-mono text-xs text-slate-400 mr-1.5 tabular-nums">
+                            {String(index + 1).padStart(2, '0')}
+                          </span>
+                          {scene.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                          {scene.events.length} event{scene.events.length === 1 ? '' : 's'}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          data-testid={`scene-move-up-${index + 1}`}
+                          aria-label={`Move scene ${scene.name} up`}
+                          title="Move scene up"
+                          disabled={index === 0}
+                          onClick={() => handleMoveScene(index, 'up')}
+                          className="p-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`scene-move-down-${index + 1}`}
+                          aria-label={`Move scene ${scene.name} down`}
+                          title="Move scene down"
+                          disabled={index === project.scenes.length - 1}
+                          onClick={() => handleMoveScene(index, 'down')}
+                          className="p-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`scene-duplicate-${index + 1}`}
+                          aria-label={`Duplicate scene ${scene.name}`}
+                          title="Duplicate scene"
+                          onClick={() => handleDuplicateScene(scene.id)}
+                          className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        {project.scenes.length > 1 && (
+                          <button
+                            type="button"
+                            data-testid={`scene-delete-${index + 1}`}
+                            aria-label={`Delete scene ${scene.name}`}
+                            title="Delete scene"
+                            onClick={() =>
+                              setConfirmDeleteSceneId((cur) => (cur === scene.id ? null : scene.id))
+                            }
+                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {confirmingDelete && (
+                      <div
+                        data-testid="scene-delete-confirm"
+                        className="mt-2 pt-2 border-t border-red-200 dark:border-red-900/60 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <span className="font-semibold text-red-700 dark:text-red-400">Delete scene?</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteScene(scene.id)}
+                            className="px-2 py-0.5 rounded bg-red-600 text-white font-semibold hover:bg-red-700 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSceneId(null)}
+                            className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+
+          {leftTab === 'outline' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1 pb-1">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                  <ListTree className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                  Widget Tree ({activeScene.name})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedWidgetId(null)}
+                  className="text-[11px] font-medium text-blue-600 hover:underline cursor-pointer"
+                >
+                  Scene Root
+                </button>
+              </div>
+              {activeScene.widgets.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 px-1 py-4">
+                  No widgets on this scene yet. Open the Widgets tab to add elements.
+                </p>
+              ) : (
+                (() => {
+                  const renderOutlineNodes = (nodes: SceneWidget[], depth: number): React.ReactNode =>
+                    nodes.map((node) => {
+                      const hasKids = (node.children?.length ?? 0) > 0;
+                      const isCollapsed = !!collapsedOutlineIds[node.id];
+                      const isSel = selectedWidgetId === node.id;
+                      const linkedCount = activeScene.events.filter(
+                        (ev) => ev.trigger.widgetId === node.id,
+                      ).length;
+                      return (
+                        <div key={node.id}>
+                          <div
+                            style={{ paddingLeft: `${depth * 14 + 6}px` }}
+                            className={`flex items-center gap-1 pr-2 py-1.5 rounded-lg text-xs transition-colors ${
+                              isSel
+                                ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 font-semibold border border-blue-200 dark:border-blue-800'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
+                            }`}
+                          >
+                            {hasKids ? (
+                              <button
+                                type="button"
+                                aria-label={isCollapsed ? `Expand ${node.name}` : `Collapse ${node.name}`}
+                                onClick={() =>
+                                  setCollapsedOutlineIds((prev) => ({
+                                    ...prev,
+                                    [node.id]: !prev[node.id],
+                                  }))
+                                }
+                                className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                              >
+                                {isCollapsed ? (
+                                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                              </button>
+                            ) : (
+                              <span className="w-4 shrink-0" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedWidgetId(node.id);
+                                setCenterMode('layout');
+                                window.setTimeout(() => {
+                                  const el = document.querySelector(`[data-widget-card="${node.id}"]`);
+                                  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                }, 40);
+                              }}
+                              className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer"
+                            >
+                              <span className="truncate">{node.name}</span>
+                              <span className="flex items-center gap-1 shrink-0">
+                                {linkedCount > 0 && (
+                                  <span
+                                    title={`${linkedCount} event(s)`}
+                                    className="h-1.5 w-1.5 rounded-full bg-amber-500"
+                                  />
+                                )}
+                                <span className="text-[10px] font-mono text-slate-400">{node.type}</span>
+                              </span>
+                            </button>
+                          </div>
+                          {hasKids && !isCollapsed && renderOutlineNodes(node.children ?? [], depth + 1)}
+                        </div>
+                      );
+                    });
+
+                  return <div className="space-y-0.5">{renderOutlineNodes(activeScene.widgets, 0)}</div>;
+                })()
+              )}
+            </div>
+          )}
+
+          {leftTab === 'widgets' && (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/50 px-3 py-2 text-[11px] text-blue-900 dark:text-blue-100">
+                {activeContainerId && selectedWidget ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>
+                      Inserting inside <strong>{selectedWidget.name}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedWidgetId(null)}
+                      className="underline font-semibold cursor-pointer shrink-0"
+                    >
+                      Use Root
+                    </button>
+                  </div>
+                ) : (
+                  <span>Click any universal container or widget to add it to the scene root.</span>
+                )}
+              </div>
+
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <input
+                  type="text"
+                  aria-label="Search widgets"
+                  value={widgetSearch}
+                  onChange={(e) => setWidgetSearch(e.target.value)}
+                  placeholder="Search widgets (e.g. chart, timer)..."
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              {widgetCategories.map((cat) => {
+                const q = widgetSearch.trim().toLowerCase();
+                const items = WIDGET_CATALOG.map((item, idx) => ({ item, idx })).filter(
+                  ({ item }) =>
+                    item.category === cat &&
+                    (!q ||
+                      item.label.toLowerCase().includes(q) ||
+                      item.description.toLowerCase().includes(q) ||
+                      item.type.toLowerCase().includes(q)),
+                );
+                if (items.length === 0) return null;
+                return (
+                  <div key={cat} className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-1">{cat}</div>
+                    {items.map(({ item, idx }) => (
+                      <button
+                        key={item.type}
+                        type="button"
+                        onClick={() => handleAddWidget(idx)}
+                        className="w-full text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5 hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/45 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <span>{item.label}</span>
+                          <Plus className="h-3.5 w-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">{item.description}</p>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {leftTab === 'prefabs' && (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-400">
+                Design any widget or container once, click <strong>Save as Prefab</strong> in the Inspector, and reuse it across any scene.
+              </div>
+              {prefabs.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No prefabs saved yet. Select any widget on the canvas and click “Save as Prefab”.
+                </div>
+              ) : (
+                prefabs.map((pf) => (
+                  <div
+                    key={pf.id}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{pf.name}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{pf.description}</div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Delete prefab ${pf.name}`}
+                        onClick={() => handleDeletePrefab(pf.id)}
+                        className="text-slate-400 hover:text-red-600 p-1 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleInsertPrefab(pf)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Insert into Scene
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Center Area: Visual Layout Canvas, Scene Event Sheet, or Global Events */}
+      <section className="flex-1 min-w-0 flex flex-col">
+        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">{activeScene.name}</h1>
+
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCenterMode('layout')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  centerMode === 'layout' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                Visual Layout
+              </button>
+              <button
+                type="button"
+                onClick={() => setCenterMode('events')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  centerMode === 'events' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                Event Sheet ({activeScene.events.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCenterMode('global_events')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  centerMode === 'global_events' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                Global Events ({globalEventsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCenterMode('dialogue_tree')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  centerMode === 'dialogue_tree' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                Dialogue ({(project.dialogueScripts ?? []).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCenterMode('flow_map')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  centerMode === 'flow_map' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                Flow Map
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenProjectManager && (
+              <button
+                type="button"
+                data-testid="open-projects-btn"
+                onClick={onOpenProjectManager}
+                title="Switch, create, rename, or duplicate saved game projects"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FolderKanban className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                <span>Projects</span>
+                {typeof projectCount === 'number' && projectCount > 0 && (
+                  <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                    ({projectCount})
+                  </span>
+                )}
+              </button>
+            )}
+            {onOpenQuickSearch && (
+              <button
+                type="button"
+                onClick={onOpenQuickSearch}
+                title="Quick Search scenes, widgets, events, and variables (Ctrl+K)"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Search className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                <span>Find</span>
+                <kbd className="text-[10px] font-mono text-slate-400 dark:text-slate-400">Ctrl+K</kbd>
+              </button>
+            )}
+            {onChangeStudioTheme && (
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shrink-0">
+                <Palette className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                <select
+                  data-testid="studio-theme-select"
+                  aria-label="Studio color theme"
+                  title="Switch Studio Color Theme"
+                  value={studioTheme}
+                  onChange={(e) => onChangeStudioTheme(e.target.value as StudioThemeId)}
+                  className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer pr-1"
+                >
+                  {STUDIO_THEMES.map((t) => (
+                    <option key={t.id} value={t.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {copiedWidget && (
+              <button
+                type="button"
+                onClick={handlePasteCopiedWidget}
+                title={`Paste "${copiedWidget.name}" (Ctrl+V)`}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
+                Paste
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              disabled={!canUndo}
+              onClick={onUndo}
+              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            >
+              <Undo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              disabled={!canRedo}
+              onClick={onRedo}
+              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            >
+              <Redo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onPlayScene(activeScene.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Play className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+              Test Scene
+            </button>
+            <button
+              type="button"
+              disabled={exportingZip}
+              onClick={onQuickExportZip}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-900 dark:border-slate-600 bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {exportingZip ? 'Packaging...' : 'Export itch.io ZIP'}
+            </button>
+          </div>
+        </div>
+
+        {prefabToast && (
+          <div role="status" className="bg-blue-50 dark:bg-blue-950/60 border-b border-blue-200 dark:border-blue-800 px-5 py-2 text-xs text-blue-900 dark:text-blue-100 font-medium">
+            {prefabToast}
+          </div>
+        )}
+
+        {centerMode === 'events' ? (
+          <EventSheetEditor
+            project={project}
+            scope="scene"
+            scene={activeScene}
+            events={activeScene.events}
+            onUpdateEvents={(updater) => updateActiveScene((s) => ({ ...s, events: updater(s.events) }))}
+            onCopyEventToTarget={handleCopyEventToTarget}
+          />
+        ) : centerMode === 'global_events' ? (
+          <EventSheetEditor
+            project={project}
+            scope="global"
+            events={project.globalEvents ?? []}
+            onUpdateEvents={(updater) =>
+              onUpdateProject((p) => ({ ...p, globalEvents: updater(p.globalEvents ?? []) }))
+            }
+            onCopyEventToTarget={handleCopyEventToTarget}
+          />
+        ) : centerMode === 'dialogue_tree' ? (
+          <DialogueTreeEditor project={project} onUpdateProject={onUpdateProject} />
+        ) : centerMode === 'flow_map' ? (
+          (() => {
+            const graph = computeSceneFlowGraph(project);
+            const cols = 3;
+            const nodeW = 240;
+            const nodeH = 98;
+            const gapX = 56;
+            const gapY = 54;
+            const padX = 28;
+            const padY = 28;
+            const positions = new Map<string, { x: number; y: number }>();
+            graph.nodes.forEach((node, idx) => {
+              const col = idx % cols;
+              const row = Math.floor(idx / cols);
+              positions.set(node.sceneId, {
+                x: padX + col * (nodeW + gapX),
+                y: padY + row * (nodeH + gapY),
+              });
+            });
+            const totalRows = Math.max(1, Math.ceil(graph.nodes.length / cols));
+            const canvasW = padX * 2 + cols * nodeW + (cols - 1) * gapX;
+            const canvasH = padY * 2 + totalRows * nodeH + (totalRows - 1) * gapY;
+            const unreachableCount = graph.nodes.filter((n) => n.unreachable).length;
+
+            return (
+              <div className="flex-1 overflow-auto p-6 bg-slate-50 dark:bg-slate-950">
+                <div className="max-w-5xl mx-auto space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Interactive Scene Flow Map</h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                        Visual graph of all {graph.nodes.length} scenes and {graph.edges.length} Go-to-Scene links. Click any scene card to edit it.
+                      </p>
+                    </div>
+                    {unreachableCount > 0 && (
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                        {unreachableCount} unreachable scene{unreachableCount > 1 ? 's' : ''}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-auto shadow-xs">
+                    <div className="relative" style={{ width: canvasW, height: canvasH }}>
+                      <svg
+                        width={canvasW}
+                        height={canvasH}
+                        className="absolute inset-0 pointer-events-none"
+                        aria-hidden="true"
+                      >
+                        <defs>
+                          <marker
+                            id="sc-arrow"
+                            viewBox="0 0 10 10"
+                            refX="8"
+                            refY="5"
+                            markerWidth="6"
+                            markerHeight="6"
+                            orient="auto-start-reverse"
+                          >
+                            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#3b82f6" />
+                          </marker>
+                        </defs>
+                        {graph.edges.map((edge, ei) => {
+                          const from = positions.get(edge.fromSceneId);
+                          const to = positions.get(edge.toSceneId);
+                          if (!from || !to) return null;
+                          const x1 = from.x + nodeW / 2;
+                          const y1 = from.y + nodeH / 2;
+                          const x2 = to.x + nodeW / 2;
+                          const y2 = to.y + nodeH / 2;
+                          const mx = (x1 + x2) / 2;
+                          const my = (y1 + y2) / 2 - (y1 === y2 ? 24 : 0);
+                          return (
+                            <path
+                              key={`${edge.fromSceneId}-${edge.toSceneId}-${ei}`}
+                              d={`M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`}
+                              fill="none"
+                              stroke="#93c5fd"
+                              strokeWidth="2"
+                              markerEnd="url(#sc-arrow)"
+                            />
+                          );
+                        })}
+                      </svg>
+
+                      {graph.nodes.map((node) => {
+                        const pos = positions.get(node.sceneId);
+                        if (!pos) return null;
+                        const isActive = node.sceneId === activeScene.id;
+                        const outgoing = graph.edges.filter((e) => e.fromSceneId === node.sceneId).length;
+                        return (
+                          <button
+                            key={node.sceneId}
+                            type="button"
+                            onClick={() => {
+                              onSelectScene(node.sceneId);
+                              setSelectedWidgetId(null);
+                              setCenterMode('layout');
+                            }}
+                            style={{
+                              left: pos.x,
+                              top: pos.y,
+                              width: nodeW,
+                              height: nodeH,
+                            }}
+                            className={`absolute rounded-xl border p-3 text-left transition-all flex flex-col justify-between bg-white dark:bg-slate-900 cursor-pointer ${
+                              isActive
+                                ? 'border-blue-600 ring-2 ring-blue-600/20 shadow-sm'
+                                : node.unreachable
+                                  ? 'border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-950/40 hover:border-amber-500'
+                                  : 'border-slate-200 dark:border-slate-800 hover:border-blue-400 shadow-xs'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{node.name}</span>
+                              {node.isStart ? (
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-blue-700 dark:text-blue-300 shrink-0">
+                                  Start
+                                </span>
+                              ) : node.unreachable ? (
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 shrink-0">
+                                  Unreachable
+                                </span>
+                              ) : node.deadEnd ? (
+                                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 shrink-0">
+                                  End
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                              <span>{node.eventCount} {node.eventCount === 1 ? 'event' : 'events'}</span>
+                              <span>{outgoing} link{outgoing === 1 ? '' : 's'} →</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div className="flex-1 overflow-y-auto p-6">
+            <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 text-slate-200 px-4 py-2 text-xs flex items-center justify-between gap-2">
+                <span className="font-medium truncate">
+                  {project.title} — {activeScene.name}
+                </span>
+                <span className="text-slate-400 truncate">
+                  Drag widgets to reorder or drop inside containers · Select to style colors, font & opacity
+                </span>
+              </div>
+
+              <div className="p-5 space-y-3 bg-slate-50/50 dark:bg-slate-900/60 min-h-[500px]">
+                {activeScene.widgets.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
+                    <Layers className="h-7 w-7 text-slate-400 mx-auto" aria-hidden="true" />
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Empty Scene Canvas</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Open the Widgets or Prefabs tab on the left to build your layout.
+                    </p>
+                  </div>
+                ) : (
+                  activeScene.widgets.map((w) => renderEditableWidget(w))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Right Inspector: Scene Settings & Widget Properties */}
+      {centerMode === 'layout' && (
+        <aside className="w-full lg:w-[330px] shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col">
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <Sliders className="h-4 w-4 text-blue-600" aria-hidden="true" />
+              {selectedWidget ? 'Widget Inspector' : 'Scene Settings'}
+            </div>
+            {selectedWidget && (
+              <button
+                type="button"
+                onClick={() => setSelectedWidgetId(null)}
+                className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+              >
+                Scene Settings
+              </button>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+            {!selectedWidget ? (
+              <>
+                <div>
+                  <label htmlFor="insp-sc-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Scene Name
+                  </label>
+                  <input
+                    id="insp-sc-name"
+                    type="text"
+                    value={activeScene.name}
+                    onChange={(e) => updateActiveScene((s) => ({ ...s, name: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="insp-sc-trans" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Scene Transition Animation
+                  </label>
+                  <select
+                    id="insp-sc-trans"
+                    value={activeScene.transition ?? 'fade'}
+                    onChange={(e) =>
+                      updateActiveScene((s) => ({
+                        ...s,
+                        transition: e.target.value as SceneTransitionType,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                  >
+                    <option value="none">Instant (None)</option>
+                    <option value="fade">Smooth Fade</option>
+                    <option value="slide">Slide In</option>
+                    <option value="pop">Pop-In Scale</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="insp-sc-weather" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Ambient Weather / Particle Overlay
+                  </label>
+                  <select
+                    id="insp-sc-weather"
+                    value={activeScene.weatherEffect ?? 'none'}
+                    onChange={(e) =>
+                      updateActiveScene((s) => ({
+                        ...s,
+                        weatherEffect: e.target.value as ParticleEffectType,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                  >
+                    <option value="none">None</option>
+                    <option value="rain">Rainfall</option>
+                    <option value="snow">Gentle Snowflakes</option>
+                    <option value="petals">Falling Cherry Petals</option>
+                    <option value="sparkles">Golden Sparkles</option>
+                    <option value="confetti">Celebration Confetti</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="insp-sc-bgm" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Scene Background Song
+                  </label>
+                  <select
+                    id="insp-sc-bgm"
+                    value={activeScene.bgmTrackId || ''}
+                    onChange={(e) =>
+                      updateActiveScene((s) => ({ ...s, bgmTrackId: e.target.value || undefined }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                  >
+                    <option value="">None</option>
+                    {project.audioTracks.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-slate-500 dark:text-slate-400 leading-relaxed pt-2 border-t border-slate-100 dark:border-slate-800">
+                  Click <strong>Edit</strong> on any widget to configure its properties or save it as a reusable Prefab. Switch to <strong>Event Sheet</strong> or <strong>Global Events</strong> to build game rules.
+                </p>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label htmlFor="insp-w-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Widget Name ({selectedWidget.type})
+                  </label>
+                  <input
+                    id="insp-w-name"
+                    type="text"
+                    value={selectedWidget.name}
+                    onChange={(e) => updateSelectedWidget((w) => ({ ...w, name: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                {/* Quick Event Link & Save as Prefab */}
+                <div className="space-y-2">
+                  {!isContainerWidget(selectedWidget.type) && selectedWidget.type !== 'prefab_instance' && (
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCreateEventForWidget(selectedWidget)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
+                      >
+                        <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                        {selectedWidget.type === 'data_list' || selectedWidget.type === 'item_grid'
+                          ? 'On Item Click'
+                          : selectedWidget.type === 'choice_menu'
+                            ? 'On Choice Click'
+                            : selectedWidget.type === 'countdown_timer'
+                              ? 'On Timer End'
+                              : selectedWidget.type === 'image_map'
+                                ? 'On Hotspot Click'
+                                : 'On Click Event'}
+                      </button>
+                      {(selectedWidget.type === 'button' || selectedWidget.type === 'image') && (
+                        <button
+                          type="button"
+                          onClick={() => handleCreateEventForWidget(selectedWidget, 'on_widget_hover')}
+                          className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          On Hover
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedWidget.type !== 'prefab_instance' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveAsPrefab(selectedWidget)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <PackagePlus className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                      Save as Reusable Prefab
+                    </button>
+                  )}
+                </div>
+
+                {/* Universal Per-Widget Appearance: Colors, Font, Opacity & Animation */}
+                <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Widget Styling & Appearance
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="insp-w-bg" className="font-semibold text-slate-700 dark:text-slate-300">
+                          Base Color
+                        </label>
+                        {selectedWidget.props.bgColor && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, bgColor: undefined },
+                              }))
+                            }
+                            className="text-[10px] text-blue-600 hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id="insp-w-bg"
+                          type="color"
+                          aria-label="Widget base color"
+                          value={selectedWidget.props.bgColor || '#ffffff'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, bgColor: e.target.value },
+                            }))
+                          }
+                          className="h-8 w-8 rounded border border-slate-300 dark:border-slate-700 cursor-pointer shrink-0 p-0.5 bg-white dark:bg-slate-900"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Widget base color hex"
+                          value={selectedWidget.props.bgColor ?? ''}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, bgColor: e.target.value || undefined },
+                            }))
+                          }
+                          placeholder="Default"
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="insp-w-txt" className="font-semibold text-slate-700 dark:text-slate-300">
+                          Text Color
+                        </label>
+                        {selectedWidget.props.textColor && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, textColor: undefined },
+                              }))
+                            }
+                            className="text-[10px] text-blue-600 hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id="insp-w-txt"
+                          type="color"
+                          aria-label="Widget text color"
+                          value={selectedWidget.props.textColor || '#0f172a'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, textColor: e.target.value },
+                            }))
+                          }
+                          className="h-8 w-8 rounded border border-slate-300 dark:border-slate-700 cursor-pointer shrink-0 p-0.5 bg-white dark:bg-slate-900"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Widget text color hex"
+                          value={selectedWidget.props.textColor ?? ''}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, textColor: e.target.value || undefined },
+                            }))
+                          }
+                          placeholder="Default"
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="insp-w-font" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Font Type
+                    </label>
+                    <select
+                      id="insp-w-font"
+                      value={selectedWidget.props.fontFamily ?? ''}
+                      onChange={(e) =>
+                        updateSelectedWidget((w) => ({
+                          ...w,
+                          props: {
+                            ...w.props,
+                            fontFamily: e.target.value,
+                          },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">Inherit Game Font</option>
+                      <optgroup label="Built-In Fonts">
+                        <option value="Plus Jakarta Sans">Plus Jakarta Sans (Display)</option>
+                        <option value="DM Sans">DM Sans (Clean UI)</option>
+                        <option value="Lora">Lora (Editorial Serif)</option>
+                        <option value="JetBrains Mono">JetBrains Mono (Monospace)</option>
+                      </optgroup>
+                      {(project.customFonts ?? []).length > 0 && (
+                        <optgroup label="Uploaded Custom Fonts">
+                          {(project.customFonts ?? []).map((f) => (
+                            <option key={f.id} value={f.fontFamily}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="insp-w-opacity" className="font-semibold text-slate-700 dark:text-slate-300">
+                        Transparency (Opacity)
+                      </label>
+                      <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                        {selectedWidget.props.opacity ?? 100}%
+                      </span>
+                    </div>
+                    <input
+                      id="insp-w-opacity"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={selectedWidget.props.opacity ?? 100}
+                      onChange={(e) =>
+                        updateSelectedWidget((w) => ({
+                          ...w,
+                          props: { ...w.props, opacity: Number(e.target.value) },
+                        }))
+                      }
+                      className="w-full accent-blue-600 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Border, Radius & Shadow */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="insp-w-border-color" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Border Color
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id="insp-w-border-color"
+                          type="color"
+                          aria-label="Widget border color"
+                          value={selectedWidget.props.borderColor || '#cbd5e1'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                borderColor: e.target.value,
+                                borderWidth: w.props.borderWidth ?? 1,
+                              },
+                            }))
+                          }
+                          className="h-7 w-7 rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5 shrink-0"
+                        />
+                        <input
+                          type="number"
+                          aria-label="Widget border width px"
+                          min={0}
+                          max={6}
+                          value={selectedWidget.props.borderWidth ?? 0}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, borderWidth: Math.max(0, Math.min(6, Number(e.target.value) || 0)) },
+                            }))
+                          }
+                          title="Border width (px)"
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-mono tabular-nums"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor="insp-w-radius" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Corner Radius (px)
+                      </label>
+                      <input
+                        id="insp-w-radius"
+                        type="number"
+                        min={0}
+                        max={40}
+                        placeholder="Auto"
+                        value={selectedWidget.props.borderRadiusPx ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              borderRadiusPx: e.target.value === '' ? undefined : Math.max(0, Math.min(40, Number(e.target.value))),
+                            },
+                          }))
+                        }
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-mono tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="insp-w-shadow" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Shadow
+                      </label>
+                      <select
+                        id="insp-w-shadow"
+                        value={selectedWidget.props.shadow ?? 'none'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, shadow: e.target.value as 'none' | 'sm' | 'md' | 'lg' },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="none">None</option>
+                        <option value="sm">Subtle</option>
+                        <option value="md">Elevated</option>
+                        <option value="lg">Deep Float</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="insp-w-align" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Text Align
+                      </label>
+                      <select
+                        id="insp-w-align"
+                        value={selectedWidget.props.textAlign ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              textAlign: (e.target.value || undefined) as 'left' | 'center' | 'right' | undefined,
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">Default</option>
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="insp-w-fsize" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Font Size (px)
+                      </label>
+                      <input
+                        id="insp-w-fsize"
+                        type="number"
+                        min={10}
+                        max={64}
+                        placeholder="Auto"
+                        value={selectedWidget.props.fontSizePx ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              fontSizePx: e.target.value === '' ? undefined : Math.max(10, Math.min(64, Number(e.target.value))),
+                            },
+                          }))
+                        }
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="insp-w-fweight" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Font Weight
+                      </label>
+                      <select
+                        id="insp-w-fweight"
+                        value={selectedWidget.props.fontWeight ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              fontWeight: e.target.value as '' | 'normal' | 'medium' | 'semibold' | 'bold',
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">Default</option>
+                        <option value="normal">Regular</option>
+                        <option value="medium">Medium</option>
+                        <option value="semibold">Semi-Bold</option>
+                        <option value="bold">Bold</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="insp-w-anim" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Enter Animation
+                    </label>
+                    <select
+                      id="insp-w-anim"
+                      value={selectedWidget.props.enterAnimation ?? 'none'}
+                      onChange={(e) =>
+                        updateSelectedWidget((w) => ({
+                          ...w,
+                          props: { ...w.props, enterAnimation: e.target.value as WidgetAnimationType },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="none">None</option>
+                      <option value="fade">Fade In</option>
+                      <option value="pop">Pop In</option>
+                      <option value="slide-up">Slide Up</option>
+                    </select>
+                  </div>
+
+                  {/* Direct Conditional Visibility */}
+                  <div
+                    data-testid="conditional-visibility-card"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1">
+                        <Eye className="h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                        Conditional Visibility (Optional)
+                      </span>
+                      {selectedWidget.props.visibleCondition?.leftPath && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, visibleCondition: undefined },
+                            }))
+                          }
+                          className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <input
+                        type="text"
+                        aria-label="Visibility condition path"
+                        value={selectedWidget.props.visibleCondition?.leftPath ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              visibleCondition: e.target.value
+                                ? {
+                                    leftPath: e.target.value,
+                                    operator: w.props.visibleCondition?.operator ?? 'gte',
+                                    rightValue: w.props.visibleCondition?.rightValue ?? '1',
+                                  }
+                                : undefined,
+                            },
+                          }))
+                        }
+                        placeholder="Show only if path (e.g. variables.money)"
+                        className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        mode="path"
+                        ariaLabel="Pick variable or array for conditional visibility"
+                        testId="visibility-insert-path"
+                        onInsert={(tok) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              visibleCondition: {
+                                leftPath: tok,
+                                operator: w.props.visibleCondition?.operator ?? 'gte',
+                                rightValue: w.props.visibleCondition?.rightValue ?? '1',
+                              },
+                            },
+                          }))
+                        }
+                      />
+                    </div>
+                    {selectedWidget.props.visibleCondition?.leftPath && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          aria-label="Visibility condition operator"
+                          value={selectedWidget.props.visibleCondition.operator}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                visibleCondition: {
+                                  ...(w.props.visibleCondition ?? { leftPath: '', rightValue: '' }),
+                                  operator: e.target.value as ConditionOperator,
+                                },
+                              },
+                            }))
+                          }
+                          className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[11px]"
+                        >
+                          <option value="equals">equals (=)</option>
+                          <option value="not_equals">not equals (≠)</option>
+                          <option value="gte">≥ at least</option>
+                          <option value="gt">&gt; greater</option>
+                          <option value="lte">≤ at most</option>
+                          <option value="lt">&lt; less</option>
+                          <option value="not_empty">is not empty</option>
+                        </select>
+                        <div className="flex items-center gap-1 min-w-0">
+                          <input
+                            type="text"
+                            aria-label="Visibility condition value"
+                            value={selectedWidget.props.visibleCondition.rightValue}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  visibleCondition: {
+                                    ...(w.props.visibleCondition ?? { leftPath: '', operator: 'gte' }),
+                                    rightValue: e.target.value,
+                                  },
+                                },
+                              }))
+                            }
+                            placeholder="Value or var path"
+                            className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                          />
+                          <InsertVariableButton
+                            project={project}
+                            compact
+                            mode="path"
+                            ariaLabel="Pick variable for conditional visibility value"
+                            testId="visibility-insert-value"
+                            onInsert={(tok) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  visibleCondition: {
+                                    ...(w.props.visibleCondition ?? { leftPath: '', operator: 'gte' }),
+                                    rightValue: tok,
+                                  },
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Container props */}
+                {isContainerWidget(selectedWidget.type) && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-slate-600 dark:text-slate-400 mb-1">Gap (px)</label>
+                        <input
+                          type="number"
+                          value={selectedWidget.props.gap ?? 12}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, gap: Number(e.target.value) } }))
+                          }
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-600 dark:text-slate-400 mb-1">Padding (px)</label>
+                        <input
+                          type="number"
+                          value={selectedWidget.props.padding ?? 12}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, padding: Number(e.target.value) },
+                            }))
+                          }
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    {selectedWidget.type === 'grid' && (
+                      <div>
+                        <label className="block text-slate-600 dark:text-slate-400 mb-1">Grid Columns</label>
+                        <select
+                          value={selectedWidget.props.columns ?? 2}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, columns: Number(e.target.value) },
+                            }))
+                          }
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                        >
+                          <option value={2}>2 Columns</option>
+                          <option value={3}>3 Columns</option>
+                          <option value={4}>4 Columns</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'hbox' && (
+                      <div>
+                        <label className="block text-slate-600 dark:text-slate-400 mb-1">Horizontal Justify</label>
+                        <select
+                          value={selectedWidget.props.justify ?? 'start'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                justify: e.target.value as 'start' | 'center' | 'between' | 'end',
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                        >
+                          <option value="start">Left (Start)</option>
+                          <option value="center">Center</option>
+                          <option value="between">Space Between</option>
+                          <option value="end">Right (End)</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'tabs' && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Tab Labels (comma-separated)</label>
+                        <input
+                          type="text"
+                          value={(selectedWidget.props.tabLabels ?? ['Overview', 'Details']).join(', ')}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                tabLabels: e.target.value
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'modal' && (
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Modal Header Title</label>
+                          <input
+                            type="text"
+                            value={selectedWidget.props.modalTitle ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, modalTitle: e.target.value },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                        <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedWidget.props.openByDefault)}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, openByDefault: e.target.checked },
+                              }))
+                            }
+                            className="accent-blue-600"
+                          />
+                          Open automatically on scene load
+                        </label>
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'scroll_box' && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Max Height (px)</label>
+                        <input
+                          type="number"
+                          min={80}
+                          max={800}
+                          value={selectedWidget.props.maxHeight ?? 240}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, maxHeight: Number(e.target.value) || 240 },
+                            }))
+                          }
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {selectedWidget.type === 'spacer' && (
+                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Height (px)</label>
+                      <input
+                        type="number"
+                        min={4}
+                        max={120}
+                        value={selectedWidget.props.spacerHeight ?? 16}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, spacerHeight: Number(e.target.value) || 16 },
+                          }))
+                        }
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.props.showDivider)}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showDivider: e.target.checked },
+                          }))
+                        }
+                        className="accent-blue-600"
+                      />
+                      Show horizontal hairline divider
+                    </label>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'dialogue_box' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">Speaker Label (optional)</label>
+                        <InsertVariableButton
+                          project={project}
+                          label="Insert Var"
+                          onInsert={(token) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, speakerExpr: `${w.props.speakerExpr ?? ''}${token}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.speakerExpr ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, speakerExpr: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">Dialogue Text / Expression</label>
+                        <InsertVariableButton
+                          project={project}
+                          onInsert={(token) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, text: `${w.props.text ?? ''}${token}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={selectedWidget.props.text ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, text: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Typewriter Speed (ms/char)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={120}
+                        value={selectedWidget.props.typeSpeedMs ?? 22}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, typeSpeedMs: Math.max(0, Number(e.target.value) || 0) },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs tabular-nums"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'stat_counter' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Metric Label</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.fieldLabel ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, fieldLabel: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">Value Expression</label>
+                        <InsertVariableButton
+                          project={project}
+                          label="Insert Var"
+                          onInsert={(token) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, valueExpr: `${w.props.valueExpr ?? ''}${token}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.valueExpr ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, valueExpr: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Format</label>
+                      <select
+                        value={selectedWidget.props.statFormat ?? 'text'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, statFormat: e.target.value as 'text' | 'number' | 'money' },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="text">Text</option>
+                        <option value="number">Number</option>
+                        <option value="money">Money (Abbreviated)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'prefab_instance' && (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Linked Prefab</label>
+                    <select
+                      value={selectedWidget.props.prefabId ?? ''}
+                      onChange={(e) =>
+                        updateSelectedWidget((w) => ({
+                          ...w,
+                          props: { ...w.props, prefabId: e.target.value },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs"
+                    >
+                      {prefabs.map((pf) => (
+                        <option key={pf.id} value={pf.id}>
+                          {pf.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'text' && (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">Text Content</label>
+                        <InsertVariableButton
+                          project={project}
+                          onInsert={(token) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, text: `${w.props.text ?? ''}${token}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={selectedWidget.props.text ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, text: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                      />
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Click <strong>Insert Variable</strong> above to drop in live values like{' '}
+                        <code>{'{{money}}'}</code>, <code>{'{{date}}'}</code>, or{' '}
+                        <code>{'{{variables.score}}'}</code>.
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Style</label>
+                      <select
+                        value={selectedWidget.props.textVariant ?? 'body'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              textVariant: e.target.value as 'h1' | 'h2' | 'h3' | 'body' | 'caption',
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                      >
+                        <option value="h1">Hero Title (H1)</option>
+                        <option value="h2">Section Heading (H2)</option>
+                        <option value="h3">Subheading (H3)</option>
+                        <option value="body">Body Paragraph</option>
+                        <option value="caption">Caption / Metadata</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'button' && (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">Button Label</label>
+                        <InsertVariableButton
+                          project={project}
+                          label="Insert Var"
+                          onInsert={(token) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, label: `${w.props.label ?? ''}${token}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.label ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, label: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Button Style</label>
+                      <select
+                        value={selectedWidget.props.buttonVariant ?? 'primary'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              buttonVariant: e.target.value as 'primary' | 'secondary' | 'danger' | 'ghost',
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                      >
+                        <option value="primary">Primary Blue</option>
+                        <option value="secondary">Secondary Outline</option>
+                        <option value="danger">Danger Red</option>
+                        <option value="ghost">Subtle Neutral</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {(selectedWidget.type === 'image' ||
+                  selectedWidget.type === 'banner' ||
+                  selectedWidget.type === 'image_map') && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Image URL or Dynamic Path</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.imageUrl ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, imageUrl: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    {(project.imageAssets ?? []).length > 0 && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Pick from Offline Image Library
+                        </label>
+                        <select
+                          aria-label="Pick from Offline Image Library"
+                          value={
+                            selectedWidget.props.imageUrl?.startsWith('asset:')
+                              ? selectedWidget.props.imageUrl
+                              : ''
+                          }
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, imageUrl: e.target.value },
+                              }));
+                            }
+                          }}
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="">Choose library image...</option>
+                          {(project.imageAssets ?? []).map((img) => (
+                            <option key={img.id} value={`asset:${img.id}`}>
+                              {img.name} ({img.category})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {ARTWORK_GALLERY.map((art) => (
+                        <button
+                          key={art.url}
+                          type="button"
+                          onClick={() =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, imageUrl: art.url } }))
+                          }
+                          className="h-10 w-10 rounded overflow-hidden border border-slate-200 dark:border-slate-800 hover:border-blue-600 cursor-pointer"
+                        >
+                          <SafeImage src={art.url} alt={art.label} className="h-full w-full object-cover" />
+                        </button>
+                      ))}
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        Upload
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              handleImageUpload(f, (url) =>
+                                updateSelectedWidget((w) => ({ ...w, props: { ...w.props, imageUrl: url } })),
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {selectedWidget.type === 'image' && (() => {
+                      const activeOrientation: ImageOrientation =
+                        selectedWidget.props.imageOrientation ??
+                        (selectedWidget.props.aspectRatio === '16:9' ||
+                        selectedWidget.props.aspectRatio === '4:3'
+                          ? 'landscape'
+                          : 'square');
+                      return (
+                        <ImageDisplayControls
+                          orientation={activeOrientation}
+                          rounded={selectedWidget.props.rounded ?? 'xl'}
+                          imageFit={selectedWidget.props.imageFit ?? 'cover'}
+                          imagePosition={selectedWidget.props.imagePosition ?? 'center'}
+                          imageWidth={selectedWidget.props.imageWidth}
+                          imageHeight={selectedWidget.props.imageHeight}
+                          defaultSizeHint="automatic orientation size"
+                          onChangeOrientation={(val) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                imageOrientation: val,
+                                aspectRatio:
+                                  val === 'square' ? '1:1' : val === 'landscape' ? '16:9' : 'auto',
+                              },
+                            }))
+                          }
+                          onChangeRounded={(val) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, rounded: val },
+                            }))
+                          }
+                          onChangeFit={(val) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, imageFit: val },
+                            }))
+                          }
+                          onChangePosition={(val) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, imagePosition: val },
+                            }))
+                          }
+                          onChangeSize={(patch) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, ...patch },
+                            }))
+                          }
+                        />
+                      );
+                    })()}
+
+                    {selectedWidget.type === 'image_map' && (
+                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">Clickable Hotspots</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextSpot: ImageHotspot = {
+                                id: `hs_${Date.now().toString(36).slice(-4)}`,
+                                label: 'New Hotspot',
+                                xPct: 35,
+                                yPct: 35,
+                                wPct: 24,
+                                hPct: 28,
+                              };
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, hotspots: [...(w.props.hotspots ?? []), nextSpot] },
+                              }));
+                            }}
+                            className="text-blue-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            + Add Hotspot
+                          </button>
+                        </div>
+
+                        {(selectedWidget.props.hotspots ?? []).map((hs, idx) => (
+                          <div key={hs.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 space-y-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={hs.label}
+                                onChange={(e) => {
+                                  const next = [...(selectedWidget.props.hotspots ?? [])];
+                                  next[idx] = { ...hs, label: e.target.value };
+                                  updateSelectedWidget((w) => ({ ...w, props: { ...w.props, hotspots: next } }));
+                                }}
+                                className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Delete hotspot ${hs.label}`}
+                                onClick={() => {
+                                  const next = (selectedWidget.props.hotspots ?? []).filter((_, i) => i !== idx);
+                                  updateSelectedWidget((w) => ({ ...w, props: { ...w.props, hotspots: next } }));
+                                }}
+                                className="text-slate-400 hover:text-red-600 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-4 gap-1 text-[10px]">
+                              {(
+                                [
+                                  ['X%', 'xPct'],
+                                  ['Y%', 'yPct'],
+                                  ['W%', 'wPct'],
+                                  ['H%', 'hPct'],
+                                ] as const
+                              ).map(([lbl, key]) => (
+                                <label key={key} className="block">
+                                  <span className="text-slate-500 dark:text-slate-400">{lbl}</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={hs[key]}
+                                    onChange={(e) => {
+                                      const next = [...(selectedWidget.props.hotspots ?? [])];
+                                      next[idx] = { ...hs, [key]: Number(e.target.value) || 0 };
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, hotspots: next },
+                                      }));
+                                    }}
+                                    className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 tabular-nums"
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(selectedWidget.type === 'input' ||
+                  selectedWidget.type === 'date_input' ||
+                  selectedWidget.type === 'select' ||
+                  selectedWidget.type === 'slider' ||
+                  selectedWidget.type === 'checkbox' ||
+                  selectedWidget.type === 'radio_group') && (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Field Label</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.fieldLabel ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, fieldLabel: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Bind to Data Path</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.bindPath ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, bindPath: e.target.value } }))
+                        }
+                        placeholder="variables.myValue"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'progress_bar' && (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Bar Label</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.fieldLabel ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, fieldLabel: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">Value Expression</label>
+                        <InsertVariableButton
+                          project={project}
+                          label="Insert Var"
+                          onInsert={(token) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, valueExpr: `${w.props.valueExpr ?? ''}${token}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.valueExpr ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, valueExpr: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'choice_menu' && (
+                  <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">Branching Choice Options</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const opt: ChoiceMenuOption = {
+                            id: `ch_${Date.now().toString(36).slice(-4)}`,
+                            label: 'New Choice Option',
+                          };
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              choiceOptions: [...(w.props.choiceOptions ?? []), opt],
+                            },
+                          }));
+                        }}
+                        className="text-blue-600 font-semibold hover:underline cursor-pointer"
+                      >
+                        + Add Option
+                      </button>
+                    </div>
+                    {(selectedWidget.props.choiceOptions ?? []).map((opt, idx) => (
+                      <div key={opt.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 space-y-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={opt.label}
+                            onChange={(e) => {
+                              const next = [...(selectedWidget.props.choiceOptions ?? [])];
+                              next[idx] = { ...opt, label: e.target.value };
+                              updateSelectedWidget((w) => ({ ...w, props: { ...w.props, choiceOptions: next } }));
+                            }}
+                            placeholder="Choice button text"
+                            className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-medium"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Remove option ${opt.label}`}
+                            onClick={() => {
+                              const next = (selectedWidget.props.choiceOptions ?? []).filter((_, i) => i !== idx);
+                              updateSelectedWidget((w) => ({ ...w, props: { ...w.props, choiceOptions: next } }));
+                            }}
+                            className="text-slate-400 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          <input
+                            type="text"
+                            value={opt.conditionPath ?? ''}
+                            onChange={(e) => {
+                              const next = [...(selectedWidget.props.choiceOptions ?? [])];
+                              next[idx] = { ...opt, conditionPath: e.target.value || undefined };
+                              updateSelectedWidget((w) => ({ ...w, props: { ...w.props, choiceOptions: next } }));
+                            }}
+                            placeholder="Unlock var (opt.)"
+                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[10px] font-mono"
+                          />
+                          <select
+                            value={opt.conditionOp ?? 'gte'}
+                            onChange={(e) => {
+                              const next = [...(selectedWidget.props.choiceOptions ?? [])];
+                              next[idx] = { ...opt, conditionOp: e.target.value as ConditionOperator };
+                              updateSelectedWidget((w) => ({ ...w, props: { ...w.props, choiceOptions: next } }));
+                            }}
+                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1 py-1 text-[10px]"
+                          >
+                            <option value="gte">&gt;=</option>
+                            <option value="equals">==</option>
+                            <option value="lte">&lt;=</option>
+                            <option value="not_empty">!= empty</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={opt.conditionValue ?? ''}
+                            onChange={(e) => {
+                              const next = [...(selectedWidget.props.choiceOptions ?? [])];
+                              next[idx] = { ...opt, conditionValue: e.target.value };
+                              updateSelectedWidget((w) => ({ ...w, props: { ...w.props, choiceOptions: next } }));
+                            }}
+                            placeholder="Value"
+                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[10px] font-mono"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {selectedWidget.type === 'countdown_timer' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Timer Label</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.fieldLabel ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, fieldLabel: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Duration (seconds)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3600}
+                        value={selectedWidget.props.durationSec ?? 30}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, durationSec: Math.max(1, Number(e.target.value) || 10) },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs tabular-nums"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.props.showProgressBar !== false}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showProgressBar: e.target.checked },
+                          }))
+                        }
+                        className="accent-blue-600"
+                      />
+                      Show live countdown progress bar
+                    </label>
+                  </div>
+                )}
+
+                {(selectedWidget.type === 'data_list' ||
+                  selectedWidget.type === 'data_table' ||
+                  selectedWidget.type === 'item_grid') && (() => {
+                  const boundFieldKeys = getArrayFieldKeys(
+                    project.data.arrays,
+                    selectedWidget.props.dataSource,
+                  );
+                  const nonIdFieldKeys = boundFieldKeys.filter((k) => k !== 'id');
+                  return (
+                    <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div>
+                        <label
+                          htmlFor="insp-list-datasource"
+                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Bound Array Data Source
+                        </label>
+                        <select
+                          id="insp-list-datasource"
+                          value={selectedWidget.props.dataSource ?? ''}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, dataSource: e.target.value } }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+                        >
+                          {arrayNames.map((n) => (
+                            <option key={n} value={`arrays.${n}`}>
+                              arrays.{n}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {(selectedWidget.type === 'data_list' || selectedWidget.type === 'item_grid') && (
+                        <>
+                          {nonIdFieldKeys.length > 0 && (
+                            <datalist id="insp-bound-array-fields">
+                              {nonIdFieldKeys.map((fk) => (
+                                <option key={fk} value={fk} />
+                              ))}
+                            </datalist>
+                          )}
+                          <div>
+                            <label
+                              htmlFor="insp-list-title-key"
+                              className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                            >
+                              Item Title Field Key
+                            </label>
+                            <input
+                              id="insp-list-title-key"
+                              type="text"
+                              list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                              value={selectedWidget.props.itemTitleKey ?? 'name'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, itemTitleKey: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-mono"
+                            />
+                          </div>
+
+                          {selectedWidget.type === 'item_grid' ? (
+                            <>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-image-key"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Image Key
+                                  </label>
+                                  <input
+                                    id="insp-list-image-key"
+                                    data-testid="insp-data-list-image-key"
+                                    type="text"
+                                    list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                    value={selectedWidget.props.itemImageKey ?? 'photo'}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemImageKey: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-qty-key"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Quantity Key
+                                  </label>
+                                  <input
+                                    id="insp-list-qty-key"
+                                    type="text"
+                                    list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                    value={selectedWidget.props.itemQtyKey ?? 'qty'}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemQtyKey: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                              </div>
+                              <ImageDisplayControls
+                                orientation={selectedWidget.props.imageOrientation ?? 'square'}
+                                rounded={selectedWidget.props.rounded ?? 'md'}
+                                imageFit={selectedWidget.props.imageFit ?? 'cover'}
+                                imagePosition={selectedWidget.props.imagePosition ?? 'center'}
+                                imageWidth={selectedWidget.props.imageWidth}
+                                imageHeight={selectedWidget.props.imageHeight}
+                                defaultSizeHint="automatic grid thumbnail size"
+                                onChangeOrientation={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, imageOrientation: val },
+                                  }))
+                                }
+                                onChangeRounded={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, rounded: val },
+                                  }))
+                                }
+                                onChangeFit={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, imageFit: val },
+                                  }))
+                                }
+                                onChangePosition={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, imagePosition: val },
+                                  }))
+                                }
+                                onChangeSize={(patch) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, ...patch },
+                                  }))
+                                }
+                              />
+                            </>
+                          ) : (
+                            <>
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label
+                                    htmlFor="insp-list-image-key"
+                                    className="font-semibold text-slate-700 dark:text-slate-300"
+                                  >
+                                    Image Key (Thumbnail / Logo)
+                                  </label>
+                                  {selectedWidget.props.itemImageKey && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemImageKey: '' },
+                                        }))
+                                      }
+                                      className="text-[10px] font-medium text-slate-400 hover:text-rose-500 cursor-pointer"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  id="insp-list-image-key"
+                                  data-testid="insp-data-list-image-key"
+                                  type="text"
+                                  list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                  placeholder="e.g. logoImage or photo"
+                                  value={selectedWidget.props.itemImageKey ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, itemImageKey: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-mono"
+                                />
+                                {nonIdFieldKeys.length > 0 && (
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400">Fields:</span>
+                                    {nonIdFieldKeys.map((fk) => {
+                                      const active = (selectedWidget.props.itemImageKey ?? '').trim() === fk;
+                                      return (
+                                        <button
+                                          key={fk}
+                                          type="button"
+                                          data-testid={`pick-image-key-${fk}`}
+                                          onClick={() =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemImageKey: fk },
+                                            }))
+                                          }
+                                          className={`px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors cursor-pointer ${
+                                            active
+                                              ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-semibold'
+                                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                                          }`}
+                                        >
+                                          {fk}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+
+                              <ImageDisplayControls
+                                orientation={selectedWidget.props.imageOrientation ?? 'square'}
+                                rounded={selectedWidget.props.rounded ?? 'md'}
+                                imageFit={selectedWidget.props.imageFit ?? 'cover'}
+                                imagePosition={selectedWidget.props.imagePosition ?? 'center'}
+                                imageWidth={selectedWidget.props.imageWidth}
+                                imageHeight={selectedWidget.props.imageHeight}
+                                defaultSizeHint="automatic list thumbnail size"
+                                onChangeOrientation={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, imageOrientation: val },
+                                  }))
+                                }
+                                onChangeRounded={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, rounded: val },
+                                  }))
+                                }
+                                onChangeFit={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, imageFit: val },
+                                  }))
+                                }
+                                onChangePosition={(val) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, imagePosition: val },
+                                  }))
+                                }
+                                onChangeSize={(patch) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, ...patch },
+                                  }))
+                                }
+                              />
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-subtitle-key"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Subtitle Field Key
+                                  </label>
+                                  <input
+                                    id="insp-list-subtitle-key"
+                                    type="text"
+                                    list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                    placeholder="e.g. agency or role"
+                                    value={selectedWidget.props.itemSubtitleKey ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemSubtitleKey: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-meta-key"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Meta / Tag Key
+                                  </label>
+                                  <input
+                                    id="insp-list-meta-key"
+                                    type="text"
+                                    list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                    placeholder="e.g. genre or fee"
+                                    value={selectedWidget.props.itemMetaKey ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemMetaKey: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2">
+                                <div className="col-span-2">
+                                  <label
+                                    htmlFor="insp-list-action-label"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Item Button Label
+                                  </label>
+                                  <input
+                                    id="insp-list-action-label"
+                                    type="text"
+                                    value={selectedWidget.props.itemActionLabel ?? 'Select'}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemActionLabel: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-cols"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Columns
+                                  </label>
+                                  <select
+                                    id="insp-list-cols"
+                                    value={selectedWidget.props.itemColumns ?? 1}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemColumns: Number(e.target.value) || 1 },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                                  >
+                                    <option value={1}>1</option>
+                                    <option value={2}>2</option>
+                                    <option value={3}>3</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor="insp-list-empty-text"
+                                  className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                >
+                                  Empty State Text
+                                </label>
+                                <input
+                                  id="insp-list-empty-text"
+                                  type="text"
+                                  placeholder="No items to display yet."
+                                  value={selectedWidget.props.emptyText ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, emptyText: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                                />
+                              </div>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {selectedWidget.type === 'stat_chart' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Chart Type</label>
+                        <select
+                          value={selectedWidget.props.chartType ?? 'radar'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, chartType: e.target.value as 'bar' | 'radar' },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                        >
+                          <option value="radar">Radar Polygon</option>
+                          <option value="bar">Horizontal Bars</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Max Scale</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={selectedWidget.props.chartMax ?? 100}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, chartMax: Math.max(1, Number(e.target.value) || 100) },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Chart Title</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.chartTitle ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, chartTitle: e.target.value } }))
+                        }
+                        placeholder="Ability Profile"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Data Source Path</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.chartSourcePath ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, chartSourcePath: e.target.value },
+                          }))
+                        }
+                        placeholder="dictionaries.selectedMember or arrays.leaderboard"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Stat Fields (comma-separated, or label:value for arrays)
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.chartKeys ?? 'vocal,dance,charm,stamina'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, chartKeys: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Chart Accent Color</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={selectedWidget.props.chartColor ?? '#2563eb'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, chartColor: e.target.value } }))
+                          }
+                          className="h-8 w-8 rounded border border-slate-300 dark:border-slate-700 cursor-pointer p-0.5 bg-white dark:bg-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={selectedWidget.props.chartColor ?? '#2563eb'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, chartColor: e.target.value } }))
+                          }
+                          className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'character_stage' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Stage Height (px)</label>
+                        <input
+                          type="number"
+                          min={140}
+                          max={540}
+                          value={selectedWidget.props.stageHeight ?? 240}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, stageHeight: Math.max(140, Number(e.target.value) || 240) },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Active Speaker Slot</label>
+                        <select
+                          value={selectedWidget.props.activeSpeakerSlotId ?? ''}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, activeSpeakerSlotId: e.target.value || undefined },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                        >
+                          <option value="">Highlight All</option>
+                          {(selectedWidget.props.stageSlots ?? []).map((sl) => (
+                            <option key={sl.id} value={sl.id}>
+                              {sl.name} ({sl.position})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Stage Backdrop</label>
+                      <select
+                        value={selectedWidget.props.stageBgUrl?.startsWith('asset:') ? selectedWidget.props.stageBgUrl : ''}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, stageBgUrl: e.target.value } }));
+                          }
+                        }}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs mb-1.5"
+                      >
+                        <option value="">Pick from Media Assets…</option>
+                        {(project.imageAssets ?? []).map((a) => (
+                          <option key={a.id} value={`asset:${a.id}`}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.stageBgUrl ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, stageBgUrl: e.target.value } }))
+                        }
+                        placeholder="asset:ast_backdrop_title or URL"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">Character Slots ({(selectedWidget.props.stageSlots ?? []).length}/3)</span>
+                        {(selectedWidget.props.stageSlots ?? []).length < 3 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const current = selectedWidget.props.stageSlots ?? [];
+                              const usedPos = new Set(current.map((s) => s.position));
+                              const nextPos: CharacterSlot['position'] = !usedPos.has('left')
+                                ? 'left'
+                                : !usedPos.has('center')
+                                  ? 'center'
+                                  : 'right';
+                              const newSlot: CharacterSlot = {
+                                id: `slot_${Date.now().toString(36)}`,
+                                name: `Character ${current.length + 1}`,
+                                position: nextPos,
+                                activeExpression: 'neutral',
+                                expressions: {
+                                  neutral: project.imageAssets?.[0]?.id ? `asset:${project.imageAssets[0].id}` : '',
+                                  happy: project.imageAssets?.[0]?.id ? `asset:${project.imageAssets[0].id}` : '',
+                                },
+                              };
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, stageSlots: [...current, newSlot] },
+                              }));
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-900 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" aria-hidden="true" />
+                            Add Slot
+                          </button>
+                        )}
+                      </div>
+                      {(selectedWidget.props.stageSlots ?? []).map((slot) => (
+                        <div key={slot.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/70 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <input
+                              type="text"
+                              value={slot.name}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    stageSlots: (w.props.stageSlots ?? []).map((s) =>
+                                      s.id === slot.id ? { ...s, name: e.target.value } : s,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-semibold"
+                            />
+                            <select
+                              value={slot.position}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    stageSlots: (w.props.stageSlots ?? []).map((s) =>
+                                      s.id === slot.id ? { ...s, position: e.target.value as CharacterSlot['position'] } : s,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[11px]"
+                            >
+                              <option value="left">Left</option>
+                              <option value="center">Center</option>
+                              <option value="right">Right</option>
+                            </select>
+                            <button
+                              type="button"
+                              aria-label={`Remove slot ${slot.name}`}
+                              onClick={() =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    stageSlots: (w.props.stageSlots ?? []).filter((s) => s.id !== slot.id),
+                                  },
+                                }))
+                              }
+                              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">Slot ID: {slot.id}</div>
+                          <div className="space-y-1">
+                            {(['neutral', 'happy', 'surprised', 'serious'] as const).map((exprKey) => (
+                              <div key={exprKey} className="flex items-center gap-1.5">
+                                <span className="w-16 text-[10px] font-semibold text-slate-600 dark:text-slate-400 capitalize">{exprKey}</span>
+                                <select
+                                  value={slot.expressions?.[exprKey] ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: {
+                                        ...w.props,
+                                        stageSlots: (w.props.stageSlots ?? []).map((s) =>
+                                          s.id === slot.id
+                                            ? { ...s, expressions: { ...(s.expressions ?? {}), [exprKey]: e.target.value } }
+                                            : s,
+                                        ),
+                                      },
+                                    }))
+                                  }
+                                  className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[10px]"
+                                >
+                                  <option value="">Inherit / None</option>
+                                  {(project.imageAssets ?? []).map((a) => (
+                                    <option key={a.id} value={`asset:${a.id}`}>
+                                      {a.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'dialogue_runner' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Dialogue Script</label>
+                      <select
+                        value={selectedWidget.props.scriptId ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, scriptId: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="">Select script…</option>
+                        {(project.dialogueScripts ?? []).map((sc) => (
+                          <option key={sc.id} value={sc.id}>
+                            {sc.name} ({sc.nodes.length} nodes)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCenterMode('dialogue_tree')}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                      Open Visual Dialogue Tree Editor
+                    </button>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'achievements_list' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Gallery Title</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.fieldLabel ?? 'Achievements & Quests'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, fieldLabel: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Default Filter</label>
+                      <select
+                        value={selectedWidget.props.achievementFilter ?? 'all'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              achievementFilter: e.target.value as 'all' | 'achievement' | 'quest',
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="all">Show All (Achievements + Quests)</option>
+                        <option value="achievement">Achievements Only</option>
+                        <option value="quest">Quests Only</option>
+                      </select>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.props.showAchievementProgress !== false}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showAchievementProgress: e.target.checked },
+                          }))
+                        }
+                      />
+                      Show overall completion progress bar
+                    </label>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'cg_gallery' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Gallery Title</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.galleryTitle ?? 'Unlockable CG Gallery'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, galleryTitle: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Grid Columns</label>
+                      <select
+                        value={selectedWidget.props.galleryColumns ?? 3}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, galleryColumns: Number(e.target.value) },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value={2}>2 Columns</option>
+                        <option value={3}>3 Columns</option>
+                        <option value={4}>4 Columns</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        CG Artwork Items ({(selectedWidget.props.galleryItems ?? []).length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fallbackImg = project.imageAssets[0]?.dataUrl ?? ARTWORK_GALLERY[0]?.url ?? '';
+                          const nextItem: GalleryItemDef = {
+                            id: `cg_${Date.now().toString(36)}`,
+                            title: 'New CG Artwork',
+                            caption: 'Describe this unlockable scene.',
+                            imageUrl: fallbackImg,
+                          };
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              galleryItems: [...(w.props.galleryItems ?? []), nextItem],
+                            },
+                          }));
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        Add CG
+                      </button>
+                    </div>
+                    <div className="space-y-2.5">
+                      {(selectedWidget.props.galleryItems ?? []).map((item, idx) => (
+                        <div
+                          key={item.id}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-2.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              CG #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    galleryItems: (w.props.galleryItems ?? []).filter((g) => g.id !== item.id),
+                                  },
+                                }))
+                              }
+                              className="text-red-500 hover:text-red-400 text-[11px] cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={item.title}
+                            placeholder="CG Title"
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  galleryItems: (w.props.galleryItems ?? []).map((g) =>
+                                    g.id === item.id ? { ...g, title: e.target.value } : g,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          />
+                          <input
+                            type="text"
+                            value={item.caption ?? ''}
+                            placeholder="Caption shown in lightbox"
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  galleryItems: (w.props.galleryItems ?? []).map((g) =>
+                                    g.id === item.id ? { ...g, caption: e.target.value } : g,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          />
+                          <select
+                            value={item.imageUrl}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  galleryItems: (w.props.galleryItems ?? []).map((g) =>
+                                    g.id === item.id ? { ...g, imageUrl: e.target.value } : g,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          >
+                            {project.imageAssets.map((ast) => (
+                              <option key={ast.id} value={ast.dataUrl}>
+                                Asset: {ast.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={item.unlockAchievementId ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  galleryItems: (w.props.galleryItems ?? []).map((g) =>
+                                    g.id === item.id
+                                      ? { ...g, unlockAchievementId: e.target.value || undefined }
+                                      : g,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          >
+                            <option value="">Unlock Achievement: None</option>
+                            {(project.achievements ?? []).map((ach) => (
+                              <option key={ach.id} value={ach.id}>
+                                Requires Achievement: {ach.title}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="grid grid-cols-3 gap-1">
+                            <input
+                              type="text"
+                              value={item.unlockConditionPath ?? ''}
+                              placeholder="variables.score"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    galleryItems: (w.props.galleryItems ?? []).map((g) =>
+                                      g.id === item.id
+                                        ? { ...g, unlockConditionPath: e.target.value || undefined }
+                                        : g,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                            />
+                            <input
+                              type="text"
+                              value={item.unlockConditionValue ?? ''}
+                              placeholder=">= 100"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    galleryItems: (w.props.galleryItems ?? []).map((g) =>
+                                      g.id === item.id
+                                        ? {
+                                            ...g,
+                                            unlockConditionOp: g.unlockConditionOp ?? 'gte',
+                                            unlockConditionValue: e.target.value,
+                                          }
+                                        : g,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={item.lockedHint ?? ''}
+                            placeholder="Locked hint (e.g. Reach 2,500 Score)"
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  galleryItems: (w.props.galleryItems ?? []).map((g) =>
+                                    g.id === item.id ? { ...g, lockedHint: e.target.value } : g,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'music_jukebox' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Jukebox Title</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.jukeboxTitle ?? 'Soundtrack Jukebox'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, jukeboxTitle: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        Tracks ({(selectedWidget.props.jukeboxTracks ?? []).length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const firstTrack = project.audioTracks[0];
+                          const nextTrack: JukeboxTrackDef = {
+                            id: `jb_${Date.now().toString(36)}`,
+                            trackId: firstTrack?.id ?? 'bgm_menu',
+                            title: firstTrack?.name ?? 'Bonus Theme',
+                            subtitle: firstTrack?.durationLabel ?? 'Soundtrack',
+                          };
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              jukeboxTracks: [...(w.props.jukeboxTracks ?? []), nextTrack],
+                            },
+                          }));
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        Add Track
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {(selectedWidget.props.jukeboxTracks ?? []).map((tr) => (
+                        <div
+                          key={tr.id}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-2.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              value={tr.title}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    jukeboxTracks: (w.props.jukeboxTracks ?? []).map((x) =>
+                                      x.id === tr.id ? { ...x, title: e.target.value } : x,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    jukeboxTracks: (w.props.jukeboxTracks ?? []).filter((x) => x.id !== tr.id),
+                                  },
+                                }))
+                              }
+                              className="text-red-500 hover:text-red-400 text-[11px] cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <select
+                            value={tr.trackId}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  jukeboxTracks: (w.props.jukeboxTracks ?? []).map((x) =>
+                                    x.id === tr.id ? { ...x, trackId: e.target.value } : x,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          >
+                            {project.audioTracks.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                Audio: {a.name}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="grid grid-cols-3 gap-1">
+                            <input
+                              type="text"
+                              value={tr.unlockConditionPath ?? ''}
+                              placeholder="variables.score"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    jukeboxTracks: (w.props.jukeboxTracks ?? []).map((x) =>
+                                      x.id === tr.id
+                                        ? { ...x, unlockConditionPath: e.target.value || undefined }
+                                        : x,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                            />
+                            <input
+                              type="text"
+                              value={tr.unlockConditionValue ?? ''}
+                              placeholder=">= 100"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    jukeboxTracks: (w.props.jukeboxTracks ?? []).map((x) =>
+                                      x.id === tr.id
+                                        ? {
+                                            ...x,
+                                            unlockConditionOp: x.unlockConditionOp ?? 'gte',
+                                            unlockConditionValue: e.target.value,
+                                          }
+                                        : x,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={tr.lockedHint ?? ''}
+                            placeholder="Locked hint"
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  jukeboxTracks: (w.props.jukeboxTracks ?? []).map((x) =>
+                                    x.id === tr.id ? { ...x, lockedHint: e.target.value } : x,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'reading_controls' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Section Title</label>
+                      <input
+                        type="text"
+                        value={selectedWidget.props.readingTitle ?? 'Reading, Auto-Play & Accessibility'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, readingTitle: e.target.value } }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.props.showReadingAutoPlay !== false}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showReadingAutoPlay: e.target.checked },
+                          }))
+                        }
+                      />
+                      Show Text Speed & Auto-Play Delay controls
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.props.showReadingContrast !== false}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showReadingContrast: e.target.checked },
+                          }))
+                        }
+                      />
+                      Show High Contrast & Reduced Motion toggles
+                    </label>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}

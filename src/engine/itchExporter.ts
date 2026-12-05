@@ -1,0 +1,1762 @@
+import JSZip from 'jszip';
+import type { DataRecord, GameProject, SceneWidget } from './types';
+
+function slugify(value: string): string {
+  return (
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'stagecraft-game'
+  );
+}
+
+async function fetchAsDataUrl(url: string): Promise<string> {
+  if (!url || url.startsWith('data:') || url.startsWith('blob:') || url.includes('{{')) return url;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return url;
+    const blob = await res.blob();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : url);
+      reader.onerror = () => resolve(url);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return url;
+  }
+}
+
+function isLocalAssetPath(url: string): boolean {
+  return url.startsWith('/assets/') || url.startsWith('/src/assets/');
+}
+
+async function inlineProjectAssets(project: GameProject): Promise<GameProject> {
+  const clone = JSON.parse(JSON.stringify(project)) as GameProject;
+  const cache = new Map<string, string>();
+
+  const resolveUrl = async (url?: string): Promise<string | undefined> => {
+    if (!url || typeof url !== 'string') return url;
+    if (!isLocalAssetPath(url)) return url;
+    const normalized = url.startsWith('/src/assets/images/')
+      ? url.replace('/src/assets/images/', '/assets/images/')
+      : url;
+    if (cache.has(normalized)) return cache.get(normalized);
+    const inlined = await fetchAsDataUrl(normalized);
+    cache.set(normalized, inlined);
+    return inlined;
+  };
+
+  const walkWidget = async (w: SceneWidget) => {
+    if (w.props.imageUrl) w.props.imageUrl = await resolveUrl(w.props.imageUrl);
+    if (w.props.stageBgUrl) w.props.stageBgUrl = await resolveUrl(w.props.stageBgUrl);
+    if (w.props.stageSlots) {
+      for (const slot of w.props.stageSlots) {
+        for (const [k, v] of Object.entries(slot.expressions ?? {})) {
+          const resolved = await resolveUrl(v);
+          if (resolved) slot.expressions[k] = resolved;
+        }
+      }
+    }
+    if (w.props.galleryItems) {
+      for (const item of w.props.galleryItems) {
+        if (item.imageUrl) item.imageUrl = (await resolveUrl(item.imageUrl)) || item.imageUrl;
+      }
+    }
+    if (w.children) {
+      for (const child of w.children) await walkWidget(child);
+    }
+  };
+
+  for (const scene of clone.scenes) {
+    scene.backgroundImage = await resolveUrl(scene.backgroundImage);
+    for (const w of scene.widgets) await walkWidget(w);
+  }
+
+  for (const prefab of clone.prefabs ?? []) {
+    await walkWidget(prefab.rootWidget);
+  }
+
+  for (const script of clone.dialogueScripts ?? []) {
+    for (const node of script.nodes) {
+      if (node.portraitUrl) node.portraitUrl = await resolveUrl(node.portraitUrl);
+    }
+  }
+
+  if (clone.exportPolish?.faviconUrl) {
+    clone.exportPolish.faviconUrl = await resolveUrl(clone.exportPolish.faviconUrl);
+  }
+
+  for (const imgAsset of clone.imageAssets ?? []) {
+    imgAsset.dataUrl = (await resolveUrl(imgAsset.dataUrl)) || imgAsset.dataUrl;
+  }
+
+  for (const arr of Object.values(clone.data.arrays)) {
+    for (const row of arr) {
+      for (const [k, v] of Object.entries(row)) {
+        if (typeof v === 'string' && isLocalAssetPath(v)) {
+          (row as DataRecord)[k] = await resolveUrl(v);
+        }
+      }
+    }
+  }
+
+  for (const dict of Object.values(clone.data.dictionaries)) {
+    for (const [k, v] of Object.entries(dict)) {
+      if (typeof v === 'string' && isLocalAssetPath(v)) {
+        dict[k] = (await resolveUrl(v)) ?? v;
+      } else if (v && typeof v === 'object') {
+        for (const [nk, nv] of Object.entries(v as Record<string, unknown>)) {
+          if (typeof nv === 'string' && isLocalAssetPath(nv)) {
+            (v as Record<string, unknown>)[nk] = (await resolveUrl(nv)) ?? nv;
+          }
+        }
+      }
+    }
+  }
+
+  for (const [k, v] of Object.entries(clone.data.variables)) {
+    if (typeof v === 'string' && isLocalAssetPath(v)) {
+      clone.data.variables[k] = (await resolveUrl(v)) ?? v;
+    }
+  }
+
+  return clone;
+}
+
+function escapeJsonForHtmlScript(json: string): string {
+  return json.replace(/<\/script/gi, '<\\/script');
+}
+
+export function generateStandaloneHtml(project: GameProject): string {
+  const safeJson = escapeJsonForHtmlScript(JSON.stringify(project));
+  const titleEscaped = project.title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const polish = project.exportPolish ?? {
+    splashEnabled: false,
+    aspectRatioMode: 'responsive' as const,
+  };
+  let resolvedFavicon = polish.faviconUrl?.trim() || '';
+  if (resolvedFavicon.startsWith('asset:')) {
+    const aid = resolvedFavicon.slice(6).trim();
+    resolvedFavicon = (project.imageAssets ?? []).find((a) => a.id === aid)?.dataUrl ?? '';
+  }
+  const faviconTag = resolvedFavicon
+    ? `\n<link rel="icon" href="${resolvedFavicon.replace(/"/g, '&quot;')}" />`
+    : '';
+  const aspectCss =
+    polish.aspectRatioMode === '16:9'
+      ? 'max-width: 1280px; aspect-ratio: 16 / 9; min-height: auto; overflow-y: auto;'
+      : polish.aspectRatioMode === '4:3'
+        ? 'max-width: 1024px; aspect-ratio: 4 / 3; min-height: auto; overflow-y: auto;'
+        : 'max-width: 1200px; min-height: calc(100vh - 32px);';
+  const splashTitle = (polish.splashTitle || project.title).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const splashSubtitle = (polish.splashSubtitle || project.description || 'Click below to launch with audio enabled.').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const splashButton = (polish.splashButtonLabel || 'Start Game').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const customFontCss = (project.customFonts ?? [])
+    .filter((f) => f.fontFamily && f.dataUrl)
+    .map(
+      (f) =>
+        `@font-face { font-family: '${f.fontFamily.replace(/'/g, "\\'")}'; src: url('${f.dataUrl}') format('${f.format}'); font-display: swap; }`,
+    )
+    .join('\n  ');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${titleEscaped}</title>${faviconTag}
+<style>
+  ${customFontCss}
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; min-height: 100%; background: #0f172a; color: #0f172a; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  body { display: flex; justify-content: center; align-items: flex-start; padding: 16px; }
+  #stage-frame { position: relative; width: 100%; ${aspectCss} background: #f8fafc; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.38); padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  #sc-splash-screen { position: fixed; inset: 0; z-index: 200; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  #sc-splash-screen .splash-card { max-width: 440px; width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
+  .stage-container { position: relative; width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid #cbd5e1; background: #0f172a; color: #fff; }
+  .stage-grid { position: relative; z-index: 2; height: 100%; display: grid; grid-template-columns: repeat(3, 1fr); align-items: end; gap: 10px; padding: 14px 16px 12px; }
+  .stage-slot { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; transition: transform 180ms ease, opacity 180ms ease; }
+  .stage-slot.speaking { transform: scale(1.04); opacity: 1; }
+  .stage-slot.dimmed { transform: scale(0.95); opacity: 0.58; }
+  .ach-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; display: flex; align-items: flex-start; gap: 10px; background: #f8fafc; }
+  .ach-card.unlocked { border-color: #6ee7b7; background: #ecfdf5; color: #0f172a; }
+  h1, h2, h3, p { margin: 0; }
+  .btn { cursor: pointer; border-radius: 8px; padding: 10px 18px; font-size: 14px; font-weight: 600; border: 1px solid transparent; font-family: inherit; }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-secondary { background: #fff; color: #0f172a; border-color: #cbd5e1; }
+  .btn-danger { background: #dc2626; color: #fff; }
+  .btn-ghost { background: #f1f5f9; color: #334155; }
+  .panel { border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; display: flex; flex-direction: column; }
+  .panel-subtle { border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; display: flex; flex-direction: column; }
+  .banner { position: relative; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; color: #fff; background: #1e293b; }
+  .banner > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .banner-scrim { position: absolute; inset: 0; background: linear-gradient(to top, rgba(15,23,42,0.88), rgba(15,23,42,0.35), transparent); }
+  .banner-inner { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 5px; width: 100%; }
+  .field label { font-size: 13px; font-weight: 600; color: #334155; }
+  .field input, .field select { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-family: inherit; font-size: 14px; background: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+  th { color: #64748b; font-size: 12px; text-align: left; }
+  .notice { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 10px 14px; border-radius: 8px; font-size: 13px; }
+  .list-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; text-align: left; width: 100%; font-family: inherit; }
+  .list-item.active { border-color: #2563eb; background: #eff6ff; }
+  .tabs-bar { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; padding: 8px 12px 0; }
+  .tab-btn { cursor: pointer; border: none; border-bottom: 2px solid transparent; background: transparent; padding: 8px 14px; font-size: 13px; font-weight: 600; color: #64748b; font-family: inherit; }
+  .tab-btn.active { border-bottom-color: #2563eb; color: #1d4ed8; background: #fff; border-radius: 6px 6px 0 0; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.6); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99; }
+  .modal-card { width: 100%; max-width: 520px; background: #fff; border-radius: 14px; border: 1px solid #e2e8f0; box-shadow: 0 24px 60px rgba(0,0,0,0.35); overflow: hidden; }
+  .modal-head { padding: 12px 16px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px; }
+  .dialogue-box { border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; padding: 16px; cursor: pointer; }
+  .dialogue-speaker { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #1d4ed8; margin-bottom: 6px; }
+  .stat-counter { border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; padding: 14px 16px; }
+  .stat-label { font-size: 12px; font-weight: 600; text-transform: uppercase; color: #64748b; }
+  .stat-val { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 4px; color: #0f172a; }
+  .image-map { position: relative; width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; background: #0f172a; }
+  .image-map > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hotspot-btn { position: absolute; border: 2px solid rgba(255,255,255,0.85); background: rgba(37,99,235,0.3); color: #fff; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 2px; font-family: inherit; }
+  .hotspot-btn:hover { background: rgba(37,99,235,0.55); }
+  .hotspot-tag { background: rgba(15,23,42,0.8); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .toast-stack { position: fixed; top: 18px; right: 18px; z-index: 120; display: flex; flex-direction: column; gap: 8px; width: 290px; pointer-events: none; }
+  .toast-card { pointer-events: auto; background: #0f172a; color: #fff; border: 1px solid rgba(251,191,36,0.55); border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); }
+  .choice-btn { width: 100%; text-align: left; padding: 12px 16px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; display: flex; align-items: center; justify-content: space-between; }
+  .choice-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .item-card { position: relative; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; font-family: inherit; text-align: center; }
+  .item-qty { position: absolute; top: 6px; right: 6px; background: #2563eb; color: #fff; border-radius: 5px; padding: 1px 6px; font-size: 10px; font-weight: 700; font-family: monospace; }
+  @keyframes scFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes scSlide { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes scPop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+  @keyframes scUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  .sc-anim-fade { animation: scFade 220ms ease-out both; }
+  .sc-anim-slide { animation: scSlide 260ms ease-out both; }
+  .sc-anim-pop { animation: scPop 220ms ease-out both; }
+  .sc-anim-slide-up { animation: scUp 240ms ease-out both; }
+  @keyframes scShakeLight { 0%,100%{transform:translate3d(0,0,0)} 20%{transform:translate3d(-3px,1px,0)} 40%{transform:translate3d(3px,-1px,0)} 60%{transform:translate3d(-2px,1px,0)} 80%{transform:translate3d(2px,0,0)} }
+  @keyframes scShakeMedium { 0%,100%{transform:translate3d(0,0,0)} 15%{transform:translate3d(-6px,2px,0)} 30%{transform:translate3d(6px,-2px,0)} 45%{transform:translate3d(-5px,-1px,0)} 60%{transform:translate3d(5px,2px,0)} 75%{transform:translate3d(-3px,0,0)} }
+  @keyframes scShakeHeavy { 0%,100%{transform:translate3d(0,0,0)} 12%{transform:translate3d(-10px,4px,0)} 25%{transform:translate3d(10px,-4px,0)} 38%{transform:translate3d(-8px,-3px,0)} 50%{transform:translate3d(8px,3px,0)} 65%{transform:translate3d(-6px,2px,0)} 80%{transform:translate3d(5px,-2px,0)} }
+  @keyframes scScreenFlash { 0%{opacity:0.75} 100%{opacity:0} }
+  .sc-shake-light { animation: scShakeLight 320ms ease-in-out; }
+  .sc-shake-medium { animation: scShakeMedium 420ms ease-in-out; }
+  .sc-shake-heavy { animation: scShakeHeavy 520ms ease-in-out; }
+  .sc-flash-overlay { position: absolute; inset: 0; z-index: 150; pointer-events: none; animation: scScreenFlash 350ms ease-out forwards; }
+  #sc-particles-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 140; }
+  #stage-frame.sc-dark-theme .panel { border-color: #334155; }
+  #stage-frame.sc-dark-theme .panel-subtle { border-color: #334155; background: rgba(30,41,59,0.72); }
+  #stage-frame.sc-dark-theme .btn-secondary { background: #1e293b; color: #f8fafc; border-color: #475569; }
+  #stage-frame.sc-dark-theme .btn-ghost { background: #1e293b; color: #e2e8f0; }
+  #stage-frame.sc-dark-theme .field label { color: #cbd5e1; }
+  #stage-frame.sc-dark-theme .field input, #stage-frame.sc-dark-theme .field select { background: #0f172a; color: #f8fafc; border-color: #475569; }
+  #stage-frame.sc-dark-theme table { background: #1e293b; border-color: #334155; color: #f8fafc; }
+  #stage-frame.sc-dark-theme th, #stage-frame.sc-dark-theme td { border-color: #334155; }
+  #stage-frame.sc-dark-theme th { color: #94a3b8; }
+  #stage-frame.sc-dark-theme .list-item { background: #1e293b; border-color: #334155; color: #f8fafc; }
+  #stage-frame.sc-dark-theme .list-item.active { border-color: #3b82f6; background: rgba(37,99,235,0.22); }
+  #stage-frame.sc-dark-theme .tabs-bar { background: #0f172a; border-color: #334155; }
+  #stage-frame.sc-dark-theme .tab-btn { color: #94a3b8; }
+  #stage-frame.sc-dark-theme .tab-btn.active { background: #1e293b; color: #93c5fd; }
+  #stage-frame.sc-dark-theme .modal-card { background: #0f172a; border-color: #334155; color: #f8fafc; }
+  #stage-frame.sc-dark-theme .modal-head { border-color: #334155; }
+  #stage-frame.sc-dark-theme .dialogue-box, #stage-frame.sc-dark-theme .stat-counter, #stage-frame.sc-dark-theme .choice-btn, #stage-frame.sc-dark-theme .item-card { border-color: #334155; }
+  #stage-frame.sc-dark-theme .ach-card { background: rgba(15,23,42,0.72); border-color: #334155; color: #f8fafc; }
+  #stage-frame.sc-dark-theme .ach-card.unlocked { background: rgba(6,78,59,0.45); border-color: #10b981; color: #ecfdf5; }
+  #stage-frame.sc-dark-theme .notice { background: rgba(30,58,138,0.45); border-color: #3b82f6; color: #dbeafe; }
+  .cg-card { border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; text-align: left; padding: 0; background: #fff; color: #0f172a; cursor: pointer; font-family: inherit; display: flex; flex-direction: column; }
+  .cg-card.locked { cursor: default; opacity: 0.72; }
+  #stage-frame.sc-dark-theme .cg-card { border-color: #334155; background: #0f172a; color: #f8fafc; }
+  .jukebox-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
+  #stage-frame.sc-dark-theme .jukebox-row { border-color: #334155; background: rgba(15,23,42,0.55); }
+  .sc-high-contrast { filter: contrast(1.18); }
+  .sc-high-contrast button, .sc-high-contrast input, .sc-high-contrast select { border-width: 2px !important; }
+  .sc-reduced-motion *, .sc-reduced-motion *::before, .sc-reduced-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+</style>
+</head>
+<body>
+${
+  polish.splashEnabled
+    ? `<div id="sc-splash-screen"><div class="splash-card"><h1 style="font-size:24px;font-weight:800;">${splashTitle}</h1><p style="font-size:14px;color:#cbd5e1;line-height:1.5;">${splashSubtitle}</p><button type="button" id="sc-splash-start" class="btn btn-primary" style="margin-top:6px;padding:12px 26px;font-size:15px;">${splashButton}</button></div></div>`
+    : ''
+}
+<div id="stage-frame"></div>
+<script>
+(function() {
+  const PROJECT = ${safeJson};
+  const SAVE_KEY = 'stagecraft_universal_saves_' + PROJECT.id;
+  const SUFFIXES = [{v:1e15,s:'Qa'},{v:1e12,s:'T'},{v:1e9,s:'B'},{v:1e6,s:'M'},{v:1e3,s:'K'}];
+  const M_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  function todayIso() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+  function formatMoney(amt) {
+    const c = PROJECT.monetaryConfig, n = Number.isFinite(Number(amt)) ? Number(amt) : 0;
+    const neg = n < 0 ? '-' : '', abs = Math.abs(n);
+    if (c.abbreviateEnabled && abs >= c.abbreviationThreshold) {
+      for (const t of SUFFIXES) if (abs >= t.v) return neg + c.currencySymbol + (abs/t.v).toFixed(c.decimals) + t.s;
+    }
+    return neg + c.currencySymbol + Math.round(abs).toLocaleString('en-US');
+  }
+  function formatDate(iso) {
+    const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(iso || '');
+    if (!p) return iso || '';
+    if (PROJECT.dateConfig.format === 'YYYY-MM-DD') return p[1]+'-'+p[2]+'-'+p[3];
+    return M_SHORT[Number(p[2])-1] + ' ' + Number(p[3]) + ', ' + p[1];
+  }
+  function advanceDay(iso, days) {
+    const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(iso || '');
+    if (!p) return todayIso();
+    const dt = new Date(Date.UTC(Number(p[1]), Number(p[2])-1, Number(p[3])));
+    dt.setUTCDate(dt.getUTCDate() + (days || 1));
+    return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth()+1).padStart(2,'0') + '-' + String(dt.getUTCDate()).padStart(2,'0');
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  // Safe recursive-descent math parser (no eval)
+  function evalMath(expr) {
+    const toks = [];
+    let i = 0, s = String(expr || '');
+    while (i < s.length) {
+      const ch = s[i];
+      if (/\\s/.test(ch)) { i++; continue; }
+      if (/[0-9.]/.test(ch)) {
+        let num = ''; while (i < s.length && /[0-9.]/.test(s[i])) num += s[i++];
+        toks.push({ k: 'n', v: Number(num) || 0 }); continue;
+      }
+      if (/[a-zA-Z_]/.test(ch)) {
+        let id = ''; while (i < s.length && /[a-zA-Z0-9_]/.test(s[i])) id += s[i++];
+        toks.push({ k: 'id', v: id.toLowerCase() }); continue;
+      }
+      if ('+-*/%(),'.indexOf(ch) >= 0) { toks.push({ k: ch, v: ch }); i++; continue; }
+      i++;
+    }
+    let pos = 0;
+    function pAdd() {
+      let l = pMul();
+      while (toks[pos] && (toks[pos].k === '+' || toks[pos].k === '-')) {
+        const op = toks[pos++].k, r = pMul();
+        l = op === '+' ? l + r : l - r;
+      }
+      return l;
+    }
+    function pMul() {
+      let l = pUn();
+      while (toks[pos] && '*/%'.indexOf(toks[pos].k) >= 0) {
+        const op = toks[pos++].k, r = pUn();
+        l = op === '*' ? l * r : op === '/' ? (r === 0 ? 0 : l / r) : (r === 0 ? 0 : l % r);
+      }
+      return l;
+    }
+    function pUn() {
+      if (toks[pos] && (toks[pos].k === '-' || toks[pos].k === '+')) {
+        const op = toks[pos++].k; return op === '-' ? -pUn() : pUn();
+      }
+      const t = toks[pos]; if (!t) return 0;
+      if (t.k === 'n') { pos++; return t.v; }
+      if (t.k === '(') { pos++; const v = pAdd(); if (toks[pos] && toks[pos].k === ')') pos++; return v; }
+      if (t.k === 'id') {
+        pos++; const fn = t.v, args = [];
+        if (toks[pos] && toks[pos].k === '(') {
+          pos++;
+          while (toks[pos] && toks[pos].k !== ')') { args.push(pAdd()); if (toks[pos] && toks[pos].k === ',') pos++; else break; }
+          if (toks[pos] && toks[pos].k === ')') pos++;
+        }
+        if (fn === 'min') return args.length ? Math.min.apply(null, args) : 0;
+        if (fn === 'max') return args.length ? Math.max.apply(null, args) : 0;
+        if (fn === 'round') return Math.round(args[0] || 0);
+        if (fn === 'floor') return Math.floor(args[0] || 0);
+        if (fn === 'ceil') return Math.ceil(args[0] || 0);
+        if (fn === 'abs') return Math.abs(args[0] || 0);
+        return 0;
+      }
+      pos++; return 0;
+    }
+    const res = pAdd();
+    return Number.isFinite(res) ? Math.round(res * 10000) / 10000 : 0;
+  }
+
+  function pickWeighted(choices) {
+    if (!choices || !choices.length) return null;
+    const total = choices.reduce((s, c) => s + Math.max(0, Number(c.weight) || 0), 0);
+    if (total <= 0) return choices[0];
+    let r = Math.random() * total;
+    for (const c of choices) { const w = Math.max(0, Number(c.weight) || 0); if (r < w) return c; r -= w; }
+    return choices[choices.length - 1];
+  }
+
+  function resolvePrefabs(widgets) {
+    const prefabs = PROJECT.prefabs || [];
+    function walk(w) {
+      if (w.type === 'prefab_instance' && w.props && w.props.prefabId) {
+        const pf = prefabs.find(x => x.id === w.props.prefabId);
+        if (pf) {
+          const clone = JSON.parse(JSON.stringify(pf.rootWidget));
+          clone.id = w.id;
+          return clone;
+        }
+      }
+      if (w.children) return Object.assign({}, w, { children: w.children.map(walk) });
+      return w;
+    }
+    return (widgets || []).map(walk);
+  }
+
+  const THEME = Object.assign({
+    preset: 'dark',
+    accentColor: '#3b82f6',
+    backgroundColor: '#0f172a',
+    surfaceColor: '#1e293b',
+    textColor: '#f8fafc',
+    borderRadius: 'rounded'
+  }, PROJECT.theme || {});
+  const IS_DARK_THEME = THEME.preset === 'dark' || THEME.preset === 'neon' || /^#0|^#1|^#2/i.test(String(THEME.backgroundColor || ''));
+  const THEME_RADIUS = THEME.borderRadius === 'sharp' ? '4px' : THEME.borderRadius === 'pill' ? '18px' : '12px';
+
+  function freshState() {
+    return {
+      currentSceneId: PROJECT.startSceneId,
+      currentDateIso: PROJECT.dateConfig.mode === 'realtime' ? todayIso() : PROJECT.dateConfig.startDateIso,
+      data: JSON.parse(JSON.stringify(PROJECT.data)),
+      settings: Object.assign({
+        masterVolume: 80,
+        bgmVolume: 70,
+        sfxVolume: 85,
+        fontSize: 'medium',
+        fontFamily: 'Inter',
+        textSpeed: 'normal',
+        autoPlayDelaySec: 2.5,
+        highContrast: false,
+        reducedMotion: false
+      }, PROJECT.defaultSettings),
+      widgetOverrides: {},
+      activeTabs: {},
+      openModals: {},
+      unlockedAchievements: {},
+      stageStates: {},
+      dialogueStates: {},
+      historyLog: []
+    };
+  }
+  let state = freshState();
+  let achFilters = {};
+  let historyOpen = false;
+  let a11yOpen = false;
+  let lightboxItem = null;
+  let autoPlayDialogue = false;
+  let skipDialogue = false;
+  let autoAdvanceTimer = null;
+  const lastDialogueBoxLines = {};
+  let notice = '';
+  let toasts = [];
+  let countdownRemaining = {};
+  let countdownFired = {};
+  let lastSceneId = null;
+  let activeIntervals = [];
+  let audioCtx = null, synthTimer = null, htmlAudio = null, currentTrackId = null;
+  let shakeTimer = null, flashTimer = null, activeShakeClass = '', activeFlash = null;
+  let particles = [], particleRaf = null, activeWeather = 'none';
+
+  function pushHistory(kind, text, speaker) {
+    if (!text) return;
+    if (!state.historyLog) state.historyLog = [];
+    const sc = PROJECT.scenes.find(s => s.id === state.currentSceneId);
+    state.historyLog.push({
+      id: 'h_' + Date.now() + Math.random(),
+      kind: kind,
+      speaker: speaker || '',
+      text: String(text),
+      sceneName: sc ? sc.name : '',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    });
+    if (state.historyLog.length > 120) state.historyLog = state.historyLog.slice(-120);
+  }
+
+  const CONFETTI_PAL = ['#3b82f6','#f59e0b','#10b981','#ec4899','#8b5cf6','#ef4444'];
+  function makeParticle(w, h, kind, burst, randY) {
+    if (kind === 'rain') return { x: Math.random()*(w+80)-40, y: randY?Math.random()*h:-20, vx: -1.8, vy: 11+Math.random()*4, s: 14, r: 0, vr: 0, c: 'rgba(147,197,253,0.72)', a: 0.75, k: kind, b: burst };
+    if (kind === 'snow') return { x: Math.random()*w, y: randY?Math.random()*h:-10, vx: (Math.random()-0.5)*0.8, vy: 1+Math.random()*1.5, s: 3+Math.random()*3, r: 0, vr: 0, c: '#ffffff', a: 0.85, k: kind, b: burst };
+    if (kind === 'petals') return { x: Math.random()*w, y: randY?Math.random()*h:-14, vx: 0.8+Math.random(), vy: 1.2+Math.random()*1.2, s: 6+Math.random()*3, r: Math.random()*6, vr: 0.05, c: '#fbcfe8', a: 0.88, k: kind, b: burst };
+    if (kind === 'sparkles') return { x: Math.random()*w, y: randY?Math.random()*h:h*(0.2+Math.random()*0.7), vx: (Math.random()-0.5)*0.5, vy: -0.7-Math.random()*0.8, s: 4+Math.random()*3, r: 0, vr: 0.04, c: '#fde047', a: 0.9, k: kind, b: burst };
+    return { x: burst?w*(0.2+Math.random()*0.6):Math.random()*w, y: burst?h*0.35:-14, vx: burst?(Math.random()-0.5)*9:(Math.random()-0.5)*2, vy: burst?-6-Math.random()*5:2+Math.random()*2, s: 6+Math.random()*4, r: Math.random()*6, vr: 0.14, c: CONFETTI_PAL[Math.floor(Math.random()*CONFETTI_PAL.length)], a: 0.95, k: 'confetti', b: burst };
+  }
+  function triggerParticles(effect, durationMs) {
+    if (state.settings && state.settings.reducedMotion) return;
+    const root = document.getElementById('stage-frame');
+    if (!root) return;
+    const w = root.clientWidth || 800, h = root.clientHeight || 500;
+    const count = effect === 'confetti' ? 60 : 38;
+    for (let i = 0; i < count; i++) particles.push(makeParticle(w, h, effect || 'confetti', true, false));
+    ensureParticleLoop();
+  }
+  function ensureParticleLoop() {
+    if (state.settings && state.settings.reducedMotion) {
+      particles = [];
+      const cv = document.getElementById('sc-particles-canvas');
+      if (cv) { const cx = cv.getContext('2d'); if (cx) cx.clearRect(0, 0, cv.width, cv.height); }
+      return;
+    }
+    if (particleRaf) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    function step() {
+      const root = document.getElementById('stage-frame');
+      const canvas = document.getElementById('sc-particles-canvas');
+      if (!root || !canvas || (state.settings && state.settings.reducedMotion) || (activeWeather === 'none' && particles.length === 0)) {
+        if (canvas) { const cx = canvas.getContext('2d'); if (cx) cx.clearRect(0, 0, canvas.width, canvas.height); }
+        particleRaf = null;
+        return;
+      }
+      const w = root.clientWidth || 800, h = root.clientHeight || 500;
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { particleRaf = null; return; }
+      const want = activeWeather === 'none' ? 0 : activeWeather === 'rain' ? 60 : 36;
+      let curAmb = 0;
+      for (let i = particles.length - 1; i >= 0; i--) {
+        if (!particles[i].b) {
+          if (activeWeather === 'none' || particles[i].k !== activeWeather) particles.splice(i, 1);
+          else curAmb++;
+        }
+      }
+      for (let i = curAmb; i < want; i++) particles.push(makeParticle(w, h, activeWeather, false, curAmb === 0));
+      ctx.clearRect(0, 0, w, h);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx; pt.y += pt.vy; pt.r += pt.vr;
+        if (pt.k === 'confetti' && pt.b) pt.vy += 0.24;
+        if (pt.b) { pt.a -= 0.009; if (pt.a <= 0.02 || pt.y > h + 30) { particles.splice(i, 1); continue; } }
+        else if (pt.y > h + 24 || pt.y < -40 || pt.x < -60 || pt.x > w + 60) { particles[i] = makeParticle(w, h, pt.k, false, false); continue; }
+        ctx.save(); ctx.globalAlpha = pt.a; ctx.translate(pt.x, pt.y); ctx.rotate(pt.r);
+        if (pt.k === 'rain') { ctx.strokeStyle = pt.c; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-2, pt.s); ctx.stroke(); }
+        else if (pt.k === 'snow') { ctx.fillStyle = pt.c; ctx.beginPath(); ctx.arc(0,0,pt.s,0,Math.PI*2); ctx.fill(); }
+        else { ctx.fillStyle = pt.c; ctx.fillRect(-pt.s/2, -pt.s*0.35, pt.s, pt.s*0.7); }
+        ctx.restore();
+      }
+      particleRaf = requestAnimationFrame(step);
+    }
+    particleRaf = requestAnimationFrame(step);
+  }
+
+  function triggerShake(intensity, durationMs) {
+    activeShakeClass = intensity === 'heavy' ? 'sc-shake-heavy' : intensity === 'light' ? 'sc-shake-light' : 'sc-shake-medium';
+    const root = document.getElementById('stage-frame');
+    if (root) {
+      root.classList.remove('sc-shake-light', 'sc-shake-medium', 'sc-shake-heavy');
+      void root.offsetWidth;
+      root.classList.add(activeShakeClass);
+    }
+    if (shakeTimer) clearTimeout(shakeTimer);
+    shakeTimer = setTimeout(() => {
+      activeShakeClass = '';
+      const r = document.getElementById('stage-frame');
+      if (r) r.classList.remove('sc-shake-light', 'sc-shake-medium', 'sc-shake-heavy');
+    }, Math.max(150, Number(durationMs) || 400));
+  }
+
+  function triggerFlash(color, durationMs) {
+    activeFlash = { color: color || '#ffffff', durationMs: Math.max(120, Number(durationMs) || 300) };
+    if (flashTimer) clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { activeFlash = null; render(); }, activeFlash.durationMs);
+  }
+
+  function playSfxPreset(preset) {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const vol = Math.max(0, Math.min(1, (state.settings.masterVolume/100)*((state.settings.sfxVolume ?? 85)/100))) * 0.22;
+      if (vol <= 0.001) return;
+      const now = audioCtx.currentTime;
+      const tone = (freq, start, dur, type, gainMul) => {
+        const osc = audioCtx.createOscillator(), env = audioCtx.createGain();
+        osc.type = type || 'sine'; osc.frequency.setValueAtTime(freq, now + start);
+        env.gain.setValueAtTime(0.0001, now + start);
+        env.gain.exponentialRampToValueAtTime(vol * (gainMul || 1), now + start + 0.012);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+        osc.connect(env); env.connect(audioCtx.destination);
+        osc.start(now + start); osc.stop(now + start + dur + 0.02);
+      };
+      if (preset === 'sfx_coin') { tone(987.77, 0, 0.09, 'triangle', 1); tone(1318.51, 0.07, 0.22, 'triangle', 1); }
+      else if (preset === 'sfx_levelup') { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, i * 0.075, 0.22, 'triangle', 0.95)); }
+      else if (preset === 'sfx_alert') { tone(440, 0, 0.12, 'sawtooth', 0.6); tone(349.23, 0.13, 0.16, 'sawtooth', 0.6); }
+      else if (preset === 'sfx_whoosh') {
+        const osc = audioCtx.createOscillator(), env = audioCtx.createGain();
+        osc.type = 'sine'; osc.frequency.setValueAtTime(620, now); osc.frequency.exponentialRampToValueAtTime(160, now + 0.22);
+        env.gain.setValueAtTime(0.0001, now); env.gain.exponentialRampToValueAtTime(vol * 0.8, now + 0.03); env.gain.exponentialRampToValueAtTime(0.0001, now + 0.23);
+        osc.connect(env); env.connect(audioCtx.destination); osc.start(now); osc.stop(now + 0.25);
+      } else { tone(760, 0, 0.065, 'triangle', 0.85); }
+    } catch(e){}
+  }
+
+  function playSfxTrack(trackId, fallbackPreset) {
+    const t = trackId ? (PROJECT.audioTracks || []).find(x => x.id === trackId) : null;
+    if (t && t.kind === 'uploaded' && t.dataUrl) {
+      try {
+        const oneShot = new Audio(t.dataUrl);
+        oneShot.volume = Math.max(0, Math.min(1, (state.settings.masterVolume/100)*((state.settings.sfxVolume ?? 85)/100)));
+        oneShot.play().catch(function(){});
+      } catch(e){}
+      return;
+    }
+    playSfxPreset((t && t.sfxPreset) || fallbackPreset || 'sfx_click');
+  }
+
+  function stopAudio() {
+    if (synthTimer) { clearInterval(synthTimer); synthTimer = null; }
+    if (htmlAudio) { htmlAudio.pause(); htmlAudio = null; }
+    currentTrackId = null;
+  }
+  function playTrack(trackId) {
+    const t = PROJECT.audioTracks.find(x => x.id === trackId);
+    if (!t) return;
+    if (t.channel === 'sfx') { playSfxTrack(t.id, t.sfxPreset); return; }
+    stopAudio(); currentTrackId = t.id;
+    const vol = (state.settings.masterVolume/100)*(state.settings.bgmVolume/100);
+    if (t.kind === 'uploaded' && t.dataUrl) {
+      htmlAudio = new Audio(t.dataUrl); htmlAudio.loop = !!t.loop; htmlAudio.volume = Math.max(0, Math.min(1, vol));
+      htmlAudio.play().catch(function(){}); return;
+    }
+    const notes = [261.63, 329.63, 392.0, 440.0, 392.0, 329.63]; let step = 0;
+    function tick() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const g = Math.max(0, Math.min(1, (state.settings.masterVolume/100)*(state.settings.bgmVolume/100))) * 0.1;
+        if (g <= 0.001) return;
+        const osc = audioCtx.createOscillator(), env = audioCtx.createGain();
+        osc.type = 'triangle'; osc.frequency.value = notes[step % notes.length];
+        env.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+        env.gain.exponentialRampToValueAtTime(g, audioCtx.currentTime + 0.03);
+        env.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.45);
+        osc.connect(env); env.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.5); step++;
+      } catch(e){}
+    }
+    tick(); synthTimer = setInterval(tick, 620);
+  }
+
+  function getNested(obj, parts) {
+    let cur = obj;
+    for (const p of parts) { if (cur == null || typeof cur !== 'object') return undefined; cur = cur[p]; }
+    return cur;
+  }
+  function resolvePath(path, ctx) {
+    const c = String(path || '').trim();
+    if (!c) return '';
+    if (c === 'date' || c === 'formattedDate') return formatDate(state.currentDateIso);
+    if (c === 'isoDate') return state.currentDateIso;
+    if (c === 'money' || c === 'formattedMoney') return formatMoney(state.data.variables.money || 0);
+    if (c === '@clickedItem') return ctx && ctx.clickedItem;
+    if (c.startsWith('@clickedItem.')) return getNested(ctx && ctx.clickedItem, c.slice(13).split('.'));
+    if (c === '@item') return ctx && ctx.loopItem;
+    if (c.startsWith('@item.')) return getNested(ctx && ctx.loopItem, c.slice(6).split('.'));
+    if (c === '@hotspotId') return (ctx && ctx.hotspotId) || '';
+    if (c === '@hotspotLabel') return (ctx && ctx.hotspotLabel) || '';
+    if (c === '@key') return (ctx && ctx.pressedKey) || '';
+    if (c === '@choiceId') return (ctx && ctx.choiceId) || '';
+    if (c === '@choiceLabel') return (ctx && ctx.choiceLabel) || '';
+    if (c === '@choiceValue') return (ctx && ctx.choiceValue) || '';
+    if (c.startsWith('t:')) {
+      const tKey = c.slice(2).trim();
+      const loc = PROJECT.localization;
+      if (loc && loc.entries && loc.entries[tKey]) {
+        const row = loc.entries[tKey];
+        const lang = state.settings.language || loc.defaultLang || 'en';
+        if (row[lang]) return row[lang];
+        if (loc.defaultLang && row[loc.defaultLang]) return row[loc.defaultLang];
+        const firstVal = Object.values(row).find(v => v);
+        return firstVal || tKey;
+      }
+      return tKey;
+    }
+    if (c.startsWith('asset:')) {
+      const aid = c.slice(6).trim();
+      const found = (PROJECT.imageAssets || []).find(a => a.id === aid);
+      return found ? found.dataUrl : '';
+    }
+    if (c.startsWith('lookup:')) {
+      const segs = c.slice(7).split(':');
+      const key = String(resolvePath(segs[1], ctx) || '');
+      const entry = (state.data.dictionaries[segs[0]] || {})[key];
+      return segs.length > 2 ? getNested(entry, segs.slice(2).join('.').split('.')) : entry;
+    }
+    if (c.startsWith('count(') && c.endsWith(')')) return (state.data.arrays[c.slice(6,-1).trim()] || []).length;
+    if (c.startsWith('money(') && c.endsWith(')')) return formatMoney(resolvePath(c.slice(6,-1).trim(), ctx) || 0);
+    const parts = c.split('.');
+    if (parts[0] === 'variables') return getNested(state.data.variables, parts.slice(1));
+    if (parts[0] === 'arrays') return getNested(state.data.arrays, parts.slice(1));
+    if (parts[0] === 'dictionaries') return getNested(state.data.dictionaries, parts.slice(1));
+    if (parts[0] === 'settings') return getNested(state.settings, parts.slice(1));
+    return state.data.variables[c];
+  }
+  function tpl(str, ctx) {
+    if (!str) return '';
+    const trimmed = String(str).trim();
+    if (trimmed.startsWith('asset:') && !trimmed.includes('{{')) { const v = resolvePath(trimmed, ctx); return v == null ? '' : String(v); }
+    if (trimmed.startsWith('@') && !trimmed.includes('{{')) { const v = resolvePath(trimmed, ctx); return v == null ? '' : String(v); }
+    const replaced = String(str).replace(/\\{\\{([^}]+)\\}\\}/g, (_, e) => { const v = resolvePath(e.trim(), ctx); return v == null ? '' : String(v); });
+    const tr = replaced.trim();
+    if (tr.startsWith('asset:') && !tr.includes(' ')) { const av = resolvePath(tr, ctx); return av == null ? replaced : String(av); }
+    return replaced;
+  }
+  function setPath(path, val) {
+    const parts = String(path || '').trim().split('.');
+    if (parts[0] === 'settings' && parts[1]) {
+      state.settings[parts[1]] = ['masterVolume','bgmVolume','sfxVolume'].includes(parts[1]) ? Number(val) : val;
+    } else if (parts[0] === 'variables' && parts[1]) {
+      state.data.variables[parts[1]] = val;
+    } else if (parts[0] === 'dictionaries' && parts.length >= 3) {
+      if (!state.data.dictionaries[parts[1]]) state.data.dictionaries[parts[1]] = {};
+      state.data.dictionaries[parts[1]][parts[2]] = val;
+    }
+  }
+
+  function evalSingleCond(c, ctx) {
+    const l = resolvePath(c.leftPath, ctx);
+    const rTrim = String(c.rightValue || '').trim();
+    const isDirectPath = /^(variables|arrays|dictionaries|settings)\\./.test(rTrim) && !rTrim.includes('{{');
+    const rResolved = isDirectPath ? resolvePath(rTrim, ctx) : tpl(c.rightValue, ctx);
+    const r = rResolved == null ? '' : String(rResolved);
+    if (c.operator === 'equals') return String(l ?? '') === r;
+    if (c.operator === 'not_equals') return String(l ?? '') !== r;
+    if (c.operator === 'gte') return Number(l ?? 0) >= Number(r);
+    if (c.operator === 'lte') return Number(l ?? 0) <= Number(r);
+    if (c.operator === 'gt') return Number(l ?? 0) > Number(r);
+    if (c.operator === 'lt') return Number(l ?? 0) < Number(r);
+    if (c.operator === 'not_empty') return !!(l && String(l).trim() !== '');
+    if (c.operator === 'is_empty') return !l || String(l).trim() === '';
+    if (c.operator === 'array_not_contains_id') return !Array.isArray(l) || !l.some(x => String(x.id) === r);
+    if (c.operator === 'array_contains_id') return Array.isArray(l) && l.some(x => String(x.id) === r);
+    if (c.operator === 'array_length_gte') return Array.isArray(l) && l.length >= Number(r);
+    if (c.operator === 'dict_has_key') return !!(l && typeof l === 'object' && r in l);
+    return true;
+  }
+
+  function evalConds(conds, ctx, logic) {
+    if (!conds || conds.length === 0) return true;
+    if (logic === 'any') return conds.some(c => evalSingleCond(c, ctx));
+    return conds.every(c => evalSingleCond(c, ctx));
+  }
+
+  function isUnlockableUnlocked(rule) {
+    if (!rule) return true;
+    const hasAch = !!(rule.unlockAchievementId && String(rule.unlockAchievementId).trim());
+    const hasCond = !!(rule.unlockConditionPath && String(rule.unlockConditionPath).trim());
+    if (!hasAch && !hasCond) return true;
+    if (hasAch && !(state.unlockedAchievements && state.unlockedAchievements[rule.unlockAchievementId])) return false;
+    if (hasCond) {
+      return evalSingleCond({
+        leftPath: rule.unlockConditionPath,
+        operator: rule.unlockConditionOp || 'gte',
+        rightValue: rule.unlockConditionValue || ''
+      }, {});
+    }
+    return true;
+  }
+
+  function renderReadingControlsHtml(embedded) {
+    const fs = state.settings.fontSize || 'medium';
+    const spd = state.settings.textSpeed || 'normal';
+    const delay = Number(state.settings.autoPlayDelaySec ?? 2.5);
+    const btnStyle = (active) => 'padding:5px 10px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid ' + (active ? THEME.accentColor : (IS_DARK_THEME ? '#475569' : '#cbd5e1')) + ';background:' + (active ? THEME.accentColor : 'transparent') + ';color:' + (active ? '#fff' : 'inherit') + ';';
+    return '<div style="display:flex;flex-direction:column;gap:12px;">' +
+      '<div><div style="font-size:12px;font-weight:600;margin-bottom:6px;opacity:0.8;">Text Size</div><div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+      [['small','Small'],['medium','Medium'],['large','Large'],['xlarge','Extra Large']].map(([k,l]) => '<button type="button" data-a11y-fontsize="'+k+'" style="'+btnStyle(fs===k)+'">'+l+'</button>').join('') +
+      '</div></div>' +
+      '<div><div style="font-size:12px;font-weight:600;margin-bottom:6px;opacity:0.8;">Dialogue Text Speed</div><div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+      [['slow','Slow'],['normal','Normal'],['fast','Fast'],['instant','Instant']].map(([k,l]) => '<button type="button" data-a11y-speed="'+k+'" style="'+btnStyle(spd===k)+'">'+l+'</button>').join('') +
+      '</div></div>' +
+      '<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px;opacity:0.8;"><span>Auto-Play Advance Delay</span><span>'+delay.toFixed(1)+'s</span></div>' +
+      '<input type="range" min="1" max="6" step="0.5" value="'+delay+'" data-a11y-delay="1" style="width:100%;" /></div>' +
+      '<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" data-a11y-hc="1"'+(state.settings.highContrast?' checked':'')+'/> High-Contrast Mode (stronger borders &amp; contrast)</label>' +
+      '<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" data-a11y-rm="1"'+(state.settings.reducedMotion?' checked':'')+'/> Reduced Motion &amp; Particles</label>' +
+      (embedded ? '' : '<div style="font-size:11px;opacity:0.7;">Tip: Use Auto and Skip buttons directly on Dialogue Runner widgets.</div>') +
+      '</div>';
+  }
+
+  function runActions(actions, scene, ctx, depth) {
+    if ((depth || 0) > 6) return;
+    const list = actions || [];
+    for (let idx = 0; idx < list.length; idx++) {
+      const a = list[idx];
+      if (a.type === 'wait') {
+        const rest = list.slice(idx + 1);
+        if (rest.length > 0) {
+          setTimeout(() => {
+            const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+            runActions(rest, activeSc, ctx, (depth || 0) + 1);
+            render();
+          }, Math.max(50, Math.round((Number(a.delaySec) || 1) * 1000)));
+        }
+        return;
+      }
+      if (a.type === 'go_to_scene' && a.targetSceneId) { state.currentSceneId = a.targetSceneId; notice = ''; }
+      if (a.type === 'set_value' && a.targetPath) setPath(a.targetPath, a.valueExpr === '@clickedItem' ? ctx.clickedItem : tpl(a.valueExpr, ctx));
+      if (a.type === 'add_number' && a.targetPath) {
+        const cur = Number(resolvePath(a.targetPath, ctx) || 0), d = Number(tpl(a.deltaExpr || '0', ctx));
+        if (Number.isFinite(d)) setPath(a.targetPath, Math.max(0, cur + d));
+      }
+      if (a.type === 'compute_math' && a.targetPath && a.formulaExpr) {
+        setPath(a.targetPath, evalMath(tpl(a.formulaExpr, ctx)));
+      }
+      if (a.type === 'set_random_number' && a.targetPath) {
+        const lo = Math.min(Number(a.minVal ?? 1), Number(a.maxVal ?? 100));
+        const hi = Math.max(Number(a.minVal ?? 1), Number(a.maxVal ?? 100));
+        setPath(a.targetPath, Math.floor(Math.random() * (hi - lo + 1)) + lo);
+      }
+      if (a.type === 'weighted_choice') {
+        const picked = pickWeighted(a.choices || []);
+        if (picked) {
+          if (a.targetPath) setPath(a.targetPath, picked.value !== '' && Number.isFinite(Number(picked.value)) ? Number(picked.value) : picked.value);
+          if (a.messageExpr) notice = tpl(a.messageExpr, Object.assign({}, ctx, { choiceLabel: picked.label, choiceValue: picked.value }));
+        }
+      }
+      if (a.type === 'for_each_array' && a.arrayName) {
+        const arr = state.data.arrays[a.arrayName] || [];
+        if (a.itemField) {
+          arr.forEach(row => {
+            const vStr = tpl(a.valueExpr || '0', Object.assign({}, ctx, { loopItem: row }));
+            const cur = Number(row[a.itemField] || 0), vn = Number(vStr);
+            if (a.loopOp === 'add' && Number.isFinite(vn)) row[a.itemField] = cur + vn;
+            else if (a.loopOp === 'multiply' && Number.isFinite(vn)) row[a.itemField] = Math.round(cur * vn * 100) / 100;
+            else row[a.itemField] = vStr !== '' && Number.isFinite(vn) ? vn : vStr;
+          });
+        } else if (a.targetPath) {
+          let acc = Number(resolvePath(a.targetPath, ctx) || 0);
+          arr.forEach(row => { const vn = Number(tpl(a.valueExpr || '0', Object.assign({}, ctx, { loopItem: row }))); if (Number.isFinite(vn)) acc += vn; });
+          setPath(a.targetPath, Math.max(0, acc));
+        }
+      }
+      if (a.type === 'copy_item_to_array' && a.arrayName) {
+        const src = resolvePath(a.sourceExpr || '@clickedItem', ctx);
+        if (src && typeof src === 'object') {
+          const arr = state.data.arrays[a.arrayName] || (state.data.arrays[a.arrayName] = []);
+          if (!a.preventDuplicates || !arr.some(x => String(x.id) === String(src.id))) arr.push(JSON.parse(JSON.stringify(src)));
+        }
+      }
+      if (a.type === 'remove_item_from_array' && a.arrayName) {
+        const id = tpl(a.itemIdExpr || '@clickedItem.id', ctx);
+        state.data.arrays[a.arrayName] = (state.data.arrays[a.arrayName] || []).filter(x => String(x.id) !== id);
+      }
+      if (a.type === 'set_dict_entry' && a.dictName) {
+        const key = tpl(a.dictKeyExpr || '@clickedItem.id', ctx), val = resolvePath(a.sourceExpr || '@clickedItem', ctx);
+        if (!state.data.dictionaries[a.dictName]) state.data.dictionaries[a.dictName] = {};
+        if (key) state.data.dictionaries[a.dictName][key] = val && typeof val === 'object' ? JSON.parse(JSON.stringify(val)) : val;
+      }
+      if (a.type === 'delete_dict_entry' && a.dictName) {
+        const key = tpl(a.dictKeyExpr || '@clickedItem.id', ctx);
+        if (state.data.dictionaries[a.dictName]) delete state.data.dictionaries[a.dictName][key];
+      }
+      if (a.type === 'append_record_to_array' && a.arrayName) {
+        const rec = { id: 'r_' + Date.now() + Math.random() };
+        for (const [k, v] of Object.entries(a.recordTemplate || {})) rec[k] = tpl(v, ctx);
+        const arr = state.data.arrays[a.arrayName] || (state.data.arrays[a.arrayName] = []);
+        arr.unshift(rec);
+      }
+      if (a.type === 'set_widget_prop' && a.targetWidgetId && a.propName) {
+        if (!state.widgetOverrides[a.targetWidgetId]) state.widgetOverrides[a.targetWidgetId] = {};
+        state.widgetOverrides[a.targetWidgetId][a.propName] = tpl(a.propValueExpr || '', ctx);
+      }
+      if (a.type === 'open_modal' && a.targetWidgetId) state.openModals[a.targetWidgetId] = true;
+      if (a.type === 'close_modal' && a.targetWidgetId) state.openModals[a.targetWidgetId] = false;
+      if (a.type === 'set_active_tab' && a.targetWidgetId) state.activeTabs[a.targetWidgetId] = Math.max(0, Number(a.tabIndex || 0));
+      if (a.type === 'trigger_event' && a.eventName) {
+        fireEvents(scene, 'on_custom_event', { eventName: a.eventName }, ctx, (depth || 0) + 1);
+      }
+      if (a.type === 'advance_date') { state.currentDateIso = advanceDay(state.currentDateIso, a.days || 1); notice = 'Date advanced to ' + formatDate(state.currentDateIso); }
+      if (a.type === 'sync_real_date') { state.currentDateIso = todayIso(); notice = 'Synced date to ' + formatDate(state.currentDateIso); }
+      if (a.type === 'play_audio' && a.trackId) playTrack(a.trackId);
+      if (a.type === 'play_sfx') playSfxTrack(a.trackId, a.sfxPreset || 'sfx_click');
+      if (a.type === 'stop_audio') stopAudio();
+      if (a.type === 'screen_shake') triggerShake(a.shakeIntensity || 'medium', a.durationMs || 400);
+      if (a.type === 'screen_flash') triggerFlash(a.flashColor || '#ffffff', a.durationMs || 300);
+      if (a.type === 'screen_particles') triggerParticles(a.particleEffect || 'confetti', a.durationMs || 2400);
+      if (a.type === 'save_slot') saveSlot(a.slotId || 1);
+      if (a.type === 'auto_save') {
+        try { localStorage.setItem(SAVE_KEY + '_auto', JSON.stringify({ title: PROJECT.title, state: state, savedAtIso: new Date().toISOString() })); } catch(e){}
+      }
+      if (a.type === 'reset_game') {
+        state = freshState(); lastSceneId = null; notice = 'Game reset.';
+      }
+      if (a.type === 'show_notice') { notice = tpl(a.messageExpr || '', ctx); pushHistory('notice', notice, 'Notice'); }
+      if (a.type === 'show_toast') {
+        const tid = 't_' + Date.now() + Math.random();
+        const tt = tpl(a.toastTitle || 'Achievement Unlocked', ctx), ts = tpl(a.toastSubtitle || '', ctx);
+        toasts.push({ id: tid, title: tt, subtitle: ts });
+        pushHistory('achievement', ts || tt, tt);
+        setTimeout(() => { toasts = toasts.filter(x => x.id !== tid); render(); }, 4500);
+      }
+      if (a.type === 'set_character_expression' && a.targetWidgetId && a.slotIdStr) {
+        if (!state.stageStates) state.stageStates = {};
+        const prevStage = state.stageStates[a.targetWidgetId] || { expressions: {} };
+        const nextExprs = Object.assign({}, prevStage.expressions || {});
+        if (a.expressionName) nextExprs[a.slotIdStr] = a.expressionName;
+        state.stageStates[a.targetWidgetId] = {
+          activeSpeakerSlotId: a.setActiveSpeaker ? a.slotIdStr : prevStage.activeSpeakerSlotId,
+          expressions: nextExprs
+        };
+      }
+      if (a.type === 'unlock_achievement' && a.achievementId) {
+        if (!state.unlockedAchievements) state.unlockedAchievements = {};
+        if (!state.unlockedAchievements[a.achievementId]) {
+          const def = (PROJECT.achievements || []).find(x => x.id === a.achievementId);
+          state.unlockedAchievements[a.achievementId] = new Date().toISOString();
+          const tid = 'ach_' + Date.now() + Math.random();
+          toasts.push({
+            id: tid,
+            title: def ? ((def.category === 'quest' ? 'Quest Completed: ' : 'Achievement Unlocked: ') + def.title) : 'Achievement Unlocked',
+            subtitle: def ? (def.rewardText || def.description) : ''
+          });
+          setTimeout(() => { toasts = toasts.filter(x => x.id !== tid); render(); }, 4500);
+          playSfxTrack(null, (def && def.sfxPreset) || 'sfx_levelup');
+        }
+      }
+      if (a.type === 'start_dialogue' && a.targetWidgetId && a.scriptId) {
+        const scObj = (PROJECT.dialogueScripts || []).find(x => x.id === a.scriptId);
+        if (scObj) {
+          if (!state.dialogueStates) state.dialogueStates = {};
+          state.dialogueStates[a.targetWidgetId] = { scriptId: scObj.id, currentNodeId: a.startNodeId || scObj.startNodeId };
+        }
+      }
+    }
+  }
+
+  function evalAutoAchievements() {
+    const defs = PROJECT.achievements || [];
+    if (!defs.length) return;
+    if (!state.unlockedAchievements) state.unlockedAchievements = {};
+    for (const def of defs) {
+      if (state.unlockedAchievements[def.id]) continue;
+      if (!def.condition || !def.condition.leftPath) continue;
+      if (evalSingleCond(def.condition, {})) {
+        state.unlockedAchievements[def.id] = new Date().toISOString();
+        const tid = 'ach_' + Date.now() + Math.random();
+        toasts.push({
+          id: tid,
+          title: (def.category === 'quest' ? 'Quest Completed: ' : 'Achievement Unlocked: ') + def.title,
+          subtitle: def.rewardText || def.description
+        });
+        setTimeout(() => { toasts = toasts.filter(x => x.id !== tid); render(); }, 4500);
+        playSfxTrack(null, def.sfxPreset || 'sfx_levelup');
+      }
+    }
+  }
+
+  function fireEvents(scene, triggerType, matcher, ctx, depth) {
+    const combined = (scene.events || []).concat(PROJECT.globalEvents || []);
+    for (const ev of combined) {
+      if (!ev.enabled || ev.trigger.type !== triggerType) continue;
+      if (matcher.eventId && ev.id !== matcher.eventId) continue;
+      if (matcher.widgetId && ev.trigger.widgetId !== matcher.widgetId) continue;
+      if (triggerType === 'on_hotspot_click' && ev.trigger.hotspotId && ev.trigger.hotspotId !== matcher.hotspotId) continue;
+      if (triggerType === 'on_choice_click' && ev.trigger.choiceId && ev.trigger.choiceId !== matcher.choiceId) continue;
+      if (triggerType === 'on_key_press' && String(ev.trigger.key || '').toLowerCase() !== String(matcher.key || '').toLowerCase()) continue;
+      if (matcher.eventName && ev.trigger.eventName !== matcher.eventName) continue;
+      if (evalConds(ev.conditions, ctx, ev.conditionLogic)) runActions(ev.actions, scene, ctx, depth);
+      else if (ev.elseActions) runActions(ev.elseActions, scene, ctx, depth);
+    }
+    if (!depth) evalAutoAchievements();
+  }
+
+  function loadSlots() {
+    try { const r = localStorage.getItem(SAVE_KEY); if (r) return JSON.parse(r); } catch(e){}
+    return [null,null,null,null,null,null];
+  }
+  function saveSlot(sid) {
+    const slots = loadSlots();
+    slots[sid-1] = { slotId: sid, title: PROJECT.title, subtitle: formatMoney(state.data.variables.money || 0), inGameDateIso: state.currentDateIso, state: JSON.parse(JSON.stringify(state)) };
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(slots)); } catch(e){}
+    notice = 'Saved to Slot ' + sid;
+  }
+
+  function customCss(p) {
+    let s = '';
+    if (p.bgColor) s += 'background-color:' + esc(p.bgColor) + ';';
+    if (p.textColor) s += 'color:' + esc(p.textColor) + ';';
+    if (p.fontFamily) s += "font-family:'" + esc(p.fontFamily) + "',system-ui,sans-serif;";
+    if (p.opacity != null && p.opacity < 100) s += 'opacity:' + Math.max(0, Math.min(1, Number(p.opacity) / 100)) + ';';
+    if (p.borderWidth != null && Number(p.borderWidth) > 0) s += 'border:' + Number(p.borderWidth) + 'px solid ' + esc(p.borderColor || '#cbd5e1') + ';';
+    else if (p.borderColor) s += 'border-color:' + esc(p.borderColor) + ';';
+    if (p.borderRadiusPx != null) s += 'border-radius:' + Number(p.borderRadiusPx) + 'px;';
+    if (p.shadow === 'sm') s += 'box-shadow:0 1px 3px rgba(15,23,42,0.12);';
+    else if (p.shadow === 'md') s += 'box-shadow:0 6px 18px rgba(15,23,42,0.14);';
+    else if (p.shadow === 'lg') s += 'box-shadow:0 16px 36px rgba(15,23,42,0.2);';
+    if (p.textAlign) s += 'text-align:' + esc(p.textAlign) + ';';
+    if (p.fontSizePx != null && Number(p.fontSizePx) > 0) s += 'font-size:' + Number(p.fontSizePx) + 'px;';
+    if (p.fontWeight) s += 'font-weight:' + (p.fontWeight === 'bold' ? '700' : p.fontWeight === 'semibold' ? '600' : p.fontWeight === 'medium' ? '500' : '400') + ';';
+    return s;
+  }
+
+  function extractChart(p) {
+    const maxVal = Math.max(1, Number(p.chartMax ?? 100));
+    const raw = p.chartSourcePath ? resolvePath(p.chartSourcePath) : undefined;
+    const keysStr = String(p.chartKeys || 'vocal,dance,charm,stamina').trim();
+    if (Array.isArray(raw)) {
+      const pair = keysStr.includes(':') ? keysStr.split(':').map(x => x.trim()) : ['name', keysStr.split(',')[0].trim() || 'score'];
+      return raw.slice(0, 8).map((it, idx) => ({
+        label: String((it && it[pair[0]]) ?? ('Item ' + (idx + 1))),
+        value: Number.isFinite(Number(it && it[pair[1]])) ? Number(it[pair[1]]) : 0,
+        max: maxVal
+      }));
+    }
+    const obj = (raw && typeof raw === 'object') ? raw : null;
+    return keysStr.split(',').map(x => x.trim()).filter(Boolean).map(f => {
+      const rv = obj ? obj[f] : state.data.variables[f];
+      return { label: f.charAt(0).toUpperCase() + f.slice(1), value: Number.isFinite(Number(rv)) ? Number(rv) : 0, max: maxVal };
+    });
+  }
+
+  function renderWidget(w) {
+    const p = Object.assign({}, w.props, state.widgetOverrides[w.id] || {});
+    if (p.visible === false) return '';
+    if (p.visibleCondition && p.visibleCondition.leftPath && !evalSingleCond(p.visibleCondition, {})) return '';
+    const anim = p.enterAnimation && p.enterAnimation !== 'none' ? ' sc-anim-' + p.enterAnimation : '';
+    const cs = customCss(p);
+    const childrenHtml = (w.children || []).map(renderWidget).join('');
+
+    if (w.type === 'vbox') {
+      return '<div class="'+anim+'" style="display:flex;flex-direction:column;gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;'+cs+'">'+childrenHtml+'</div>';
+    }
+    if (w.type === 'hbox') {
+      return '<div class="'+anim+'" style="display:flex;flex-direction:row;flex-wrap:'+(p.wrap===false?'nowrap':'wrap')+';gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;align-items:'+(p.align||'center')+';justify-content:'+(p.justify==='between'?'space-between':p.justify==='center'?'center':'flex-start')+';'+(p.surface==='white'?'background:'+THEME.surfaceColor+';border:1px solid #e2e8f0;border-radius:'+THEME_RADIUS+';':'')+cs+'">'+childrenHtml+'</div>';
+    }
+    if (w.type === 'grid') {
+      return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:'+(p.gap||16)+'px;'+cs+'">'+childrenHtml+'</div>';
+    }
+    if (w.type === 'panel') {
+      return '<div class="'+(p.surface==='subtle'?'panel-subtle':'panel')+anim+'" data-hover-widget="'+w.id+'" style="gap:'+(p.gap||12)+'px;padding:'+(p.padding||16)+'px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+childrenHtml+'</div>';
+    }
+    if (w.type === 'scroll_box') {
+      return '<div class="panel'+anim+'" style="gap:'+(p.gap||10)+'px;padding:'+(p.padding||12)+'px;max-height:'+(p.maxHeight||260)+'px;overflow-y:auto;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+childrenHtml+'</div>';
+    }
+    if (w.type === 'tabs') {
+      const kids = w.children || [];
+      const labels = (p.tabLabels && p.tabLabels.length) ? p.tabLabels : kids.map((c, i) => c.name || ('Tab '+(i+1)));
+      const count = Math.max(labels.length, kids.length);
+      const active = Math.min(Math.max(0, state.activeTabs[w.id] ?? p.defaultTabIndex ?? 0), Math.max(0, count - 1));
+      return '<div class="panel'+anim+'" style="overflow:hidden;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><div class="tabs-bar">'+
+        Array.from({length: count}, (_, i) => '<button type="button" class="tab-btn'+(i===active?' active':'')+'" data-tab-widget="'+w.id+'" data-tab-idx="'+i+'">'+esc(labels[i]||('Tab '+(i+1)))+'</button>').join('')+
+        '</div><div style="padding:'+(p.padding||16)+'px;">'+(kids[active] ? renderWidget(kids[active]) : '')+'</div></div>';
+    }
+    if (w.type === 'modal') {
+      const open = (w.id in state.openModals) ? state.openModals[w.id] : !!p.openByDefault;
+      if (!open) return '';
+      return '<div class="modal-backdrop"><div class="modal-card sc-anim-pop" style="'+cs+'"><div class="modal-head"><span>'+esc(p.modalTitle||w.name)+'</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-close-modal="'+w.id+'">Close</button></div><div style="display:flex;flex-direction:column;gap:'+(p.gap||12)+'px;padding:'+(p.padding||20)+'px;">'+childrenHtml+'</div></div></div>';
+    }
+    if (w.type === 'banner') {
+      const img = tpl(p.imageUrl);
+      return '<div class="banner'+anim+'" style="min-height:'+(p.minHeight||200)+'px;padding:'+(p.padding||24)+'px;border-radius:'+THEME_RADIUS+';'+cs+'">'+(img?'<img src="'+img+'" alt=""/>':'')+'<div class="banner-scrim"></div><div class="banner-inner">'+childrenHtml+'</div></div>';
+    }
+    if (w.type === 'spacer') {
+      return '<div style="height:'+(p.spacerHeight||20)+'px;display:flex;align-items:center;'+cs+'">'+(p.showDivider?'<hr style="width:100%;border:none;border-top:1px solid #e2e8f0;"/>':'')+'</div>';
+    }
+    if (w.type === 'text') {
+      const t = esc(tpl(p.text));
+      const tag = p.textVariant === 'h1' ? 'h1' : p.textVariant === 'h2' ? 'h2' : p.textVariant === 'h3' ? 'h3' : 'p';
+      const style = (p.textVariant === 'caption' ? 'font-size:13px;opacity:0.75;' : '') + (p.bgColor ? 'padding:6px 10px;border-radius:8px;' : '');
+      return '<'+tag+' class="'+anim+'" style="text-align:'+(p.textAlign||p.align||'left')+';'+style+cs+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'">'+t+'</'+tag+'>';
+    }
+    if (w.type === 'dialogue_box') {
+      const rawSpk = tpl(p.speakerExpr);
+      const rawTxt = tpl(p.text);
+      if (rawTxt && rawTxt.trim() && lastDialogueBoxLines[w.id] !== (rawSpk + '::' + rawTxt)) {
+        lastDialogueBoxLines[w.id] = rawSpk + '::' + rawTxt;
+        pushHistory('dialogue', rawTxt.trim(), rawSpk ? rawSpk.trim() : '');
+      }
+      const spk = esc(rawSpk);
+      const txt = esc(rawTxt);
+      return '<div class="dialogue-box'+anim+'" style="background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'">'+(spk?'<div class="dialogue-speaker" style="color:'+(p.textColor||THEME.accentColor)+';">'+spk+'</div>':'')+'<p style="line-height:1.6;">'+txt+'</p></div>';
+    }
+    if (w.type === 'choice_menu') {
+      const opts = p.choiceOptions || [];
+      return '<div class="'+anim+'" style="display:flex;flex-direction:column;gap:8px;'+cs+'">'+opts.map(opt => {
+        let unlocked = true;
+        if (opt.conditionPath) unlocked = evalSingleCond({ leftPath: opt.conditionPath, operator: opt.conditionOp || 'gte', rightValue: opt.conditionValue || '' }, {});
+        if (!unlocked && opt.hideIfLocked) return '';
+        const lbl = esc(tpl(opt.label));
+        return '<button type="button" class="choice-btn" style="background:'+(p.bgColor||THEME.surfaceColor)+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';'+(p.fontFamily?"font-family:'"+esc(p.fontFamily)+"',sans-serif;":'')+'" '+(unlocked?'':'disabled')+' data-choice-widget="'+w.id+'" data-choice-id="'+esc(opt.id)+'" data-choice-label="'+lbl+'"><span>'+lbl+'</span>'+(unlocked?'':'<span style="font-size:12px;opacity:0.7;">Locked</span>')+'</button>';
+      }).join('')+'</div>';
+    }
+    if (w.type === 'countdown_timer') {
+      const total = Math.max(1, Number(p.durationSec) || 30);
+      if (!(w.id in countdownRemaining)) countdownRemaining[w.id] = total;
+      const rem = Math.max(0, countdownRemaining[w.id]);
+      const mm = String(Math.floor(rem / 60)).padStart(2, '0'), ss = String(rem % 60).padStart(2, '0');
+      const pct = Math.round((rem / total) * 100);
+      return '<div class="panel'+anim+'" style="padding:12px 16px;gap:8px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>'+esc(tpl(p.fieldLabel||w.name))+'</strong><span style="font-family:monospace;font-weight:700;font-size:16px;">'+mm+':'+ss+'</span></div>'+(p.showProgressBar!==false?'<div style="height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+THEME.accentColor+';"></div></div>':'')+'</div>';
+    }
+    if (w.type === 'item_grid') {
+      const arr = resolvePath(p.dataSource) || [];
+      if (!Array.isArray(arr) || !arr.length) return '<p style="font-size:13px;opacity:0.7;'+cs+'">'+esc(p.emptyText||'Inventory empty.')+'</p>';
+      const gOri = p.imageOrientation || 'square';
+      const gHasW = typeof p.imageWidth === 'number' && p.imageWidth > 0;
+      const gHasH = typeof p.imageHeight === 'number' && p.imageHeight > 0;
+      const gW = gHasW ? Math.round(p.imageWidth) : gHasH ? Math.round(gOri === 'portrait' ? (p.imageHeight*3)/4 : gOri === 'landscape' ? (p.imageHeight*16)/9 : p.imageHeight) : (gOri === 'portrait' ? 54 : gOri === 'landscape' ? 88 : 56);
+      const gH = gHasH ? Math.round(p.imageHeight) : gHasW ? Math.round(gOri === 'portrait' ? (p.imageWidth*4)/3 : gOri === 'landscape' ? (p.imageWidth*9)/16 : p.imageWidth) : (gOri === 'portrait' ? 72 : gOri === 'landscape' ? 52 : 56);
+      const gRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
+      const gFit = p.imageFit === 'contain' ? 'contain' : 'cover';
+      const gPos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : 'center center';
+      return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;'+cs+'">'+arr.map((it, idx) => {
+        const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
+        const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
+        const qty = p.itemQtyKey ? it[p.itemQtyKey] : null;
+        return '<button type="button" class="item-card" style="background:'+(p.bgColor||THEME.surfaceColor)+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+(qty!=null?'<span class="item-qty" style="background:'+THEME.accentColor+';">×'+esc(qty)+'</span>':'')+(img?'<img src="'+img+'" style="width:'+gW+'px;height:'+gH+'px;border-radius:'+gRad+';object-fit:'+gFit+';object-position:'+gPos+';"/>':'')+'<span style="font-size:12px;font-weight:600;">'+title+'</span></button>';
+      }).join('')+'</div>';
+    }
+    if (w.type === 'stat_counter') {
+      const raw = tpl(p.valueExpr || '0');
+      const num = Number(raw);
+      const val = p.statFormat === 'money' && Number.isFinite(num) ? formatMoney(num) : p.statFormat === 'number' && Number.isFinite(num) ? num.toLocaleString('en-US') : raw;
+      return '<div class="stat-counter'+anim+'" style="background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'" data-hover-widget="'+w.id+'"><div class="stat-label">'+esc(p.fieldLabel||w.name)+'</div><div class="stat-val" style="color:inherit;">'+esc(val)+'</div>'+(p.statSubtext?'<div style="font-size:12px;opacity:0.7;margin-top:2px;">'+esc(tpl(p.statSubtext))+'</div>':'')+'</div>';
+    }
+    if (w.type === 'button') {
+      const isPrimary = !p.buttonVariant || p.buttonVariant === 'primary';
+      const baseBg = isPrimary && !p.bgColor ? 'background:'+THEME.accentColor+';' : '';
+      return '<button type="button" class="btn btn-'+(p.buttonVariant||'primary')+anim+'" style="border-radius:'+THEME_RADIUS+';'+(p.fullWidth?'width:100%;':'')+baseBg+cs+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'">'+esc(tpl(p.label||w.name))+'</button>';
+    }
+    if (w.type === 'image') {
+      const src = tpl(p.imageUrl);
+      const ori = p.imageOrientation || (p.aspectRatio === '16:9' || p.aspectRatio === '4:3' ? 'landscape' : 'square');
+      const hasW = typeof p.imageWidth === 'number' && p.imageWidth > 0;
+      const hasH = typeof p.imageHeight === 'number' && p.imageHeight > 0;
+      const h = hasH ? Math.round(p.imageHeight) : hasW ? Math.round(ori === 'portrait' ? (p.imageWidth*4)/3 : ori === 'landscape' ? (p.imageWidth*9)/16 : p.imageWidth) : 140;
+      const wPx = hasW ? Math.round(p.imageWidth) : Math.round(ori === 'portrait' ? (h*3)/4 : ori === 'landscape' ? (h*16)/9 : h);
+      const wStyle = !hasW && ori === 'landscape' ? 'width:100%;max-width:'+wPx+'px;' : 'width:'+wPx+'px;max-width:100%;';
+      const rad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
+      const fit = p.imageFit === 'contain' ? 'contain' : 'cover';
+      const pos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : 'center center';
+      return '<img class="'+anim+'" src="'+src+'" alt="'+esc(p.alt||w.name)+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'" style="height:'+h+'px;'+wStyle+'object-fit:'+fit+';object-position:'+pos+';border-radius:'+rad+';cursor:pointer;border:1px solid #e2e8f0;'+cs+'" />';
+    }
+    if (w.type === 'image_map') {
+      const src = tpl(p.imageUrl);
+      const hs = (p.hotspots || []).map(h => '<button type="button" class="hotspot-btn" title="'+esc(h.tooltip||h.label)+'" data-hotspot-widget="'+w.id+'" data-hotspot-id="'+esc(h.id)+'" data-hotspot-label="'+esc(h.label)+'" style="left:'+h.xPct+'%;top:'+h.yPct+'%;width:'+h.wPct+'%;height:'+h.hPct+'%;"><span class="hotspot-tag">'+esc(h.label)+'</span></button>').join('');
+      return '<div class="image-map'+anim+'" style="height:'+(p.imageHeight||280)+'px;border-radius:'+THEME_RADIUS+';'+cs+'">'+(src?'<img src="'+src+'" alt="'+esc(p.alt||w.name)+'"/>':'')+hs+'</div>';
+    }
+    if (w.type === 'input' || w.type === 'date_input') {
+      const val = resolvePath(p.bindPath);
+      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><input type="'+(w.type==='date_input'?'date':'text')+'" data-bind="'+esc(p.bindPath)+'" data-input-widget="'+w.id+'" value="'+esc(val==null?'':val)+'" placeholder="'+esc(p.placeholder||'')+'" /></div>';
+    }
+    if (w.type === 'checkbox') {
+      const v = resolvePath(p.bindPath);
+      const chk = v === true || v === 'true' || v === 1;
+      return '<label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;'+cs+'"><input type="checkbox" data-bind-bool="'+esc(p.bindPath)+'" data-input-widget="'+w.id+'"'+(chk?' checked':'')+' /> '+esc(p.fieldLabel||w.name)+'</label>';
+    }
+    if (w.type === 'radio_group') {
+      const val = String(resolvePath(p.bindPath) ?? '');
+      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><div style="display:flex;flex-wrap:wrap;gap:8px;flex-direction:'+(p.radioDirection==='vertical'?'column':'row')+';">'+
+        (p.options||[]).map(o=>'<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid '+(val===o.value?THEME.accentColor:'#cbd5e1')+';border-radius:8px;background:'+(val===o.value?'#eff6ff':'#fff')+';cursor:pointer;font-size:13px;"><input type="radio" name="rg_'+w.id+'" data-bind="'+esc(p.bindPath)+'" data-input-widget="'+w.id+'" value="'+esc(o.value)+'"'+(val===o.value?' checked':'')+'/> '+esc(o.label)+'</label>').join('')+'</div></div>';
+    }
+    if (w.type === 'slider') {
+      const val = resolvePath(p.bindPath);
+      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+' ('+esc(val)+')</label><input type="range" min="'+(p.min||0)+'" max="'+(p.max||100)+'" data-bind="'+esc(p.bindPath)+'" data-input-widget="'+w.id+'" value="'+esc(val==null?50:val)+'" /></div>';
+    }
+    if (w.type === 'select') {
+      const val = String(resolvePath(p.bindPath) ?? '');
+      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><select data-bind="'+esc(p.bindPath)+'" data-input-widget="'+w.id+'">'+(p.options||[]).map(o=>'<option value="'+esc(o.value)+'"'+(val===o.value?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
+    }
+    if (w.type === 'progress_bar') {
+      const num = Math.max(0, Math.min(p.maxValue||100, Number(tpl(p.valueExpr||'0')) || 0));
+      const pct = Math.round((num / (p.maxValue||100)) * 100);
+      return '<div style="display:flex;flex-direction:column;gap:4px;'+cs+'"><div style="display:flex;justify-content:space-between;font-size:13px;"><span>'+esc(p.fieldLabel||w.name)+'</span><strong>'+num+' / '+(p.maxValue||100)+'</strong></div><div style="height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+THEME.accentColor+';"></div></div></div>';
+    }
+    if (w.type === 'data_list') {
+      let items = resolvePath(p.dataSource) || [];
+      if (!Array.isArray(items)) items = [];
+      if (p.filterKey && p.filterEqualsExpr) {
+        const target = tpl(p.filterEqualsExpr);
+        items = items.filter(it => String(it[p.filterKey] ?? '') === target);
+      }
+      if (items.length === 0) return '<p style="font-size:13px;opacity:0.7;'+cs+'">'+esc(p.emptyText||'No items yet.')+'</p>';
+      const hlTarget = p.highlightKey && p.highlightEqualsExpr ? tpl(p.highlightEqualsExpr) : null;
+      const lOri = p.imageOrientation || 'square';
+      const lHasW = typeof p.imageWidth === 'number' && p.imageWidth > 0;
+      const lHasH = typeof p.imageHeight === 'number' && p.imageHeight > 0;
+      const lW = lHasW ? Math.round(p.imageWidth) : lHasH ? Math.round(lOri === 'portrait' ? (p.imageHeight*3)/4 : lOri === 'landscape' ? (p.imageHeight*16)/9 : p.imageHeight) : (lOri === 'portrait' ? 42 : lOri === 'landscape' ? 84 : 48);
+      const lH = lHasH ? Math.round(p.imageHeight) : lHasW ? Math.round(lOri === 'portrait' ? (p.imageWidth*4)/3 : lOri === 'landscape' ? (p.imageWidth*9)/16 : p.imageWidth) : (lOri === 'portrait' ? 56 : lOri === 'landscape' ? 48 : 48);
+      const lRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
+      const lFit = p.imageFit === 'contain' ? 'contain' : 'cover';
+      const lPos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : 'center center';
+      return '<div style="display:grid;grid-template-columns:'+(p.itemLayout==='card'?'repeat(auto-fit,minmax(240px,1fr))':'1fr')+';gap:8px;'+cs+'">'+
+        items.map((it, idx) => {
+          const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
+          const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
+          return '<button type="button" class="list-item'+(active?' active':'')+'" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
+            '<div style="display:flex;align-items:center;gap:10px;">'+(img ? '<img src="'+img+'" style="width:'+lW+'px;height:'+lH+'px;border-radius:'+lRad+';object-fit:'+lFit+';object-position:'+lPos+';flex-shrink:0;"/>' : '')+
+            '<div><strong>'+esc(it[p.itemTitleKey||'name'])+'</strong>'+(p.itemSubtitleKey?'<div style="font-size:12px;opacity:0.75;">'+esc(it[p.itemSubtitleKey])+'</div>':'')+'</div></div>'+
+            '<span class="btn btn-secondary" style="padding:5px 10px;font-size:12px;">'+esc(p.itemActionLabel||'Select')+'</span></button>';
+        }).join('')+'</div>';
+    }
+    if (w.type === 'data_table') {
+      let rows = (resolvePath(p.dataSource) || []).slice();
+      if (p.sortByKey) rows.sort((a,b) => p.sortDirection === 'asc' ? Number(a[p.sortByKey]||0)-Number(b[p.sortByKey]||0) : Number(b[p.sortByKey]||0)-Number(a[p.sortByKey]||0));
+      const cols = p.tableColumns || [];
+      return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th>'+esc(c.label)+'</th>').join('')+'</tr></thead><tbody>'+
+        rows.map((r,i) => '<tr>'+(p.showRankColumn?'<td>#'+(i+1)+'</td>':'')+cols.map(c=>'<td>'+esc(c.format==='money'?formatMoney(r[c.key]):r[c.key])+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+    }
+    if (w.type === 'stat_chart') {
+      const pts = extractChart(p);
+      const col = esc(p.chartColor || THEME.accentColor);
+      const title = esc(tpl(p.chartTitle || p.fieldLabel || w.name));
+      if (pts.length === 0) return '<div class="panel'+anim+'" style="padding:14px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><strong>'+title+'</strong><p style="font-size:12px;opacity:0.65;">No chart data.</p></div>';
+      if (p.chartType === 'radar' && pts.length >= 3) {
+        const cx = 130, cy = 115, r = 74, n = pts.length;
+        const ring = (frac) => pts.map((_, i) => {
+          const ang = (Math.PI * 2 * i) / n - Math.PI / 2;
+          return (cx + Math.cos(ang) * r * frac).toFixed(1) + ',' + (cy + Math.sin(ang) * r * frac).toFixed(1);
+        }).join(' ');
+        const poly = pts.map((pt, i) => {
+          const ang = (Math.PI * 2 * i) / n - Math.PI / 2;
+          const frac = Math.max(0.05, Math.min(1, pt.value / pt.max));
+          return (cx + Math.cos(ang) * r * frac).toFixed(1) + ',' + (cy + Math.sin(ang) * r * frac).toFixed(1);
+        }).join(' ');
+        const axes = pts.map((pt, i) => {
+          const ang = (Math.PI * 2 * i) / n - Math.PI / 2;
+          const x2 = cx + Math.cos(ang) * r, y2 = cy + Math.sin(ang) * r;
+          const lx = cx + Math.cos(ang) * (r + 22), ly = cy + Math.sin(ang) * (r + 16);
+          const vx = cx + Math.cos(ang) * r * Math.max(0.05, Math.min(1, pt.value / pt.max));
+          const vy = cy + Math.sin(ang) * r * Math.max(0.05, Math.min(1, pt.value / pt.max));
+          return '<line x1="'+cx+'" y1="'+cy+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="#cbd5e1" stroke-width="1"/>'+
+            '<circle cx="'+vx.toFixed(1)+'" cy="'+vy.toFixed(1)+'" r="3.5" fill="'+col+'"/>'+
+            '<text x="'+lx.toFixed(1)+'" y="'+ly.toFixed(1)+'" text-anchor="middle" font-size="11" fill="currentColor" font-weight="600">'+esc(pt.label)+' ('+pt.value+')</text>';
+        }).join('');
+        return '<div class="panel'+anim+'" style="padding:16px;gap:8px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><strong>'+title+'</strong>'+
+          '<svg viewBox="0 0 260 230" style="width:100%;max-width:300px;height:auto;margin:0 auto;display:block;">'+
+          '<polygon points="'+ring(1)+'" fill="none" stroke="#cbd5e1" stroke-width="1"/>'+
+          '<polygon points="'+ring(0.66)+'" fill="none" stroke="#e2e8f0" stroke-width="1"/>'+
+          '<polygon points="'+ring(0.33)+'" fill="none" stroke="#e2e8f0" stroke-width="1"/>'+
+          '<polygon points="'+poly+'" fill="'+col+'" fill-opacity="0.22" stroke="'+col+'" stroke-width="2"/>'+axes+'</svg></div>';
+      }
+      return '<div class="panel'+anim+'" style="padding:16px;gap:10px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><strong>'+title+'</strong>'+
+        pts.map(pt => {
+          const pct = Math.max(0, Math.min(100, Math.round((pt.value / pt.max) * 100)));
+          return '<div style="display:flex;flex-direction:column;gap:4px;"><div style="display:flex;justify-content:space-between;font-size:13px;"><span>'+esc(pt.label)+'</span><strong style="font-variant-numeric:tabular-nums;">'+pt.value+' / '+pt.max+'</strong></div>'+
+            '<div style="height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+col+';border-radius:99px;"></div></div></div>';
+        }).join('')+'</div>';
+    }
+    if (w.type === 'character_stage') {
+      const slots = p.stageSlots || [];
+      const st = (state.stageStates && state.stageStates[w.id]) || {};
+      const activeSpk = st.activeSpeakerSlotId || p.activeSpeakerSlotId || '';
+      const bg = p.stageBgUrl ? tpl(p.stageBgUrl) : '';
+      const h = Math.max(180, Number(p.stageHeight) || 300);
+      const posList = ['left', 'center', 'right'];
+      const colsHtml = posList.map(pos => {
+        const sl = slots.find(x => x.position === pos);
+        if (!sl) return '<div></div>';
+        const expr = (st.expressions && st.expressions[sl.id]) || sl.activeExpression || 'neutral';
+        const rawUrl = (sl.expressions && (sl.expressions[expr] || sl.expressions.neutral || Object.values(sl.expressions)[0])) || '';
+        const imgUrl = rawUrl ? tpl(rawUrl) : '';
+        const speaking = !activeSpk || activeSpk === sl.id;
+        return '<div class="stage-slot '+(speaking?'speaking':'dimmed')+'">'+
+          '<div style="width:132px;height:'+Math.max(110, h - 74)+'px;border-radius:12px;overflow:hidden;border:2px solid '+(speaking?'#60a5fa':'rgba(255,255,255,0.2)')+';background:#1e293b;">'+
+          (imgUrl ? '<img src="'+imgUrl+'" alt="'+esc(sl.name)+'" style="width:100%;height:100%;object-fit:cover;object-position:top;"/>' : '<div style="height:100%;display:flex;align-items:center;justify-content:center;font-size:12px;">'+esc(sl.name)+'</div>')+
+          '</div><div style="margin-top:6px;padding:2px 8px;border-radius:6px;background:rgba(15,23,42,0.82);font-size:11px;font-weight:600;">'+esc(sl.name)+' <span style="color:#93c5fd;font-family:monospace;text-transform:uppercase;">'+esc(expr)+'</span></div></div>';
+      }).join('');
+      return '<div class="stage-container'+anim+'" data-click-widget="'+w.id+'" style="height:'+h+'px;border-radius:'+THEME_RADIUS+';'+cs+'">'+
+        (bg ? '<img src="'+bg+'" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.8;"/>' : '')+
+        '<div style="position:absolute;inset:0;background:linear-gradient(to top, rgba(2,6,23,0.85), rgba(2,6,23,0.2), transparent);"></div>'+
+        '<div class="stage-grid">'+colsHtml+'</div></div>';
+    }
+    if (w.type === 'dialogue_runner') {
+      const scripts = PROJECT.dialogueScripts || [];
+      const ds = state.dialogueStates && state.dialogueStates[w.id];
+      const sid = (ds && ds.scriptId) || p.scriptId || (scripts[0] && scripts[0].id) || '';
+      const script = scripts.find(s => s.id === sid);
+      if (!script) return '<div class="panel'+anim+'" style="padding:14px;font-size:13px;opacity:0.7;'+cs+'">No dialogue script configured.</div>';
+      const curId = ds ? ds.currentNodeId : script.startNodeId;
+      const node = curId ? script.nodes.find(n => n.id === curId) : null;
+      if (!node) {
+        return '<div class="panel'+anim+'" style="padding:16px;flex-direction:row;align-items:center;justify-content:space-between;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><div><div style="font-size:11px;font-weight:700;text-transform:uppercase;opacity:0.6;">'+esc(script.name)+'</div><div style="font-size:14px;font-weight:600;margin-top:2px;">Conversation complete.</div></div><button type="button" class="btn btn-primary" data-dlg-restart="'+w.id+'" data-dlg-script="'+esc(script.id)+'">Replay</button></div>';
+      }
+      const portrait = node.portraitUrl ? tpl(node.portraitUrl) : '';
+      const choices = (node.choices || []).filter(ch => !ch.condition || !ch.condition.leftPath || evalSingleCond(ch.condition, {}));
+      const footer = choices.length
+        ? '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">'+choices.map(ch => '<button type="button" class="choice-btn" data-dlg-choice="'+esc(ch.id)+'" data-dlg-widget="'+w.id+'" data-dlg-script="'+esc(script.id)+'" data-dlg-node="'+esc(node.id)+'"><span>'+esc(tpl(ch.label))+'</span><span style="opacity:0.6;">&rarr;</span></button>').join('')+'</div>'
+        : '<div style="display:flex;justify-content:flex-end;margin-top:10px;"><button type="button" class="btn btn-primary" data-dlg-next="'+w.id+'" data-dlg-script="'+esc(script.id)+'" data-dlg-node="'+esc(node.id)+'">'+(node.nextNodeId?'Continue &rarr;':node.endSceneId?'Continue to Scene &rarr;':'Finish')+'</button></div>';
+      return '<div class="panel'+anim+'" style="padding:16px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+
+        '<div style="display:flex;gap:12px;align-items:flex-start;">'+
+        (portrait ? '<img src="'+portrait+'" alt="'+esc(node.speaker)+'" style="width:62px;height:62px;border-radius:10px;object-fit:cover;object-position:top;border:1px solid #cbd5e1;flex-shrink:0;"/>' : '')+
+        '<div style="flex:1;min-width:0;"><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;"><div style="display:flex;align-items:center;gap:8px;"><strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:'+THEME.accentColor+';">'+esc(tpl(node.speaker || 'Narrator'))+'</strong>'+(node.expression?'<span style="font-size:10px;font-family:monospace;text-transform:uppercase;background:'+(IS_DARK_THEME?'#334155':'#f1f5f9')+';color:'+(IS_DARK_THEME?'#e2e8f0':'#475569')+';padding:1px 6px;border-radius:4px;">'+esc(node.expression)+'</span>':'')+'</div>'+
+        '<div style="display:flex;align-items:center;gap:4px;">'+
+        '<button type="button" data-toggle-auto="1" style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid '+(autoPlayDialogue?THEME.accentColor:(IS_DARK_THEME?'#475569':'#cbd5e1'))+';background:'+(autoPlayDialogue?THEME.accentColor:'transparent')+';color:'+(autoPlayDialogue?'#fff':'inherit')+';">Auto</button>'+
+        '<button type="button" data-toggle-skip="1" style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid '+(skipDialogue?'#d97706':(IS_DARK_THEME?'#475569':'#cbd5e1'))+';background:'+(skipDialogue?'#d97706':'transparent')+';color:'+(skipDialogue?'#fff':'inherit')+';">Skip</button>'+
+        '<button type="button" data-toggle-history="1" style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid '+(IS_DARK_THEME?'#475569':'#cbd5e1')+';background:transparent;color:inherit;">Log</button>'+
+        '</div></div>'+
+        '<p style="font-size:14px;line-height:1.6;">'+esc(tpl(node.text))+'</p></div></div>'+footer+'</div>';
+    }
+    if (w.type === 'achievements_list') {
+      const allAch = PROJECT.achievements || [];
+      const unlocked = state.unlockedAchievements || {};
+      const activeF = achFilters[w.id] || p.achievementFilter || 'all';
+      const list = activeF === 'all' ? allAch : allAch.filter(a => a.category === activeF);
+      const count = allAch.filter(a => !!unlocked[a.id]).length;
+      const pct = allAch.length ? Math.round((count / allAch.length) * 100) : 0;
+      const filterBtns = ['all','achievement','quest'].map(f => '<button type="button" data-ach-filter="'+f+'" data-ach-widget="'+w.id+'" style="padding:3px 9px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:600;background:'+(activeF===f?THEME.accentColor:'transparent')+';color:'+(activeF===f?'#fff':(IS_DARK_THEME?'#cbd5e1':'#475569'))+';">'+(f==='all'?'All':f==='achievement'?'Achievements':'Quests')+'</button>').join('');
+      return '<div class="panel'+anim+'" style="padding:16px;gap:12px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+
+        '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;"><strong>'+esc(tpl(p.fieldLabel||w.name||'Achievements & Quests'))+'</strong><div style="display:flex;gap:4px;background:'+(IS_DARK_THEME?'#0f172a':'#f1f5f9')+';padding:3px;border-radius:8px;">'+filterBtns+'</div></div>'+
+        (p.showAchievementProgress!==false?'<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px;"><span>'+count+' / '+allAch.length+' Unlocked</span><span>'+pct+'%</span></div><div style="height:8px;background:'+(IS_DARK_THEME?'#334155':'#e2e8f0')+';border-radius:99px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+THEME.accentColor+';"></div></div></div>':'')+
+        (list.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;">'+list.map(a => {
+          const isU = !!unlocked[a.id];
+          const desc = (!isU && a.secret) ? 'Hidden milestone — keep playing to discover.' : a.description;
+          return '<div class="ach-card'+(isU?' unlocked':'')+'"><div style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;background:'+(isU?'#059669':(IS_DARK_THEME?'#334155':'#e2e8f0'))+';color:'+(isU?'#fff':'#94a3b8')+';flex-shrink:0;">'+(isU?'&#10003;':'&#128274;')+'</div><div style="min-width:0;flex:1;"><div style="display:flex;justify-content:space-between;gap:6px;"><strong style="font-size:13px;">'+esc(a.title)+'</strong><span style="font-size:10px;text-transform:uppercase;opacity:0.65;">'+esc(a.category)+'</span></div><div style="font-size:12px;opacity:0.8;margin-top:2px;">'+esc(desc)+'</div>'+(a.rewardText?'<div style="font-size:11px;font-weight:600;color:'+(IS_DARK_THEME?'#fbbf24':'#b45309')+';margin-top:4px;">Reward: '+esc(a.rewardText)+'</div>':'')+'</div></div>';
+        }).join('')+'</div>' : '<p style="font-size:12px;opacity:0.65;">No milestones in this category yet.</p>')+'</div>';
+    }
+    if (w.type === 'cg_gallery') {
+      const items = p.galleryItems || [];
+      const unlockedCount = items.filter(it => isUnlockableUnlocked(it)).length;
+      const cols = Math.max(1, Math.min(4, Number(p.galleryColumns) || 3));
+      return '<div class="panel'+anim+'" style="padding:16px;gap:12px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>'+esc(tpl(p.fieldLabel||w.name||'CG Gallery'))+'</strong><span style="font-size:12px;opacity:0.75;font-variant-numeric:tabular-nums;">'+unlockedCount+' / '+items.length+' Unlocked</span></div>'+
+        (items.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=3?'200px':'260px')+',1fr));gap:12px;">'+items.map(it => {
+          const ok = isUnlockableUnlocked(it);
+          const img = it.imageUrl ? tpl(it.imageUrl) : '';
+          if (ok) {
+            return '<button type="button" class="cg-card" data-cg-open="'+esc(w.id)+'" data-cg-id="'+esc(it.id)+'">'+
+              (img ? '<img src="'+img+'" alt="'+esc(it.title)+'" style="width:100%;height:140px;object-fit:cover;display:block;"/>' : '<div style="height:140px;display:flex;align-items:center;justify-content:center;opacity:0.6;font-size:12px;">No Image</div>')+
+              '<div style="padding:10px 12px;"><div style="font-size:13px;font-weight:700;">'+esc(tpl(it.title))+'</div>'+(it.caption?'<div style="font-size:12px;opacity:0.75;margin-top:2px;">'+esc(tpl(it.caption))+'</div>':'')+'</div></button>';
+          }
+          return '<div class="cg-card locked"><div style="height:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:'+(IS_DARK_THEME?'#1e293b':'#f1f5f9')+';padding:12px;text-align:center;"><span style="font-size:20px;">&#128274;</span><span style="font-size:11px;font-weight:600;opacity:0.8;">'+esc(it.lockedHint||'Locked CG — keep playing to unlock.')+'</span></div><div style="padding:10px 12px;"><div style="font-size:13px;font-weight:700;opacity:0.75;">???</div></div></div>';
+        }).join('')+'</div>' : '<p style="font-size:12px;opacity:0.65;">No CG artwork configured yet.</p>')+'</div>';
+    }
+    if (w.type === 'music_jukebox') {
+      const tracks = p.jukeboxTracks || [];
+      const unlockedCount = tracks.filter(tr => isUnlockableUnlocked(tr)).length;
+      return '<div class="panel'+anim+'" style="padding:16px;gap:12px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>'+esc(tpl(p.fieldLabel||w.name||'Music Jukebox'))+'</strong><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:12px;opacity:0.75;font-variant-numeric:tabular-nums;">'+unlockedCount+' / '+tracks.length+' Unlocked</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px;" data-stop-track="1">Stop</button></div></div>'+
+        (tracks.length ? '<div style="display:flex;flex-direction:column;gap:8px;">'+tracks.map(tr => {
+          const ok = isUnlockableUnlocked(tr);
+          const playing = currentTrackId === tr.trackId;
+          if (ok) {
+            return '<div class="jukebox-row" style="'+(playing?'border-color:'+THEME.accentColor+';':'')+'"><div><div style="font-size:13px;font-weight:700;">'+esc(tpl(tr.title))+'</div>'+(tr.composer?'<div style="font-size:11px;opacity:0.7;">'+esc(tpl(tr.composer))+'</div>':'')+'</div>'+
+              (playing
+                ? '<button type="button" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" data-stop-track="1">Stop</button>'
+                : '<button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:12px;background:'+THEME.accentColor+';" data-play-track="'+esc(tr.trackId)+'">Play</button>')+'</div>';
+          }
+          return '<div class="jukebox-row" style="opacity:0.68;"><div><div style="font-size:13px;font-weight:700;">&#128274; Locked Track</div><div style="font-size:11px;opacity:0.8;">'+esc(tr.lockedHint||'Unlock via achievements or game progress.')+'</div></div><span style="font-size:11px;font-weight:600;opacity:0.7;">Locked</span></div>';
+        }).join('')+'</div>' : '<p style="font-size:12px;opacity:0.65;">No jukebox tracks configured yet.</p>')+'</div>';
+    }
+    if (w.type === 'reading_controls') {
+      return '<div class="panel'+anim+'" style="padding:16px;gap:12px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><strong>'+esc(tpl(p.fieldLabel||w.name||'Reading & Accessibility'))+'</strong>'+renderReadingControlsHtml(true)+'</div>';
+    }
+    if (w.type === 'save_slots') {
+      const slots = loadSlots();
+      return '<div style="display:flex;flex-direction:column;gap:12px;'+cs+'">'+
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'+
+          '<span style="font-size:13px;font-weight:600;opacity:0.8;">Save Slots (Browser + Portable JSON)</span>'+
+          '<div style="display:flex;gap:8px;align-items:center;">'+
+            '<button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" data-export-saves="1">Export Saves (.json)</button>'+
+            '<label class="btn btn-secondary" style="padding:6px 12px;font-size:12px;display:inline-flex;align-items:center;">Import Saves (.json)<input type="file" accept=".json,application/json" style="display:none;" data-import-saves="1"/></label>'+
+          '</div>'+
+        '</div>'+
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;">'+
+        slots.map((s,i)=>'<div class="panel" style="padding:14px;gap:8px;"><strong>Slot '+(i+1)+'</strong>'+(s?'<div>'+esc(s.title)+' · '+esc(s.subtitle)+'</div>':'<div style="color:#94a3b8;">Empty</div>')+
+        '<div style="display:flex;gap:8px;">'+(s?'<button class="btn btn-primary" data-load-slot="'+(i+1)+'" data-after="'+esc(p.afterLoadSceneId||'scene_home')+'">Load</button>':'')+'<button class="btn btn-secondary" data-save-slot="'+(i+1)+'">Save Here</button></div></div>').join('')+'</div></div>';
+    }
+    if (w.type === 'audio_player') {
+      return '<div class="panel" style="padding:14px;gap:8px;'+cs+'"><strong>'+esc(p.fieldLabel||'Audio')+'</strong><div style="display:flex;flex-wrap:wrap;gap:8px;">'+
+        PROJECT.audioTracks.map(t=>'<button class="btn '+(currentTrackId===t.id?'btn-primary':'btn-secondary')+'" data-play-track="'+t.id+'">'+esc(t.name)+'</button>').join('')+
+        '<button class="btn btn-ghost" data-stop-track="1">Stop</button></div></div>';
+    }
+    return '';
+  }
+
+  function setupSceneTimers(scene) {
+    activeIntervals.forEach(clearInterval);
+    activeIntervals = [];
+    countdownRemaining = {};
+    countdownFired = {};
+    const rules = (scene.events || []).concat(PROJECT.globalEvents || []).filter(ev => ev.enabled && ev.trigger.type === 'on_timer');
+    rules.forEach(ev => {
+      const ms = Math.max(1, Number(ev.trigger.intervalSec) || 5) * 1000;
+      activeIntervals.push(setInterval(() => {
+        const sc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+        fireEvents(sc, 'on_timer', { eventId: ev.id }, {});
+        render();
+      }, ms));
+    });
+    const flat = [];
+    (function walk(ws){ for(const w of (ws||[])){ flat.push(w); if(w.children) walk(w.children); } })(resolvePrefabs(scene.widgets));
+    flat.filter(w => w.type === 'countdown_timer').forEach(w => {
+      const total = Math.max(1, Number(w.props && w.props.durationSec) || 30);
+      countdownRemaining[w.id] = total;
+      if (w.props && w.props.autoStart === false) return;
+      activeIntervals.push(setInterval(() => {
+        if (countdownRemaining[w.id] > 0) {
+          countdownRemaining[w.id] -= 1;
+          if (countdownRemaining[w.id] <= 0 && !countdownFired[w.id]) {
+            countdownFired[w.id] = true;
+            const sc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+            fireEvents(sc, 'on_countdown_end', { widgetId: w.id }, {});
+          }
+          render();
+        }
+      }, 1000));
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') && e.key !== 'Escape') return;
+    const sc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+    const rules = (sc.events || []).concat(PROJECT.globalEvents || []).filter(ev => ev.enabled && ev.trigger.type === 'on_key_press');
+    const cands = [e.key, e.code].filter(Boolean).map(x => x.toLowerCase());
+    const match = rules.find(ev => cands.includes(String(ev.trigger.key || '').toLowerCase()));
+    if (match) {
+      fireEvents(sc, 'on_key_press', { key: match.trigger.key }, { pressedKey: match.trigger.key });
+      render();
+    }
+  });
+
+  function scheduleDialogueAutoAdvance(widgets) {
+    if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
+    if (!autoPlayDialogue && !skipDialogue) return;
+    const flat = [];
+    (function walk(ws){ for(const w of (ws||[])){ flat.push(w); if(w.children) walk(w.children); } })(widgets);
+    const runner = flat.find(w => w.type === 'dialogue_runner');
+    if (!runner) return;
+    const scripts = PROJECT.dialogueScripts || [];
+    const ds = state.dialogueStates && state.dialogueStates[runner.id];
+    const sid = (ds && ds.scriptId) || (runner.props && runner.props.scriptId) || (scripts[0] && scripts[0].id) || '';
+    const sc = scripts.find(s => s.id === sid);
+    const nid = ds ? ds.currentNodeId : (sc && sc.startNodeId);
+    const node = sc && nid ? sc.nodes.find(n => n.id === nid) : null;
+    if (!sc || !node) { autoPlayDialogue = false; skipDialogue = false; return; }
+    const availChoices = (node.choices || []).filter(ch => !ch.condition || !ch.condition.leftPath || evalSingleCond(ch.condition, {}));
+    if (availChoices.length > 0) { skipDialogue = false; return; }
+    const delayMs = skipDialogue ? 180 : Math.max(800, Math.round((Number(state.settings.autoPlayDelaySec) || 2.5) * 1000));
+    autoAdvanceTimer = setTimeout(() => {
+      pushHistory('dialogue', tpl(node.text), tpl(node.speaker || 'Narrator'));
+      if (!state.dialogueStates) state.dialogueStates = {};
+      if (node.nextNodeId) {
+        state.dialogueStates[runner.id] = { scriptId: sc.id, currentNodeId: node.nextNodeId };
+      } else {
+        state.dialogueStates[runner.id] = { scriptId: sc.id, currentNodeId: null };
+        if (node.endSceneId && PROJECT.scenes.some(s => s.id === node.endSceneId)) {
+          state.currentSceneId = node.endSceneId;
+        }
+      }
+      evalAutoAchievements();
+      render();
+    }, delayMs);
+  }
+
+  function render() {
+    const root = document.getElementById('stage-frame');
+    root.style.background = THEME.backgroundColor;
+    root.style.color = THEME.textColor;
+    root.classList.toggle('sc-dark-theme', IS_DARK_THEME);
+    root.classList.toggle('sc-high-contrast', !!state.settings.highContrast);
+    root.classList.toggle('sc-reduced-motion', !!state.settings.reducedMotion);
+    root.style.fontSize = state.settings.fontSize === 'small' ? '14px' : state.settings.fontSize === 'large' ? '18px' : state.settings.fontSize === 'xlarge' ? '20px' : '15.5px';
+    root.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
+    const scene = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+
+    if (lastSceneId !== scene.id) {
+      lastSceneId = scene.id;
+      fireEvents(scene, 'on_scene_start', {}, {});
+      setupSceneTimers(scene);
+    }
+
+    const widgets = resolvePrefabs(scene.widgets);
+    const transClass = scene.transition && scene.transition !== 'none' ? 'sc-anim-' + scene.transition : '';
+    const toastHtml = toasts.length ? '<div class="toast-stack">'+toasts.map(t=>'<div class="toast-card sc-anim-slide"><div style="font-size:13px;font-weight:700;">'+esc(t.title)+'</div>'+(t.subtitle?'<div style="font-size:11px;color:#cbd5e1;margin-top:3px;">'+esc(t.subtitle)+'</div>':'')+'</div>').join('')+'</div>' : '';
+    const flashHtml = activeFlash ? '<div class="sc-flash-overlay" style="background:'+esc(activeFlash.color)+';animation-duration:'+activeFlash.durationMs+'ms;"></div>' : '';
+    const langs = (PROJECT.localization && PROJECT.localization.languages) || [];
+    const curLang = state.settings.language || (PROJECT.localization && PROJECT.localization.defaultLang) || 'en';
+    const logCount = (state.historyLog && state.historyLog.length) || 0;
+    const utilBtnStyle = 'padding:4px 10px;border:1px solid '+(IS_DARK_THEME?'#475569':'#cbd5e1')+';border-radius:6px;background:'+(IS_DARK_THEME?'#1e293b':'#fff')+';color:'+(IS_DARK_THEME?'#f8fafc':'#0f172a')+';font-size:12px;font-weight:600;cursor:pointer;';
+    const topUtilHtml = '<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;">' +
+      (langs.length > 1 ? '<label style="font-size:12px;opacity:0.7;">Language:</label><select data-lang-switch="1" style="'+utilBtnStyle+'font-weight:500;">'+langs.map(l=>'<option value="'+esc(l.code)+'"'+(curLang===l.code?' selected':'')+'>'+esc(l.label)+'</option>').join('')+'</select>' : '') +
+      '<button type="button" data-toggle-a11y="1" style="'+utilBtnStyle+'">Aa Reading</button>' +
+      '<button type="button" data-toggle-history="1" style="'+utilBtnStyle+'">History Log'+(logCount ? ' ('+logCount+')' : '')+'</button></div>';
+    const historyModalHtml = historyOpen ? '<div class="modal-backdrop"><div class="modal-card sc-anim-pop"><div class="modal-head"><span>Dialogue &amp; Activity History</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-toggle-history="1">Close</button></div><div style="max-height:420px;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px;">'+((state.historyLog||[]).length ? (state.historyLog||[]).slice().reverse().map(e => '<div style="border-bottom:1px solid '+(IS_DARK_THEME?'#1e293b':'#f1f5f9')+';padding-bottom:8px;"><div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:'+THEME.accentColor+';"><span>'+esc(e.speaker || e.kind)+'</span><span style="opacity:0.6;font-weight:400;">'+esc(e.timestamp)+'</span></div><div style="font-size:13px;margin-top:2px;">'+esc(e.text)+'</div></div>').join('') : '<p style="font-size:13px;opacity:0.7;">No conversation or activity history yet.</p>')+'</div></div></div>' : '';
+    const a11yModalHtml = a11yOpen ? '<div class="modal-backdrop" id="sc-a11y-modal"><div class="modal-card sc-anim-pop"><div class="modal-head"><span>Reading &amp; Accessibility</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-toggle-a11y="1">Close</button></div><div style="padding:16px;">'+renderReadingControlsHtml(false)+'</div></div></div>' : '';
+    const lightboxModalHtml = lightboxItem ? '<div class="modal-backdrop" data-cg-close="1"><div class="modal-card sc-anim-pop" style="max-width:760px;" onclick="event.stopPropagation()"><div class="modal-head"><span>'+esc(lightboxItem.title)+'</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-cg-close="1">Close</button></div>'+(lightboxItem.imageUrl?'<img src="'+lightboxItem.imageUrl+'" alt="'+esc(lightboxItem.title)+'" style="width:100%;max-height:70vh;object-fit:contain;background:#020617;display:block;"/>':'')+(lightboxItem.caption?'<div style="padding:12px 16px;font-size:13px;opacity:0.85;">'+esc(lightboxItem.caption)+'</div>':'')+'</div></div>' : '';
+    const particlesHtml = '<canvas id="sc-particles-canvas"></canvas>';
+    root.innerHTML = particlesHtml + flashHtml + toastHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + topUtilHtml + (notice ? '<div class="notice">'+esc(notice)+'</div>' : '') + '<div class="'+transClass+'" style="display:flex;flex-direction:column;gap:16px;">' + widgets.map(renderWidget).join('') + '</div>';
+    activeWeather = scene.weatherEffect || 'none';
+    if (!state.settings.reducedMotion && (activeWeather !== 'none' || particles.length > 0)) ensureParticleLoop();
+    scheduleDialogueAutoAdvance(widgets);
+
+    root.querySelectorAll('[data-click-widget]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fireEvents(scene, 'on_widget_click', { widgetId: el.getAttribute('data-click-widget') }, {});
+        render();
+      });
+    });
+    root.querySelectorAll('[data-choice-widget]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wid = el.getAttribute('data-choice-widget'), cid = el.getAttribute('data-choice-id'), clbl = el.getAttribute('data-choice-label');
+        fireEvents(scene, 'on_choice_click', { widgetId: wid, choiceId: cid }, { choiceId: cid, choiceLabel: clbl });
+        render();
+      });
+    });
+    root.querySelectorAll('[data-hover-widget]').forEach(el => {
+      el.addEventListener('mouseenter', () => {
+        const wid = el.getAttribute('data-hover-widget');
+        const hasRule = (scene.events || []).concat(PROJECT.globalEvents || []).some(ev => ev.enabled && ev.trigger.type === 'on_widget_hover' && ev.trigger.widgetId === wid);
+        if (hasRule) { fireEvents(scene, 'on_widget_hover', { widgetId: wid }, {}); render(); }
+      });
+    });
+    root.querySelectorAll('[data-hotspot-widget]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wid = el.getAttribute('data-hotspot-widget'), hid = el.getAttribute('data-hotspot-id'), hlbl = el.getAttribute('data-hotspot-label');
+        fireEvents(scene, 'on_hotspot_click', { widgetId: wid, hotspotId: hid }, { hotspotId: hid, hotspotLabel: hlbl });
+        render();
+      });
+    });
+    root.querySelectorAll('[data-tab-widget]').forEach(el => {
+      el.addEventListener('click', () => {
+        state.activeTabs[el.getAttribute('data-tab-widget')] = Number(el.getAttribute('data-tab-idx') || 0);
+        render();
+      });
+    });
+    root.querySelectorAll('[data-close-modal]').forEach(el => {
+      el.addEventListener('click', () => {
+        state.openModals[el.getAttribute('data-close-modal')] = false;
+        render();
+      });
+    });
+    root.querySelectorAll('[data-bind]').forEach(el => {
+      el.addEventListener('input', () => { setPath(el.getAttribute('data-bind'), el.value); });
+      el.addEventListener('change', () => {
+        setPath(el.getAttribute('data-bind'), el.value);
+        const wid = el.getAttribute('data-input-widget');
+        if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid }, { inputValue: el.value });
+        render();
+      });
+    });
+    root.querySelectorAll('[data-bind-bool]').forEach(el => {
+      el.addEventListener('change', () => {
+        setPath(el.getAttribute('data-bind-bool'), !!el.checked);
+        const wid = el.getAttribute('data-input-widget');
+        if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid }, { inputValue: !!el.checked });
+        render();
+      });
+    });
+    root.querySelectorAll('[data-list-widget]').forEach(el => {
+      el.addEventListener('click', () => {
+        const wid = el.getAttribute('data-list-widget'), iid = el.getAttribute('data-item-id');
+        const flat = []; (function walk(ws){ for(const w of ws){ flat.push(w); if(w.children) walk(w.children); } })(widgets);
+        const w = flat.find(x => x.id === wid);
+        const arr = w ? (resolvePath(w.props.dataSource) || []) : [];
+        const item = arr.find((x, i) => String(x.id ?? i) === iid);
+        if (item) { fireEvents(scene, 'on_item_click', { widgetId: wid }, { clickedItem: item }); render(); }
+      });
+    });
+    root.querySelectorAll('[data-save-slot]').forEach(el => el.addEventListener('click', () => { saveSlot(Number(el.getAttribute('data-save-slot'))); render(); }));
+    root.querySelectorAll('[data-load-slot]').forEach(el => el.addEventListener('click', () => {
+      const s = loadSlots()[Number(el.getAttribute('data-load-slot')) - 1];
+      if (s && s.state) { state = Object.assign({ activeTabs: {}, openModals: {} }, s.state); state.currentSceneId = el.getAttribute('data-after') || 'scene_home'; lastSceneId = null; render(); }
+    }));
+    root.querySelectorAll('[data-lang-switch]').forEach(el => el.addEventListener('change', () => {
+      state.settings.language = el.value;
+      render();
+    }));
+    root.querySelectorAll('[data-export-saves]').forEach(el => el.addEventListener('click', () => {
+      const payload = JSON.stringify({ format: 'stagecraft_saves_v1', projectId: PROJECT.id, projectTitle: PROJECT.title, exportedAtIso: new Date().toISOString(), slots: loadSlots() }, null, 2);
+      const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+      const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = (PROJECT.id || 'game') + '-saves.json';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(() => URL.revokeObjectURL(u), 3000);
+      notice = 'Exported save slots backup (.json).'; render();
+    }));
+    root.querySelectorAll('[data-import-saves]').forEach(el => el.addEventListener('change', (ev) => {
+      const file = ev.target.files && ev.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ''));
+          const arr = Array.isArray(parsed) ? parsed : parsed && parsed.slots;
+          if (!Array.isArray(arr)) { notice = 'Invalid save backup file.'; render(); return; }
+          const norm = Array.from({ length: 6 }, (_, i) => (arr[i] && arr[i].state) ? Object.assign({}, arr[i], { slotId: i + 1 }) : null);
+          try { localStorage.setItem(SAVE_KEY, JSON.stringify(norm)); } catch(e){}
+          notice = 'Imported save slots backup successfully.'; render();
+        } catch(e) { notice = 'Could not parse save JSON.'; render(); }
+      };
+      reader.readAsText(file);
+    }));
+    root.querySelectorAll('[data-play-track]').forEach(el => el.addEventListener('click', () => { playTrack(el.getAttribute('data-play-track')); render(); }));
+    root.querySelectorAll('[data-stop-track]').forEach(el => el.addEventListener('click', () => { stopAudio(); render(); }));
+    root.querySelectorAll('[data-ach-filter]').forEach(el => el.addEventListener('click', () => {
+      achFilters[el.getAttribute('data-ach-widget')] = el.getAttribute('data-ach-filter') || 'all';
+      render();
+    }));
+    root.querySelectorAll('[data-dlg-restart]').forEach(el => el.addEventListener('click', () => {
+      const wid = el.getAttribute('data-dlg-restart'), sid = el.getAttribute('data-dlg-script');
+      const sc = (PROJECT.dialogueScripts || []).find(s => s.id === sid);
+      if (sc) {
+        if (!state.dialogueStates) state.dialogueStates = {};
+        state.dialogueStates[wid] = { scriptId: sc.id, currentNodeId: sc.startNodeId };
+        render();
+      }
+    }));
+    root.querySelectorAll('[data-toggle-history]').forEach(el => el.addEventListener('click', () => {
+      historyOpen = !historyOpen;
+      render();
+    }));
+    root.querySelectorAll('[data-toggle-a11y]').forEach(el => el.addEventListener('click', () => {
+      a11yOpen = !a11yOpen;
+      render();
+    }));
+    root.querySelectorAll('[data-a11y-fontsize]').forEach(el => el.addEventListener('click', () => {
+      state.settings.fontSize = el.getAttribute('data-a11y-fontsize') || 'medium';
+      render();
+    }));
+    root.querySelectorAll('[data-a11y-speed]').forEach(el => el.addEventListener('click', () => {
+      state.settings.textSpeed = el.getAttribute('data-a11y-speed') || 'normal';
+      render();
+    }));
+    root.querySelectorAll('[data-a11y-delay]').forEach(el => el.addEventListener('change', () => {
+      state.settings.autoPlayDelaySec = Number(el.value) || 2.5;
+      render();
+    }));
+    root.querySelectorAll('[data-a11y-hc]').forEach(el => el.addEventListener('change', () => {
+      state.settings.highContrast = !!el.checked;
+      render();
+    }));
+    root.querySelectorAll('[data-a11y-rm]').forEach(el => el.addEventListener('change', () => {
+      state.settings.reducedMotion = !!el.checked;
+      if (state.settings.reducedMotion) particles = [];
+      render();
+    }));
+    root.querySelectorAll('[data-toggle-auto]').forEach(el => el.addEventListener('click', () => {
+      autoPlayDialogue = !autoPlayDialogue;
+      if (autoPlayDialogue) skipDialogue = false;
+      render();
+    }));
+    root.querySelectorAll('[data-toggle-skip]').forEach(el => el.addEventListener('click', () => {
+      skipDialogue = !skipDialogue;
+      if (skipDialogue) autoPlayDialogue = false;
+      render();
+    }));
+    root.querySelectorAll('[data-cg-open]').forEach(el => el.addEventListener('click', () => {
+      const wid = el.getAttribute('data-cg-open'), gid = el.getAttribute('data-cg-id');
+      const flat = []; (function walk(ws){ for(const w of ws){ flat.push(w); if(w.children) walk(w.children); } })(widgets);
+      const w = flat.find(x => x.id === wid);
+      const it = w && (w.props.galleryItems || []).find(g => g.id === gid);
+      if (it) {
+        lightboxItem = { title: tpl(it.title), caption: it.caption ? tpl(it.caption) : '', imageUrl: it.imageUrl ? tpl(it.imageUrl) : '' };
+        render();
+      }
+    }));
+    root.querySelectorAll('[data-cg-close]').forEach(el => el.addEventListener('click', () => {
+      lightboxItem = null;
+      render();
+    }));
+    root.querySelectorAll('[data-dlg-next]').forEach(el => el.addEventListener('click', () => {
+      const wid = el.getAttribute('data-dlg-next'), sid = el.getAttribute('data-dlg-script'), nid = el.getAttribute('data-dlg-node');
+      const sc = (PROJECT.dialogueScripts || []).find(s => s.id === sid);
+      const node = sc && sc.nodes.find(n => n.id === nid);
+      if (sc && node) {
+        pushHistory('dialogue', tpl(node.text), tpl(node.speaker || 'Narrator'));
+        if (!state.dialogueStates) state.dialogueStates = {};
+        if (node.nextNodeId) {
+          state.dialogueStates[wid] = { scriptId: sc.id, currentNodeId: node.nextNodeId };
+        } else {
+          state.dialogueStates[wid] = { scriptId: sc.id, currentNodeId: null };
+          if (node.endSceneId && PROJECT.scenes.some(s => s.id === node.endSceneId)) {
+            state.currentSceneId = node.endSceneId;
+          }
+        }
+        evalAutoAchievements();
+        render();
+      }
+    }));
+    root.querySelectorAll('[data-dlg-choice]').forEach(el => el.addEventListener('click', () => {
+      const cid = el.getAttribute('data-dlg-choice'), wid = el.getAttribute('data-dlg-widget'), sid = el.getAttribute('data-dlg-script'), nid = el.getAttribute('data-dlg-node');
+      const sc = (PROJECT.dialogueScripts || []).find(s => s.id === sid);
+      const node = sc && sc.nodes.find(n => n.id === nid);
+      const ch = node && (node.choices || []).find(c => c.id === cid);
+      if (sc && ch) {
+        playSfxTrack(null, 'sfx_click');
+        if (node) pushHistory('dialogue', tpl(node.text), tpl(node.speaker || 'Narrator'));
+        pushHistory('choice', tpl(ch.label), 'Player Choice');
+        if (ch.setPath) {
+          const rv = tpl(ch.setValue || '');
+          const pv = rv !== '' && !isNaN(Number(rv)) ? Number(rv) : rv;
+          setPath(ch.setPath, pv);
+        }
+        if (ch.addPath && typeof ch.addDelta === 'number') {
+          const cur = Number(resolvePath(ch.addPath) || 0) || 0;
+          setPath(ch.addPath, cur + ch.addDelta);
+        }
+        if (!state.dialogueStates) state.dialogueStates = {};
+        state.dialogueStates[wid] = { scriptId: sc.id, currentNodeId: ch.nextNodeId || null };
+        evalAutoAchievements();
+        render();
+      }
+    }));
+  }
+
+  const splashBtn = document.getElementById('sc-splash-start');
+  if (splashBtn) {
+    splashBtn.addEventListener('click', () => {
+      const ov = document.getElementById('sc-splash-screen');
+      if (ov) ov.remove();
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) {}
+      const startSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+      if (startSc && startSc.bgmTrackId) playTrack(startSc.bgmTrackId);
+      render();
+    });
+  } else {
+    render();
+  }
+})();
+</script>
+</body>
+</html>`;
+}
+
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export async function exportItchIoZip(project: GameProject): Promise<{ filename: string; sizeKb: number }> {
+  const inlined = await inlineProjectAssets(project);
+  const html = generateStandaloneHtml(inlined);
+  const zip = new JSZip();
+
+  zip.file('index.html', html);
+  zip.file(
+    'README-ITCH-IO.txt',
+    `${project.title} — Built with OTG Click Game Maker\n` +
+      `==========================================\n\n` +
+      `How to host on itch.io:\n` +
+      `1. Go to https://itch.io/game/new and set "Kind of project" to "HTML".\n` +
+      `2. Upload this ZIP file and check "This file will be played in the browser".\n` +
+      `3. Recommended embed dimensions: ${project.itchWidth} x ${project.itchHeight} px.\n`,
+  );
+
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  const filename = `${slugify(project.title)}-itch-io.zip`;
+  triggerDownload(blob, filename);
+  return { filename, sizeKb: Math.max(1, Math.round(blob.size / 1024)) };
+}
+
+export async function exportStandaloneHtmlFile(project: GameProject): Promise<{ filename: string; sizeKb: number }> {
+  const inlined = await inlineProjectAssets(project);
+  const html = generateStandaloneHtml(inlined);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const filename = `${slugify(project.title)}-offline.html`;
+  triggerDownload(blob, filename);
+  return { filename, sizeKb: Math.max(1, Math.round(blob.size / 1024)) };
+}
+
+export function exportProjectJsonFile(project: GameProject): string {
+  const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' });
+  const filename = `${slugify(project.title)}-project.json`;
+  triggerDownload(blob, filename);
+  return filename;
+}

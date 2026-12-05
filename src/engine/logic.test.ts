@@ -1,0 +1,1067 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createDefaultProject } from './defaultProject';
+import {
+  advanceCalendarDay,
+  calculateAgeFromDob,
+  computeDialogueGraph,
+  copyEventToTarget,
+  countMediaAssetUsage,
+  createInitialRuntimeState,
+  DEFAULT_THEME_PRESETS,
+  duplicateArrayRecordWithNewId,
+  duplicateDialogueScriptWithNewIds,
+  duplicateEventWithNewIds,
+  duplicateSceneWithNewIds,
+  evaluateAutoAchievements,
+  evaluateConditions,
+  evaluateMathExpression,
+  extractChartData,
+  formatMoney,
+  formatRealLifeDate,
+  getArrayFieldKeys,
+  getImageDisplayDimensions,
+  getImageObjectFitCss,
+  getImageObjectPositionCss,
+  getImageRadiusCss,
+  getTypewriterMsForSpeed,
+  isUnlockableItemUnlocked,
+  moveItemInList,
+  removeFieldFromArrayRecords,
+  resolveLocalizedText,
+  resolveTemplateString,
+  triggerAllEvents,
+  triggerSceneEvents,
+} from './logic';
+import {
+  arrayToCsv,
+  csvToArrayRecords,
+  csvToLocalization,
+  localizationToCsv,
+  parseCsv,
+} from './csvUtils';
+import { generateStandaloneHtml } from './itchExporter';
+import { validateGameProject } from './projectHealth';
+import { createProjectFromTemplate } from './projectTemplates';
+import {
+  cloneProjectWithNewId,
+  createPlaytestCheckpoint,
+  createSeedSaveSlot,
+  exportProjectJson,
+  exportSaveSlotsJson,
+  formatStorageBytes,
+  getBrowserStorageStats,
+  hydrateProject,
+  importSaveSlotsJson,
+  loadSaveSlots,
+  parseImportedProjectJson,
+} from './storage';
+import {
+  cloneWidgetTreeWithNewIds,
+  computeSceneFlowGraph,
+  insertWidgetIntoTree,
+  moveWidgetByDrag,
+  moveWidgetInTree,
+  removeWidgetFromTree,
+  resolveSceneWidgetsWithPrefabs,
+} from './treeUtils';
+import type { GameEvent, SceneWidget } from './types';
+
+test('formatMoney keeps full format below 1B threshold and abbreviates at/above 1B', () => {
+  const config = {
+    currencySymbol: '$',
+    abbreviationThreshold: 1_000_000_000,
+    decimals: 2,
+    abbreviateEnabled: true,
+  };
+
+  assert.equal(formatMoney(950_000_000, config), '$950,000,000');
+  assert.equal(formatMoney(1_000_000_000, config), '$1.00B');
+  assert.equal(formatMoney(1_250_000_000, config), '$1.25B');
+  assert.equal(formatMoney(2_400_000_000_000, config), '$2.40T');
+});
+
+test('real-life date formatting, advancing, and age calculation', () => {
+  assert.equal(
+    formatRealLifeDate('2026-12-04', { mode: 'realtime', format: 'MMM D, YYYY', startDateIso: '2026-12-04' }),
+    'Dec 4, 2026',
+  );
+  assert.equal(advanceCalendarDay('2026-12-31', 1), '2027-01-01');
+  assert.equal(calculateAgeFromDob('2000-05-18', '2026-12-04'), 26);
+  assert.equal(calculateAgeFromDob('2000-12-20', '2026-12-04'), 25);
+});
+
+test('nested container tree helpers, drag-and-drop nesting, circular-drop guard, and prefab resolution work cleanly', () => {
+  const vbox: SceneWidget = { id: 'v1', type: 'vbox', name: 'Root VBox', props: {}, children: [] };
+  const panel: SceneWidget = { id: 'p1', type: 'panel', name: 'Child Panel', props: {}, children: [] };
+  const btn1: SceneWidget = { id: 'b1', type: 'button', name: 'Btn 1', props: { label: 'One' } };
+  const btn2: SceneWidget = { id: 'b2', type: 'button', name: 'Btn 2', props: { label: 'Two' } };
+
+  let tree = insertWidgetIntoTree([vbox], btn1, 'v1');
+  tree = insertWidgetIntoTree(tree, btn2, 'v1');
+  tree = insertWidgetIntoTree(tree, panel, 'v1');
+  assert.equal(tree[0].children?.length, 3);
+
+  tree = moveWidgetInTree(tree, 'b2', -1);
+  assert.equal(tree[0].children?.[0].id, 'b2');
+
+  // Drag btn1 inside Child Panel
+  tree = moveWidgetByDrag(tree, 'b1', 'p1', 'inside');
+  assert.equal(tree[0].children?.length, 2);
+  assert.equal(tree[0].children?.[1].children?.[0].id, 'b1');
+
+  // Guard: dragging Root VBox into its own child Panel must be a no-op
+  const guarded = moveWidgetByDrag(tree, 'v1', 'p1', 'inside');
+  assert.equal(guarded[0].id, 'v1');
+
+  tree = removeWidgetFromTree(tree, 'b1');
+  assert.equal(tree[0].children?.[1].children?.length, 0);
+
+  const prefabs = [
+    {
+      id: 'pf_hud',
+      name: 'HUD Prefab',
+      description: 'Reusable HUD',
+      rootWidget: { id: 'hud_box', type: 'hbox' as const, name: 'HUD', props: {}, children: [btn2] },
+    },
+  ];
+  const resolved = resolveSceneWidgetsWithPrefabs(
+    [{ id: 'inst_1', type: 'prefab_instance', name: 'My HUD', props: { prefabId: 'pf_hud' } }],
+    prefabs,
+  );
+  assert.equal(resolved[0].type, 'hbox');
+  assert.equal(resolved[0].children?.[0].id, 'b2');
+});
+
+test('safe recursive math expression parser evaluates arithmetic & functions without eval', () => {
+  assert.equal(evaluateMathExpression('94 + 81 + 89'), 264);
+  assert.equal(evaluateMathExpression('(100 + 50) * 2 - 40 / 4'), 290);
+  assert.equal(evaluateMathExpression('max(10, min(50, 120)) + round(3.6)'), 54);
+  assert.equal(evaluateMathExpression('10 / 0'), 0);
+});
+
+test('GDevelop Event Sheet links photo click -> condition -> array transfer -> linked custom event', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+  const scoutScene = project.scenes.find((s) => s.id === 'scene_scout_groups')!;
+  const hana = state.data.arrays.scoutMembers[0];
+
+  const res = triggerSceneEvents(
+    scoutScene.events,
+    'on_item_click',
+    { widgetId: 'list_group_members' },
+    state,
+    project,
+    { clickedItem: hana, clickedIndex: 0 },
+  );
+
+  assert.equal(res.nextState.data.arrays.playerGroup.length, 1);
+  assert.equal(res.nextState.data.arrays.playerGroup[0].name, 'Hana Sato');
+  assert.ok(res.nextState.data.dictionaries.memberDirectory.mem_hana);
+  assert.ok(res.notices.some((n) => n.includes('Transferred Hana Sato')));
+  assert.ok(res.traces.length >= 2);
+});
+
+test('Global events, random roll, weighted choice, for-each array loop, modal/tab, hotspot, and wait continuations work', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+  state.data.arrays.playerGroup = [
+    { id: 'm1', name: 'Hana', stamina: 80 },
+    { id: 'm2', name: 'Ren', stamina: 70 },
+  ];
+
+  const customEvents: GameEvent[] = [
+    {
+      id: 'ev_combo',
+      name: 'Hotspot + Math + Random + For-Each + Wait',
+      enabled: true,
+      trigger: { type: 'on_hotspot_click', widgetId: 'map_studio', hotspotId: 'hs_stage' },
+      conditions: [],
+      actions: [
+        { id: 'a1', type: 'set_random_number', targetPath: 'variables.roll', minVal: 1, maxVal: 10 },
+        {
+          id: 'a2',
+          type: 'weighted_choice',
+          targetPath: 'variables.rarity',
+          choices: [
+            { id: 'c1', label: 'Common', value: 'Common', weight: 70 },
+            { id: 'c2', label: 'SSR', value: 'SSR', weight: 30 },
+          ],
+          messageExpr: 'Pulled {{@choiceLabel}}!',
+        },
+        { id: 'a3', type: 'compute_math', targetPath: 'variables.total', formulaExpr: '{{variables.roll}} * 10 + 5' },
+        { id: 'a4', type: 'for_each_array', arrayName: 'playerGroup', itemField: 'stamina', loopOp: 'add', valueExpr: '5' },
+        { id: 'a5', type: 'open_modal', targetWidgetId: 'modal_reward' },
+        { id: 'a6', type: 'set_active_tab', targetWidgetId: 'tabs_main', tabIndex: 2 },
+        { id: 'a7', type: 'wait', delaySec: 0.5 },
+        { id: 'a8', type: 'show_notice', messageExpr: 'After wait!' },
+      ],
+    },
+  ];
+
+  const fixedRng = () => 0.8;
+  const res = triggerAllEvents(
+    customEvents,
+    project.globalEvents ?? [],
+    'on_hotspot_click',
+    { widgetId: 'map_studio', hotspotId: 'hs_stage' },
+    state,
+    project,
+    { hotspotId: 'hs_stage', hotspotLabel: 'Main Stage' },
+    0,
+    fixedRng,
+  );
+
+  assert.equal(res.nextState.data.variables.roll, 9);
+  assert.equal(res.nextState.data.variables.rarity, 'SSR');
+  assert.equal(res.nextState.data.variables.total, 95);
+  assert.equal(res.nextState.data.arrays.playerGroup[0].stamina, 85);
+  assert.equal(res.nextState.data.arrays.playerGroup[1].stamina, 75);
+  assert.equal(res.nextState.openModals.modal_reward, true);
+  assert.equal(res.nextState.activeTabs.tabs_main, 2);
+  assert.equal(res.delayedContinuations.length, 1);
+  assert.equal(res.delayedContinuations[0].delayMs, 500);
+  assert.equal(res.delayedContinuations[0].remainingActions.length, 1);
+  assert.ok(res.notices.includes('Pulled SSR!'));
+  assert.equal(res.traces[0].outcome, 'ran_then');
+});
+
+test('OR condition logic, variable-to-variable comparison, choice/countdown triggers, toasts, autosave, and reset_game work', () => {
+  const vn = createProjectFromTemplate('visual_novel');
+  const state = createInitialRuntimeState(vn);
+  state.data.variables.money = 1200;
+  state.data.variables.upgradeCost = 1000;
+
+  // Variable-to-variable direct comparison (money >= upgradeCost)
+  const varComp = evaluateConditions(
+    [{ id: 'c1', leftPath: 'variables.money', operator: 'gte', rightValue: 'variables.upgradeCost' }],
+    state,
+    vn,
+  );
+  assert.equal(varComp, true);
+
+  // OR condition logic (first fails, second passes -> overall true)
+  const orPass = evaluateConditions(
+    [
+      { id: 'c1', leftPath: 'variables.money', operator: 'gte', rightValue: '999999' },
+      { id: 'c2', leftPath: 'variables.trust', operator: 'gte', rightValue: '5' },
+    ],
+    state,
+    vn,
+    undefined,
+    'any',
+  );
+  assert.equal(orPass, true);
+
+  // Trigger choice click -> toast + scene transition
+  const ch1 = vn.scenes[0];
+  const resChoice = triggerAllEvents(
+    ch1.events,
+    vn.globalEvents,
+    'on_choice_click',
+    { widgetId: 'vn_choices', choiceId: 'c_acoustic' },
+    state,
+    vn,
+    { choiceId: 'c_acoustic', choiceLabel: 'Perform the classic acoustic encore' },
+  );
+  assert.equal(resChoice.nextState.data.variables.trust, 15);
+  assert.equal(resChoice.toasts.length, 1);
+  assert.equal(resChoice.toasts[0].title, 'Standing Ovation!');
+  assert.equal(resChoice.nextState.currentSceneId, 'vn_scene_2');
+
+  // Trigger reset_game on ending scene
+  const ch2 = vn.scenes[1];
+  const resReset = triggerAllEvents(
+    ch2.events,
+    vn.globalEvents,
+    'on_widget_click',
+    { widgetId: 'vn_btn_restart' },
+    resChoice.nextState,
+    vn,
+  );
+  assert.equal(resReset.resetGame, true);
+  assert.equal(resReset.nextState.currentSceneId, 'vn_scene_1');
+  assert.equal(resReset.nextState.data.variables.trust, 5);
+});
+
+test('Scene Flow Graph computes edges and reachability across multi-scene templates', () => {
+  const project = createDefaultProject();
+  const graph = computeSceneFlowGraph(project);
+  assert.equal(graph.nodes.length, project.scenes.length);
+  assert.ok(graph.edges.length >= 10);
+  assert.equal(graph.nodes.find((n) => n.sceneId === project.startSceneId)?.isStart, true);
+
+  // Add an orphan scene and confirm it is flagged unreachable
+  const withOrphan = {
+    ...project,
+    scenes: [
+      ...project.scenes,
+      { id: 'scene_orphan', name: 'Secret Orphan', description: '', widgets: [], events: [] },
+    ],
+  };
+  const orphanGraph = computeSceneFlowGraph(withOrphan);
+  assert.equal(orphanGraph.nodes.find((n) => n.sceneId === 'scene_orphan')?.unreachable, true);
+});
+
+test('Localization resolves {{t:key}} by active language with default fallback', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+
+  assert.equal(resolveLocalizedText('btn_new_game', 'en', project), 'New Game');
+  assert.equal(resolveLocalizedText('btn_new_game', 'ja', project), 'はじめから');
+  assert.equal(resolveLocalizedText('btn_new_game', 'fr', project), 'New Game');
+
+  state.settings.language = 'id';
+  assert.equal(resolveTemplateString('Menu: {{t:btn_new_game}} / {{t:btn_settings}}', state, project), 'Menu: Permainan Baru / Pengaturan');
+});
+
+test('extractChartData extracts numeric stats from both dictionary objects and arrays', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+  state.data.dictionaries.selectedMember = { name: 'Hana', vocal: 94, dance: 82, charm: 88, stamina: 76 };
+
+  const radarData = extractChartData(
+    { chartSourcePath: 'dictionaries.selectedMember', chartKeys: 'vocal,dance,charm,stamina', chartMax: 100 },
+    state,
+    project,
+  );
+  assert.equal(radarData.length, 4);
+  assert.deepEqual(
+    radarData.map((d) => [d.label, d.value]),
+    [
+      ['Vocal', 94],
+      ['Dance', 82],
+      ['Charm', 88],
+      ['Stamina', 76],
+    ],
+  );
+
+  const barData = extractChartData(
+    { chartSourcePath: 'arrays.leaderboard', chartKeys: 'groupName:score', chartMax: 10000 },
+    state,
+    project,
+  );
+  assert.ok(barData.length > 0);
+  assert.equal(typeof barData[0].label, 'string');
+  assert.equal(typeof barData[0].value, 'number');
+});
+
+test('play_sfx, screen_shake, and screen_flash actions emit commands and propagate across linked events', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+
+  const events: GameEvent[] = [
+    {
+      id: 'ev_fx_main',
+      name: 'Trigger Juice',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_hit' },
+      conditions: [],
+      actions: [
+        { id: 'a1', type: 'play_sfx', sfxPreset: 'sfx_coin' },
+        { id: 'a2', type: 'screen_shake', shakeIntensity: 'heavy', durationMs: 450 },
+        { id: 'a3', type: 'trigger_event', eventName: 'ev_flash_chain' },
+      ],
+    },
+    {
+      id: 'ev_fx_chain',
+      name: 'Chain Flash',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'ev_flash_chain' },
+      conditions: [],
+      actions: [{ id: 'a4', type: 'screen_flash', flashColor: '#fde047', durationMs: 280 }],
+    },
+  ];
+
+  const res = triggerAllEvents(events, [], 'on_widget_click', { widgetId: 'btn_hit' }, state, project);
+  assert.equal(res.sfxCommands.length, 1);
+  assert.equal(res.sfxCommands[0].preset, 'sfx_coin');
+  assert.equal(res.screenEffects.length, 2);
+  assert.equal(res.screenEffects[0].type, 'shake');
+  assert.equal(res.screenEffects[0].intensity, 'heavy');
+  assert.equal(res.screenEffects[1].type, 'flash');
+  assert.equal(res.screenEffects[1].color, '#fde047');
+});
+
+test('cloneWidgetTreeWithNewIds assigns fresh unique IDs recursively for cross-scene paste', () => {
+  const original: SceneWidget = {
+    id: 'box_orig',
+    type: 'vbox',
+    name: 'Card',
+    props: { gap: 8 },
+    children: [{ id: 'btn_orig', type: 'button', name: 'Go', props: { label: 'Go' } }],
+  };
+  const cloned = cloneWidgetTreeWithNewIds(original, true);
+  assert.notEqual(cloned.id, original.id);
+  assert.equal(cloned.name, 'Card Copy');
+  assert.notEqual(cloned.children?.[0].id, original.children?.[0].id);
+});
+
+test('Project JSON and Player Save Slots JSON export and import round-trip cleanly', () => {
+  const project = createDefaultProject();
+  const projectJson = exportProjectJson(project);
+  const parsedProject = parseImportedProjectJson(projectJson);
+  assert.equal(parsedProject.ok, true);
+  if (parsedProject.ok) {
+    assert.equal(parsedProject.project.title, project.title);
+    assert.equal(parsedProject.project.scenes.length, project.scenes.length);
+  }
+
+  const slot1 = createSeedSaveSlot(project);
+  const savesJson = exportSaveSlotsJson([slot1, null, null, null, null, null], project);
+  const importedSaves = importSaveSlotsJson(savesJson, project);
+  assert.equal(importedSaves.ok, true);
+  if (importedSaves.ok) {
+    assert.equal(importedSaves.slots.length, 6);
+    assert.equal(importedSaves.slots[0]?.title, slot1.title);
+    assert.equal(importedSaves.slots[1], null);
+  }
+});
+
+test('set_character_expression, start_dialogue, unlock_achievement, and auto-achievement evaluation work cleanly', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+
+  const events: GameEvent[] = [
+    {
+      id: 'ev_polish',
+      name: 'Studio Polish Actions',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_polish' },
+      conditions: [],
+      actions: [
+        {
+          id: 'a1',
+          type: 'set_character_expression',
+          targetWidgetId: 'stage_1',
+          slotIdStr: 'slot_left',
+          expressionName: 'happy',
+          setActiveSpeaker: true,
+        },
+        {
+          id: 'a2',
+          type: 'start_dialogue',
+          targetWidgetId: 'dlg_1',
+          scriptId: 'dlg_audition_intro',
+        },
+        {
+          id: 'a3',
+          type: 'set_value',
+          targetPath: 'variables.money',
+          valueExpr: '1500000000',
+        },
+      ],
+    },
+  ];
+
+  const res = triggerAllEvents(events, [], 'on_widget_click', { widgetId: 'btn_polish' }, state, project);
+  assert.equal(res.nextState.stageStates?.stage_1?.activeSpeakerSlotId, 'slot_left');
+  assert.equal(res.nextState.stageStates?.stage_1?.expressions.slot_left, 'happy');
+  assert.equal(res.nextState.dialogueStates?.dlg_1?.scriptId, 'dlg_audition_intro');
+  assert.equal(res.nextState.dialogueStates?.dlg_1?.currentNodeId, 'n_greet');
+
+  // Auto-achievement ach_billionaire should unlock automatically when money >= 1B and fire toast + SFX once
+  assert.ok(res.nextState.unlockedAchievements?.ach_billionaire);
+  assert.ok(res.toasts.some((t) => t.title.includes('Billion-Dollar Agency')));
+  assert.ok(res.sfxCommands.length >= 1);
+
+  // Calling evaluateAutoAchievements again must not duplicate unlocks or toasts
+  const secondPass = evaluateAutoAchievements(res.nextState, project);
+  assert.equal(secondPass.toasts.length, 0);
+});
+
+test('validateGameProject passes on clean starter project and detects broken links, missing localization keys, and dialogue issues', () => {
+  const clean = createDefaultProject();
+  const cleanReport = validateGameProject(clean);
+  assert.equal(cleanReport.errorCount, 0);
+
+  const broken = JSON.parse(JSON.stringify(clean));
+  broken.scenes[0].widgets.push({
+    id: 'w_bad_loc',
+    type: 'text',
+    name: 'Bad Key Text',
+    props: { text: 'Hello {{t:undefined_key_xyz}}' },
+  });
+  broken.scenes[0].events.push({
+    id: 'ev_bad_link',
+    name: 'Broken Scene Jump',
+    enabled: true,
+    trigger: { type: 'on_widget_click', widgetId: 'w_bad_loc' },
+    conditions: [],
+    actions: [
+      { id: 'ba1', type: 'go_to_scene', targetSceneId: 'scene_does_not_exist' },
+      { id: 'ba2', type: 'play_audio', trackId: 'trk_missing' },
+    ],
+  });
+  broken.scenes.push({
+    id: 'scene_unreachable_test',
+    name: 'Unreachable Room',
+    description: '',
+    widgets: [],
+    events: [],
+  });
+  broken.dialogueScripts[0].nodes[0].nextNodeId = 'node_missing_999';
+
+  const report = validateGameProject(broken);
+  assert.ok(report.errorCount >= 2);
+  assert.ok(report.warningCount >= 2);
+  assert.ok(report.issues.some((i) => i.detail.includes('scene_does_not_exist')));
+  assert.ok(report.issues.some((i) => i.detail.includes('trk_missing')));
+  assert.ok(report.issues.some((i) => i.title.includes('undefined_key_xyz')));
+  assert.ok(report.issues.some((i) => i.detail.includes('node_missing_999')));
+  assert.ok(report.issues.some((i) => i.category === 'Scenes' && i.title.includes('Unreachable Room')));
+});
+
+test('generateStandaloneHtml embeds Favicon, Launch Splash Screen, Aspect-Ratio Fit, and new studio widgets', () => {
+  const project = createDefaultProject();
+  project.exportPolish = {
+    faviconUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    splashEnabled: true,
+    splashTitle: 'Launch Starlight',
+    splashSubtitle: 'Tap to enable audio',
+    splashButtonLabel: 'Play Now',
+    aspectRatioMode: '16:9',
+  };
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('<link rel="icon" href="data:image/png;base64,iVBORw0KGgo=" />'));
+  assert.ok(html.includes('id="sc-splash-screen"'));
+  assert.ok(html.includes('Launch Starlight'));
+  assert.ok(html.includes('Play Now'));
+  assert.ok(html.includes('aspect-ratio: 16 / 9;'));
+  assert.ok(html.includes("w.type === 'character_stage'"));
+  assert.ok(html.includes("w.type === 'dialogue_runner'"));
+  assert.ok(html.includes("w.type === 'achievements_list'"));
+  assert.ok(html.includes('evalAutoAchievements()'));
+  assert.ok(html.includes('id="sc-particles-canvas"'));
+  assert.ok(html.includes("a.type === 'screen_particles'"));
+  assert.ok(html.includes('pushHistory('));
+  assert.ok(html.includes('data-toggle-history'));
+});
+
+test('RFC-4180 CSV parser, Data Array CSV round-trip, and Localization CSV round-trip work cleanly', () => {
+  const tricky = '\uFEFFid,name,bio,score,active,dob\r\n"001","Hana ""Star"" Sato","Sings, dances\nand smiles",98.5,true,2004-05-12\r\n';
+  const rows = parseCsv(tricky);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1][1], 'Hana "Star" Sato');
+  assert.equal(rows[1][2], 'Sings, dances\nand smiles');
+
+  const importedArr = csvToArrayRecords(tricky, 'member');
+  assert.equal(importedArr.ok, true);
+  if (importedArr.ok) {
+    assert.equal(importedArr.records.length, 1);
+    assert.equal(importedArr.records[0].id, '001'); // ID string preserved
+    assert.equal(importedArr.records[0].score, 98.5);
+    assert.equal(importedArr.records[0].active, true);
+    assert.equal(importedArr.records[0].dob, '2004-05-12'); // Date string preserved
+
+    const reExported = arrayToCsv(importedArr.records);
+    const reparsed = csvToArrayRecords(reExported, 'member');
+    assert.equal(reparsed.ok, true);
+    if (reparsed.ok) {
+      assert.equal(reparsed.records[0].name, 'Hana "Star" Sato');
+      assert.equal(reparsed.records[0].bio, 'Sings, dances\nand smiles');
+    }
+  }
+
+  const project = createDefaultProject();
+  const locCsv = localizationToCsv(project.localization!);
+  assert.ok(locCsv.startsWith('key,en,'));
+  const augmentedCsv = `${locCsv}\r\nbtn_encore,Encore!,アンコール!,Encore!`;
+  const withNewLang = augmentedCsv.replace(/^key,en,ja,id/m, 'key,en,ja,id,es').replace(/Encore!$/m, 'Encore!,¡Otra!');
+  const importedLoc = csvToLocalization(withNewLang, project.localization!);
+  assert.equal(importedLoc.ok, true);
+  if (importedLoc.ok) {
+    assert.ok(importedLoc.localization.languages.some((l) => l.code === 'es'));
+    assert.equal(importedLoc.localization.entries.btn_encore?.en, 'Encore!');
+    assert.equal(importedLoc.localization.entries.btn_encore?.es, '¡Otra!');
+  }
+});
+
+test('screen_particles event action emits particle burst command and initial runtime initializes historyLog', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+  assert.ok(Array.isArray(state.historyLog));
+  assert.equal(state.historyLog?.length, 0);
+
+  const events: GameEvent[] = [
+    {
+      id: 'ev_particles',
+      name: 'Celebrate Debut',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_debut' },
+      conditions: [],
+      actions: [
+        { id: 'ap1', type: 'screen_particles', particleEffect: 'confetti', durationMs: 3200 },
+        { id: 'ap2', type: 'screen_particles', particleEffect: 'petals', durationMs: 2500 },
+      ],
+    },
+  ];
+
+  const res = triggerAllEvents(events, [], 'on_widget_click', { widgetId: 'btn_debut' }, state, project);
+  assert.equal(res.screenEffects.length, 2);
+  assert.equal(res.screenEffects[0].type, 'particles');
+  assert.equal(res.screenEffects[0].particleEffect, 'confetti');
+  assert.equal(res.screenEffects[0].durationMs, 3200);
+  assert.equal(res.screenEffects[1].particleEffect, 'petals');
+});
+
+test('isUnlockableItemUnlocked and getTypewriterMsForSpeed enforce achievement/condition gates and reading speeds', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+
+  // Default dark theme + accessibility defaults
+  assert.equal(project.theme?.preset, 'dark');
+  assert.equal(state.settings.textSpeed, 'normal');
+  assert.equal(state.settings.highContrast, false);
+  assert.equal(state.settings.reducedMotion, false);
+
+  // No gate -> unlocked by default
+  assert.equal(isUnlockableItemUnlocked({}, state, project), true);
+
+  // Achievement gate
+  assert.equal(isUnlockableItemUnlocked({ unlockAchievementId: 'ach_first_scout' }, state, project), false);
+  state.unlockedAchievements = { ach_first_scout: '2026-12-04T00:00:00.000Z' };
+  assert.equal(isUnlockableItemUnlocked({ unlockAchievementId: 'ach_first_scout' }, state, project), true);
+
+  // Variable condition gate
+  const scoreRule = { unlockConditionPath: 'variables.score', unlockConditionOp: 'gte' as const, unlockConditionValue: '3000' };
+  assert.equal(isUnlockableItemUnlocked(scoreRule, state, project), false);
+  state.data.variables.score = 3500;
+  assert.equal(isUnlockableItemUnlocked(scoreRule, state, project), true);
+
+  // Combined gate (both achievement + condition must pass)
+  assert.equal(
+    isUnlockableItemUnlocked({ unlockAchievementId: 'ach_billionaire', ...scoreRule }, state, project),
+    false,
+  );
+  state.unlockedAchievements.ach_billionaire = '2026-12-04T00:00:00.000Z';
+  assert.equal(
+    isUnlockableItemUnlocked({ unlockAchievementId: 'ach_billionaire', ...scoreRule }, state, project),
+    true,
+  );
+
+  // Typewriter speed scaling
+  assert.equal(getTypewriterMsForSpeed('instant', 24), 0);
+  assert.ok(getTypewriterMsForSpeed('fast', 24) < getTypewriterMsForSpeed('normal', 24));
+  assert.ok(getTypewriterMsForSpeed('slow', 24) > getTypewriterMsForSpeed('normal', 24));
+});
+
+test('generateStandaloneHtml embeds CG Gallery, Music Jukebox, Reading Controls, Accessibility Modal, Auto/Skip, and Dark Theme CSS', () => {
+  const project = createDefaultProject();
+  assert.ok(project.scenes.some((s) => s.id === 'scene_extras'));
+  const html = generateStandaloneHtml(project);
+
+  assert.ok(html.includes("w.type === 'cg_gallery'"));
+  assert.ok(html.includes("w.type === 'music_jukebox'"));
+  assert.ok(html.includes("w.type === 'reading_controls'"));
+  assert.ok(html.includes('id="sc-a11y-modal"'));
+  assert.ok(html.includes('data-toggle-a11y'));
+  assert.ok(html.includes('data-toggle-auto'));
+  assert.ok(html.includes('data-toggle-skip'));
+  assert.ok(html.includes('isUnlockableUnlocked('));
+  assert.ok(html.includes('#stage-frame.sc-dark-theme'));
+});
+
+test('computeDialogueGraph lays out branching trees, detects loops and unreachable nodes', () => {
+  const layout = computeDialogueGraph({
+    id: 'dlg_test',
+    name: 'Audition Branch',
+    startNodeId: 'n_start',
+    nodes: [
+      {
+        id: 'n_start',
+        speaker: 'Director',
+        text: 'Ready to audition?',
+        choices: [
+          { id: 'c1', label: 'Sing Ballad', nextNodeId: 'n_ballad' },
+          { id: 'c2', label: 'Dance Routine', nextNodeId: 'n_dance' },
+        ],
+      },
+      {
+        id: 'n_ballad',
+        speaker: 'Hana',
+        text: 'Here goes my best high note!',
+        nextNodeId: 'n_end',
+      },
+      {
+        id: 'n_dance',
+        speaker: 'Mina',
+        text: 'Watch the footwork!',
+        nextNodeId: 'n_start', // intentional back-edge loop
+      },
+      {
+        id: 'n_end',
+        speaker: 'Director',
+        text: 'Bravo!',
+        endSceneId: 'scene_home',
+      },
+      {
+        id: 'n_orphan',
+        speaker: 'Secret NPC',
+        text: 'Nobody links here yet.',
+      },
+    ],
+  });
+
+  assert.equal(layout.nodes.length, 5);
+  assert.equal(layout.unreachableCount, 1);
+
+  const start = layout.nodes.find((n) => n.node.id === 'n_start')!;
+  const ballad = layout.nodes.find((n) => n.node.id === 'n_ballad')!;
+  const dance = layout.nodes.find((n) => n.node.id === 'n_dance')!;
+  const end = layout.nodes.find((n) => n.node.id === 'n_end')!;
+  const orphan = layout.nodes.find((n) => n.node.id === 'n_orphan')!;
+
+  assert.equal(start.isStart, true);
+  assert.equal(start.level, 0);
+  assert.equal(ballad.level, 1);
+  assert.equal(dance.level, 1);
+  assert.equal(end.level, 2);
+  assert.equal(end.isTerminal, true);
+  assert.equal(orphan.reachable, false);
+  assert.equal(orphan.level, 3);
+
+  assert.equal(layout.edges.length, 4);
+  const backEdge = layout.edges.find((e) => e.fromId === 'n_dance' && e.toId === 'n_start')!;
+  assert.equal(backEdge.isBackEdge, true);
+  assert.equal(backEdge.kind, 'next');
+
+  const emptyLayout = computeDialogueGraph(null);
+  assert.equal(emptyLayout.nodes.length, 0);
+  assert.equal(emptyLayout.unreachableCount, 0);
+});
+
+test('cloneProjectWithNewId and createPlaytestCheckpoint produce deeply isolated snapshots', () => {
+  const original = createDefaultProject();
+  const cloned = cloneProjectWithNewId(original, 'Sequel Edition');
+
+  assert.notEqual(cloned.id, original.id);
+  assert.equal(cloned.title, 'Sequel Edition');
+  assert.equal(cloned.scenes.length, original.scenes.length);
+
+  // Mutating clone must not mutate original
+  cloned.data.variables.money = 999;
+  assert.notEqual(original.data.variables.money, 999);
+
+  // Playtest checkpoint snapshot must isolate runtime state mutations
+  const state = createInitialRuntimeState(original);
+  state.currentSceneId = 'scene_home';
+  state.data.variables.money = 250000;
+  state.unlockedAchievements = { ach_first_scout: '2026-12-05T00:00:00.000Z' };
+
+  const checkpoint = createPlaytestCheckpoint('Before Audition Choice', state, original);
+  assert.equal(checkpoint.name, 'Before Audition Choice');
+  assert.equal(checkpoint.sceneId, 'scene_home');
+  assert.ok(checkpoint.summary.includes('1 unlocked'));
+
+  // Mutate live state after pinning checkpoint
+  state.currentSceneId = 'scene_title';
+  state.data.variables.money = 0;
+  state.unlockedAchievements = {};
+
+  // Snapshot remains intact
+  assert.equal(checkpoint.state.currentSceneId, 'scene_home');
+  assert.equal(checkpoint.state.data.variables.money, 250000);
+  assert.ok(checkpoint.state.unlockedAchievements?.ach_first_scout);
+});
+
+test('resolveTemplateString dereferences asset: image references stored inside variables and dictionaries', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+  const firstAsset = project.imageAssets[0];
+  assert.ok(firstAsset?.id && firstAsset.dataUrl);
+
+  state.data.variables.heroPortrait = `asset:${firstAsset.id}`;
+  state.data.dictionaries.playerProfile = {
+    ...(state.data.dictionaries.playerProfile ?? {}),
+    avatar: `asset:${firstAsset.id}`,
+  };
+
+  assert.equal(resolveTemplateString('{{variables.heroPortrait}}', state, project), firstAsset.dataUrl);
+  assert.equal(
+    resolveTemplateString('{{dictionaries.playerProfile.avatar}}', state, project),
+    firstAsset.dataUrl,
+  );
+});
+
+test('removeFieldFromArrayRecords deletes a custom field across all rows while protecting id', () => {
+  const rows = [
+    { id: 'grp_1', name: 'Solaris Five', logoImage: 'asset:a1', tempField: 'x' },
+    { id: 'grp_2', name: 'Velvet Echo', logoImage: 'asset:a2', tempField: 'y' },
+  ];
+
+  const cleaned = removeFieldFromArrayRecords(rows, 'tempField');
+  assert.equal('tempField' in cleaned[0], false);
+  assert.equal('tempField' in cleaned[1], false);
+  assert.equal(cleaned[0].logoImage, 'asset:a1');
+  // Original array rows remain untouched
+  assert.equal(rows[0].tempField, 'x');
+
+  // Attempting to remove protected id field returns rows unchanged
+  const protectedResult = removeFieldFromArrayRecords(cleaned, 'id');
+  assert.equal(protectedResult[0].id, 'grp_1');
+  assert.equal(protectedResult[1].id, 'grp_2');
+});
+
+test('getArrayFieldKeys extracts unique column keys from arrays.* or bare array names', () => {
+  const arrays = {
+    groups: [
+      { id: 'grp_1', name: 'Solaris Five', agency: 'Starlight' },
+      { id: 'grp_2', name: 'Velvet Echo', agency: 'Moonbeam', logoImage: 'asset:a1' },
+    ],
+  };
+
+  assert.deepEqual(getArrayFieldKeys(arrays, 'arrays.groups'), [
+    'id',
+    'name',
+    'agency',
+    'logoImage',
+  ]);
+  assert.deepEqual(getArrayFieldKeys(arrays, 'groups'), ['id', 'name', 'agency', 'logoImage']);
+  assert.deepEqual(getArrayFieldKeys(arrays, 'arrays.unknown'), []);
+  assert.deepEqual(getArrayFieldKeys(arrays, ''), []);
+});
+
+test('getImageDisplayDimensions computes portrait, landscape, and square proportions across contexts', () => {
+  // List thumbnails
+  const listPortrait = getImageDisplayDimensions('portrait', 'list');
+  const listLandscape = getImageDisplayDimensions('landscape', 'list');
+  const listSquare = getImageDisplayDimensions('square', 'list');
+  assert.ok(listPortrait.heightPx > listPortrait.widthPx);
+  assert.ok(listLandscape.widthPx > listLandscape.heightPx);
+  assert.equal(listSquare.widthPx, listSquare.heightPx);
+
+  // Item grid thumbnails
+  const gridPortrait = getImageDisplayDimensions('portrait', 'grid');
+  const gridLandscape = getImageDisplayDimensions('landscape', 'grid');
+  const gridSquare = getImageDisplayDimensions(undefined, 'grid');
+  assert.ok(gridPortrait.heightPx > gridPortrait.widthPx);
+  assert.ok(gridLandscape.widthPx > gridLandscape.heightPx);
+  assert.equal(gridSquare.widthPx, gridSquare.heightPx);
+
+  // Standalone image widget with baseHeightPx & legacy aspectRatio fallback
+  const imgPortrait = getImageDisplayDimensions('portrait', 'image', 200);
+  assert.equal(imgPortrait.widthPx, 150);
+  assert.equal(imgPortrait.heightPx, 200);
+
+  const imgLandscape = getImageDisplayDimensions('landscape', 'image', 180);
+  assert.equal(imgLandscape.widthPx, 320);
+  assert.equal(imgLandscape.heightPx, 180);
+
+  const imgLegacyFallback = getImageDisplayDimensions(undefined, 'image', 180, '16:9');
+  assert.equal(imgLegacyFallback.orientation, 'landscape');
+  assert.equal(imgLegacyFallback.widthPx, 320);
+
+  // Custom width & height overrides
+  const customBoth = getImageDisplayDimensions('square', 'list', undefined, undefined, 96, 54);
+  assert.equal(customBoth.widthPx, 96);
+  assert.equal(customBoth.heightPx, 54);
+  assert.equal(customBoth.isCustomSize, true);
+
+  const customWidthOnlyPortrait = getImageDisplayDimensions('portrait', 'list', undefined, undefined, 60, undefined);
+  assert.equal(customWidthOnlyPortrait.widthPx, 60);
+  assert.equal(customWidthOnlyPortrait.heightPx, 80);
+  assert.equal(customWidthOnlyPortrait.isCustomSize, true);
+
+  // Rounded corner radius mapping
+  assert.equal(getImageRadiusCss('none'), '0px');
+  assert.equal(getImageRadiusCss('md'), '8px');
+  assert.equal(getImageRadiusCss('xl'), '16px');
+  assert.equal(getImageRadiusCss('full'), '9999px');
+
+  // Fit & crop focus mapping
+  assert.equal(getImageObjectFitCss(undefined), 'cover');
+  assert.equal(getImageObjectFitCss('contain'), 'contain');
+  assert.equal(getImageObjectPositionCss(undefined), 'center center');
+  assert.equal(getImageObjectPositionCss('top'), 'center top');
+  assert.equal(getImageObjectPositionCss('bottom'), 'center bottom');
+});
+
+test('moveItemInList, duplicateEventWithNewIds, and duplicateArrayRecordWithNewId produce clean immutable updates', () => {
+  // Reordering actions / events
+  assert.deepEqual(moveItemInList(['a', 'b', 'c'], 1, 'up'), ['b', 'a', 'c']);
+  assert.deepEqual(moveItemInList(['a', 'b', 'c'], 1, 'down'), ['a', 'c', 'b']);
+  assert.deepEqual(moveItemInList(['a', 'b', 'c'], 0, 'up'), ['a', 'b', 'c']);
+  assert.deepEqual(moveItemInList(['a', 'b', 'c'], 2, 'down'), ['a', 'b', 'c']);
+
+  // Deep event duplication with fresh IDs
+  let seq = 1;
+  const makeId = (p: string) => `${p}_${seq++}`;
+  const ev: GameEvent = {
+    id: 'ev_orig',
+    name: 'Recruit Member',
+    enabled: true,
+    trigger: { type: 'on_item_click', widgetId: 'w_list' },
+    conditions: [{ id: 'cond_orig', leftPath: 'variables.money', operator: 'gte', rightValue: '500' }],
+    actions: [{ id: 'act_orig', type: 'show_notice', messageExpr: 'Hi {{@clickedItem.name}}' }],
+    elseActions: [{ id: 'else_orig', type: 'show_notice', messageExpr: 'Not enough funds' }],
+  };
+  const dup = duplicateEventWithNewIds(ev, makeId);
+  assert.notEqual(dup.id, ev.id);
+  assert.equal(dup.name, 'Recruit Member (Copy)');
+  assert.notEqual(dup.conditions[0].id, ev.conditions[0].id);
+  assert.notEqual(dup.actions[0].id, ev.actions[0].id);
+  assert.notEqual(dup.elseActions?.[0].id, ev.elseActions?.[0].id);
+  dup.actions[0].messageExpr = 'Mutated';
+  assert.equal(ev.actions[0].messageExpr, 'Hi {{@clickedItem.name}}');
+
+  // Deep array row duplication with unique id & (Copy) name
+  const row = { id: 'grp_solaris', name: 'Solaris Five', agency: 'Helios' };
+  const rowDup1 = duplicateArrayRecordWithNewId(row, ['grp_solaris'], makeId);
+  assert.equal(rowDup1.id, 'grp_solaris_copy');
+  assert.equal(rowDup1.name, 'Solaris Five (Copy)');
+  const rowDup2 = duplicateArrayRecordWithNewId(row, ['grp_solaris', 'grp_solaris_copy'], makeId);
+  assert.equal(rowDup2.id, 'grp_solaris_copy_2');
+});
+
+test('all 4 built-in templates pass health checks with zero errors before and after hydration, and isolate saves & asset paths', () => {
+  const templates = ['starter_agency', 'visual_novel', 'idle_clicker', 'blank'] as const;
+  for (const tpl of templates) {
+    const fresh = createProjectFromTemplate(tpl);
+    const freshReport = validateGameProject(fresh);
+    assert.equal(freshReport.errorCount, 0, `${tpl} fresh errors: ${JSON.stringify(freshReport.issues)}`);
+
+    // Round-trip through hydrateProject (simulating localStorage reload)
+    const hydrated = hydrateProject(JSON.parse(JSON.stringify(fresh)));
+    const hydratedReport = validateGameProject(hydrated);
+    assert.equal(hydratedReport.errorCount, 0, `${tpl} hydrated errors: ${JSON.stringify(hydratedReport.issues)}`);
+
+    // Built-in artwork uses /assets/images/ (never dev-only /src/assets/images/)
+    const serialized = JSON.stringify(hydrated);
+    assert.equal(serialized.includes('/src/assets/images/'), false, `${tpl} should not contain /src/assets/images/`);
+
+    // Save slots only seed Starlight Agency demo slot on projects with scene_home
+    const slots = loadSaveSlots(hydrated);
+    if (tpl === 'starter_agency') {
+      assert.ok(slots[0] !== null);
+    } else {
+      assert.equal(slots[0], null, `${tpl} should not inherit Starlight Agency demo save slot`);
+    }
+  }
+
+  // Legacy saved projects with /src/assets/images/ auto-migrate cleanly on hydration
+  const legacyBlank = createProjectFromTemplate('blank');
+  legacyBlank.imageAssets[0].dataUrl = '/src/assets/images/portrait_member_hana_1796433678982.jpg';
+  delete (legacyBlank as unknown as Record<string, unknown>).dialogueScripts;
+  const migrated = hydrateProject(legacyBlank);
+  assert.equal(migrated.imageAssets[0].dataUrl, '/assets/images/portrait_member_hana_1796433678982.jpg');
+  assert.equal(migrated.dialogueScripts?.length, 0);
+});
+
+test('duplicateSceneWithNewIds deeply clones scene, remaps nested widget IDs and event triggers/targets, and storage stats compute cleanly', () => {
+  const project = createDefaultProject();
+  const titleScene = project.scenes[0];
+  let seq = 1;
+  const makeId = (p: string) => `${p}_dup_${seq++}`;
+  const dup = duplicateSceneWithNewIds(
+    titleScene,
+    project.scenes.map((s) => s.id),
+    makeId,
+  );
+
+  assert.notEqual(dup.id, titleScene.id);
+  assert.equal(dup.name, `${titleScene.name} (Copy)`);
+  assert.equal(dup.widgets.length, titleScene.widgets.length);
+  assert.equal(dup.events.length, titleScene.events.length);
+
+  // Every event trigger widgetId in the duplicated scene must point to a NEW widget ID inside dup, not the original
+  const origWidgetIds = new Set<string>();
+  const collectIds = (ws: typeof titleScene.widgets, out: Set<string>) => {
+    for (const w of ws) {
+      out.add(w.id);
+      if (w.children) collectIds(w.children, out);
+    }
+  };
+  const dupWidgetIds = new Set<string>();
+  collectIds(titleScene.widgets, origWidgetIds);
+  collectIds(dup.widgets, dupWidgetIds);
+
+  for (const id of dupWidgetIds) {
+    assert.equal(origWidgetIds.has(id), false, `duplicated widget ID ${id} must be unique`);
+  }
+  const clickEv = dup.events.find((e) => e.trigger.widgetId);
+  assert.ok(clickEv?.trigger.widgetId);
+  assert.equal(dupWidgetIds.has(clickEv!.trigger.widgetId!), true);
+  assert.equal(origWidgetIds.has(clickEv!.trigger.widgetId!), false);
+
+  // Browser storage stats & formatter
+  const stats = getBrowserStorageStats(project);
+  assert.ok(stats.projectBytes > 0);
+  assert.ok(stats.percentUsed >= 0 && stats.percentUsed <= 100);
+  assert.equal(stats.status, 'ok');
+  assert.equal(formatStorageBytes(512 * 1024), '512 KB');
+  assert.equal(formatStorageBytes(2.5 * 1024 * 1024), '2.50 MB');
+});
+
+test('new color theme presets, copyEventToTarget, duplicateDialogueScriptWithNewIds, and countMediaAssetUsage work cleanly', () => {
+  // All game color themes exist with valid hex tokens
+  for (const id of [
+    'light',
+    'dark',
+    'warm',
+    'neon',
+    'forest',
+    'ocean',
+    'sakura',
+    'sunset',
+    'cotton_candy',
+    'velvet_gold',
+    'cyberpunk_volt',
+  ] as const) {
+    const preset = DEFAULT_THEME_PRESETS[id];
+    assert.ok(preset, `missing preset ${id}`);
+    assert.equal(preset.preset, id);
+    assert.ok(preset.accentColor.startsWith('#'));
+    assert.ok(preset.backgroundColor.startsWith('#'));
+  }
+
+  const project = createDefaultProject();
+  let seq = 1;
+  const makeId = (p: string) => `${p}_t_${seq++}`;
+
+  // Copy an event to another scene and to global events
+  const srcEvent = project.scenes[0].events[0];
+  assert.ok(srcEvent);
+  const targetSceneId = project.scenes[1].id;
+  const origTargetCount = project.scenes[1].events.length;
+  const withSceneCopy = copyEventToTarget(project, srcEvent, targetSceneId, makeId);
+  assert.equal(withSceneCopy.scenes[1].events.length, origTargetCount + 1);
+  assert.notEqual(withSceneCopy.scenes[1].events.at(-1)?.id, srcEvent.id);
+
+  const origGlobalCount = (project.globalEvents ?? []).length;
+  const withGlobalCopy = copyEventToTarget(project, srcEvent, '__global__', makeId);
+  assert.equal((withGlobalCopy.globalEvents ?? []).length, origGlobalCount + 1);
+
+  // Duplicate dialogue script remaps node & choice IDs cleanly
+  const srcScript = (project.dialogueScripts ?? [])[0];
+  assert.ok(srcScript);
+  const dupScript = duplicateDialogueScriptWithNewIds(
+    srcScript,
+    (project.dialogueScripts ?? []).map((s) => s.id),
+    makeId,
+  );
+  assert.notEqual(dupScript.id, srcScript.id);
+  assert.equal(dupScript.name, `${srcScript.name} (Copy)`);
+  assert.equal(dupScript.nodes.length, srcScript.nodes.length);
+  assert.ok(dupScript.nodes.some((n) => n.id === dupScript.startNodeId));
+  assert.notEqual(dupScript.startNodeId, srcScript.startNodeId);
+
+  // Count media asset usage detects referenced vs unused assets
+  const withUnused = {
+    ...project,
+    imageAssets: [
+      ...(project.imageAssets ?? []),
+      { id: 'img_unused_test', name: 'Unused Test', dataUrl: 'data:image/png;base64,AA==', category: 'ui' as const },
+    ],
+  };
+  const usage = countMediaAssetUsage(withUnused);
+  assert.equal(usage.images['img_unused_test'], 0);
+  const usedImgCount = Object.values(usage.images).filter((c) => c > 0).length;
+  assert.ok(usedImgCount > 0, 'at least one built-in image asset should be detected as used');
+  const usedAudioCount = Object.values(usage.audio).filter((c) => c > 0).length;
+  assert.ok(usedAudioCount > 0, 'at least one built-in audio track should be detected as used');
+});
+
+
+

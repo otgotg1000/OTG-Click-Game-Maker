@@ -1,0 +1,434 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import { Play } from 'lucide-react';
+import { AudioManager } from './components/AudioManager';
+import { DataManager } from './components/DataManager';
+import { GameRuntime } from './components/GameRuntime';
+import { HomeScreen } from './components/HomeScreen';
+import { ProjectManagerModal } from './components/ProjectManagerModal';
+import { QuickSearchModal, type QuickSearchTarget } from './components/QuickSearchModal';
+import { SceneEditor } from './components/SceneEditor';
+import { StudioGuide } from './components/StudioGuide';
+import { SystemsAndExport } from './components/SystemsAndExport';
+import { exportItchIoZip } from './engine/itchExporter';
+import { listSavedProjects, loadSavedProject, persistProject } from './engine/storage';
+import { getStudioThemeOption, isValidStudioThemeId } from './engine/studioThemes';
+import type { GameProject, SceneWidget, StudioThemeId } from './engine/types';
+
+type StudioTab = 'scenes' | 'data' | 'audio' | 'systems' | 'guide';
+const MAX_HISTORY = 40;
+
+interface ProjectHistoryState {
+  present: GameProject;
+  past: GameProject[];
+  future: GameProject[];
+}
+
+export default function App() {
+  const [history, setHistory] = useState<ProjectHistoryState>(() => ({
+    present: loadSavedProject(),
+    past: [],
+    future: [],
+  }));
+  const project = history.present;
+  const past = history.past;
+  const future = history.future;
+  const [activeTab, setActiveTab] = useState<StudioTab>('scenes');
+  const [selectedSceneId, setSelectedSceneId] = useState<string>(() => project.scenes[0]?.id ?? project.startSceneId ?? 'scene_title');
+  const [playtestSceneId, setPlaytestSceneId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        return project.startSceneId ?? project.scenes[0]?.id ?? 'scene_title';
+      }
+    }
+    return null;
+  });
+  const [showHomeScreen, setShowHomeScreen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1' || params.get('studio') === '1') {
+        return false;
+      }
+    }
+    return true;
+  });
+  const [exportingZip, setExportingZip] = useState(false);
+  const [bannerMessage, setBannerMessage] = useState('');
+  const [storageQuotaWarning, setStorageQuotaWarning] = useState(false);
+  const [copiedWidget, setCopiedWidget] = useState<SceneWidget | null>(null);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [projectManagerOpen, setProjectManagerOpen] = useState(false);
+  const [projectCount, setProjectCount] = useState<number>(() => Math.max(1, listSavedProjects().length));
+  const [studioTheme, setStudioTheme] = useState<StudioThemeId>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem('stagecraft_studio_theme_v1');
+      if (isValidStudioThemeId(saved)) return saved;
+    }
+    return 'dark';
+  });
+  const [editorJump, setEditorJump] = useState<{
+    nonce: number;
+    widgetId?: string | null;
+    centerMode?: 'layout' | 'events' | 'global_events' | 'dialogue_tree';
+  } | null>(null);
+
+  // Sync Studio theme mode & palette to <html>
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const themeOpt = getStudioThemeOption(studioTheme);
+    document.documentElement.classList.toggle('dark', themeOpt.mode === 'dark');
+    document.documentElement.dataset.studioTheme = studioTheme;
+    try {
+      window.localStorage.setItem('stagecraft_studio_theme_v1', studioTheme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [studioTheme]);
+
+  const handleChangeStudioTheme = useCallback((nextTheme: StudioThemeId) => {
+    setStudioTheme(nextTheme);
+  }, []);
+
+  // Auto-save project offline in localStorage
+  useEffect(() => {
+    const res = persistProject(project);
+    setStorageQuotaWarning(res.quotaExceeded);
+    setProjectCount(Math.max(1, listSavedProjects().length));
+  }, [project]);
+
+  // Inject uploaded offline Custom Fonts via @font-face so Editor & Playtest render them live
+  useEffect(() => {
+    const fonts = project.customFonts ?? [];
+    const styleId = 'stagecraft-custom-fonts-style';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (fonts.length === 0) {
+      if (styleEl) styleEl.remove();
+      return;
+    }
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = fonts
+      .map(
+        (f) =>
+          `@font-face { font-family: "${f.fontFamily.replace(/"/g, '')}"; src: url("${f.dataUrl}") format("${f.format}"); font-display: swap; }`,
+      )
+      .join('\n');
+  }, [project.customFonts]);
+
+  const handleUpdateProject = useCallback((updater: (prev: GameProject) => GameProject) => {
+    setHistory((h) => {
+      const next = updater(h.present);
+      if (next === h.present) return h;
+      return {
+        present: next,
+        past: [...h.past.slice(-(MAX_HISTORY - 1)), h.present],
+        future: [],
+      };
+    });
+  }, []);
+
+  const handleReplaceProject = useCallback((next: GameProject) => {
+    setHistory({ present: next, past: [], future: [] });
+    setSelectedSceneId(next.scenes[0]?.id ?? next.startSceneId ?? 'scene_title');
+    setProjectCount(Math.max(1, listSavedProjects().length));
+  }, []);
+
+  const handleSwitchProject = useCallback((next: GameProject) => {
+    setHistory({ present: next, past: [], future: [] });
+    setSelectedSceneId(next.scenes[0]?.id ?? next.startSceneId ?? 'scene_title');
+    setActiveTab('scenes');
+    setShowHomeScreen(false);
+    setProjectCount(Math.max(1, listSavedProjects().length));
+    setBannerMessage(`Opened project "${next.title}".`);
+    window.setTimeout(() => setBannerMessage(''), 4000);
+  }, []);
+
+  const handleActiveProjectRenamed = useCallback((newTitle: string) => {
+    setHistory((h) => ({ ...h, present: { ...h.present, title: newTitle } }));
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const previous = h.past[h.past.length - 1];
+      return {
+        present: previous,
+        past: h.past.slice(0, -1),
+        future: [h.present, ...h.future.slice(0, MAX_HISTORY - 1)],
+      };
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const next = h.future[0];
+      return {
+        present: next,
+        past: [...h.past.slice(-(MAX_HISTORY - 1)), h.present],
+        future: h.future.slice(1),
+      };
+    });
+  }, []);
+
+  // Global Studio shortcuts: Ctrl/Cmd+K (Quick Search), Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Shift+Z / Ctrl+Y (Redo)
+  useEffect(() => {
+    if (playtestSceneId || showHomeScreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const isMod = e.metaKey || e.ctrlKey;
+      if (isMod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickSearchOpen((open) => !open);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (!isMod) return;
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [playtestSceneId, showHomeScreen, handleUndo, handleRedo]);
+
+  const handleQuickJump = useCallback((target: QuickSearchTarget) => {
+    setQuickSearchOpen(false);
+    if (target.kind === 'data') {
+      setActiveTab('data');
+      return;
+    }
+    if (target.kind === 'achievement') {
+      setActiveTab('systems');
+      return;
+    }
+    setActiveTab('scenes');
+    if (target.sceneId) {
+      setSelectedSceneId(target.sceneId);
+    }
+    const nonce = Date.now();
+    if (target.kind === 'scene') {
+      setEditorJump({ nonce, widgetId: null, centerMode: 'layout' });
+    } else if (target.kind === 'widget') {
+      setEditorJump({ nonce, widgetId: target.widgetId ?? null, centerMode: 'layout' });
+    } else if (target.kind === 'scene_event') {
+      setEditorJump({ nonce, widgetId: null, centerMode: 'events' });
+    } else if (target.kind === 'global_event') {
+      setEditorJump({ nonce, widgetId: null, centerMode: 'global_events' });
+    } else if (target.kind === 'dialogue') {
+      setEditorJump({ nonce, widgetId: null, centerMode: 'dialogue_tree' });
+    }
+  }, []);
+
+  const handleQuickExportZip = async () => {
+    setExportingZip(true);
+    try {
+      const res = await exportItchIoZip(project);
+      setBannerMessage(
+        `Exported ${res.filename} (${res.sizeKb} KB) — ready to upload as an HTML5 game on itch.io.`,
+      );
+      window.setTimeout(() => setBannerMessage(''), 7000);
+    } catch {
+      setBannerMessage('Unable to package ZIP right now. Try exporting from Systems & Export.');
+    } finally {
+      setExportingZip(false);
+    }
+  };
+
+  if (showHomeScreen && !playtestSceneId) {
+    return (
+      <HomeScreen
+        activeProject={project}
+        studioTheme={studioTheme}
+        onChangeStudioTheme={handleChangeStudioTheme}
+        onOpenProject={handleSwitchProject}
+        onActiveProjectRenamed={handleActiveProjectRenamed}
+        onLibraryChanged={setProjectCount}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
+      {/* Top Bar Contract: Zone 1 Brand — Zone 2 concise nav links — Zone 3 1 primary action */}
+      <header className="h-14 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 flex items-center justify-between gap-8">
+        <a
+          href="#home"
+          title="Return to OTG Click Game Maker Home Screen"
+          onClick={(e) => {
+            e.preventDefault();
+            setShowHomeScreen(true);
+          }}
+          className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap shrink-0"
+        >
+          OTG Click Game Maker
+        </a>
+
+        <nav aria-label="Studio sections" className="flex items-center gap-6 overflow-x-auto">
+          {(
+            [
+              ['scenes', 'Scenes'],
+              ['data', 'Data & Arrays'],
+              ['audio', 'Media & Assets'],
+              ['systems', 'Systems & Export'],
+              ['guide', 'Guide'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveTab(id)}
+                className={`relative py-4 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                {label}
+                {active && (
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full" aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={() => setPlaytestSceneId(project.startSceneId)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Play className="h-4 w-4" aria-hidden="true" />
+            Playtest Game
+          </button>
+        </div>
+      </header>
+
+      {storageQuotaWarning && (
+        <div
+          role="alert"
+          className="bg-amber-50 dark:bg-amber-950/80 border-b border-amber-300 dark:border-amber-800 px-6 py-2 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3"
+        >
+          <span>
+            Browser offline storage (~5 MB limit) is full — latest changes could not auto-save. Go to Systems & Export to download a .JSON backup or remove large uploaded audio/images in Media & Assets.
+          </span>
+          <button
+            type="button"
+            onClick={() => setStorageQuotaWarning(false)}
+            className="text-amber-800 dark:text-amber-300 hover:underline shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {bannerMessage && (
+        <div
+          role="status"
+          className="bg-blue-50 dark:bg-blue-950/70 border-b border-blue-200 dark:border-blue-800 px-6 py-2 text-xs font-medium text-blue-900 dark:text-blue-200 flex items-center justify-between"
+        >
+          <span>{bannerMessage}</span>
+          <button
+            type="button"
+            onClick={() => setBannerMessage('')}
+            className="text-blue-700 dark:text-blue-300 hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Active Studio Workspace */}
+      <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {activeTab === 'scenes' && (
+          <SceneEditor
+            project={project}
+            selectedSceneId={selectedSceneId}
+            onSelectScene={setSelectedSceneId}
+            onUpdateProject={handleUpdateProject}
+            onPlayScene={(sceneId) => setPlaytestSceneId(sceneId)}
+            onQuickExportZip={handleQuickExportZip}
+            exportingZip={exportingZip}
+            canUndo={past.length > 0}
+            canRedo={future.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            copiedWidget={copiedWidget}
+            onCopyWidget={setCopiedWidget}
+            onOpenQuickSearch={() => setQuickSearchOpen(true)}
+            onOpenProjectManager={() => setProjectManagerOpen(true)}
+            projectCount={projectCount}
+            studioTheme={studioTheme}
+            onChangeStudioTheme={handleChangeStudioTheme}
+            externalJump={editorJump}
+          />
+        )}
+
+        {activeTab === 'data' && (
+          <DataManager project={project} onUpdateProject={handleUpdateProject} />
+        )}
+
+        {activeTab === 'audio' && (
+          <AudioManager project={project} onUpdateProject={handleUpdateProject} />
+        )}
+
+        {activeTab === 'systems' && (
+          <SystemsAndExport
+            project={project}
+            onUpdateProject={handleUpdateProject}
+            onReplaceProject={handleReplaceProject}
+          />
+        )}
+
+        {activeTab === 'guide' && (
+          <StudioGuide onNavigateTab={(tab) => setActiveTab(tab)} />
+        )}
+      </main>
+
+      {/* Multi-Project Manager Modal */}
+      {projectManagerOpen && !playtestSceneId && (
+        <ProjectManagerModal
+          activeProject={project}
+          onClose={() => setProjectManagerOpen(false)}
+          onSwitchProject={handleSwitchProject}
+          onActiveProjectRenamed={handleActiveProjectRenamed}
+          onLibraryChanged={setProjectCount}
+        />
+      )}
+
+      {/* Global Quick Search Modal (Ctrl+K) */}
+      {quickSearchOpen && !playtestSceneId && (
+        <QuickSearchModal
+          project={project}
+          onClose={() => setQuickSearchOpen(false)}
+          onJump={handleQuickJump}
+        />
+      )}
+
+      {/* Playtest Overlay Modal */}
+      {playtestSceneId && (
+        <GameRuntime
+          project={project}
+          initialSceneId={playtestSceneId}
+          onClose={() => setPlaytestSceneId(null)}
+        />
+      )}
+    </div>
+  );
+}

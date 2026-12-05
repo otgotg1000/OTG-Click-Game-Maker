@@ -1,0 +1,747 @@
+export type BuiltInFontFamily =
+  | 'Plus Jakarta Sans'
+  | 'DM Sans'
+  | 'Lora'
+  | 'JetBrains Mono';
+
+export type FontFamilyOption = BuiltInFontFamily | (string & {});
+
+export interface CustomFontAsset {
+  id: string;
+  name: string;
+  fontFamily: string;
+  dataUrl: string;
+  format: 'woff2' | 'woff' | 'truetype' | 'opentype';
+}
+
+export interface LocalizationLanguage {
+  code: string;
+  label: string;
+}
+
+export interface LocalizationConfig {
+  defaultLang: string;
+  languages: LocalizationLanguage[];
+  entries: Record<string, Record<string, string>>;
+}
+
+export type SfxPresetId =
+  | 'sfx_click'
+  | 'sfx_coin'
+  | 'sfx_levelup'
+  | 'sfx_alert'
+  | 'sfx_whoosh';
+
+export type FontSizeOption = 'small' | 'medium' | 'large' | 'xlarge';
+export type TextSpeedOption = 'slow' | 'normal' | 'fast' | 'instant';
+
+export type ResolutionOption = 'fit' | '1024x768' | '1280x720' | '1600x900' | '1920x1080';
+
+export type SceneTransitionType = 'none' | 'fade' | 'slide' | 'pop';
+export type WidgetAnimationType = 'none' | 'fade' | 'pop' | 'slide-up';
+
+export type ThemePresetId =
+  | 'light'
+  | 'dark'
+  | 'warm'
+  | 'neon'
+  | 'forest'
+  | 'ocean'
+  | 'sakura'
+  | 'sunset'
+  | 'cotton_candy'
+  | 'velvet_gold'
+  | 'cyberpunk_volt';
+export type StudioThemeId =
+  | 'dark'
+  | 'light'
+  | 'cotton_candy'
+  | 'velvet_gold'
+  | 'cyberpunk_volt'
+  | 'paper';
+export type ProjectTemplateId = 'starter_agency' | 'visual_novel' | 'idle_clicker' | 'blank';
+
+export interface GameThemeConfig {
+  preset: ThemePresetId;
+  accentColor: string;
+  backgroundColor: string;
+  surfaceColor: string;
+  textColor: string;
+  borderRadius: 'sharp' | 'rounded' | 'pill';
+}
+
+export interface ImageAsset {
+  id: string;
+  name: string;
+  dataUrl: string;
+  category: 'portrait' | 'background' | 'icon' | 'ui';
+}
+
+export type ParticleEffectType = 'none' | 'confetti' | 'rain' | 'snow' | 'sparkles' | 'petals';
+
+export interface HistoryLogEntry {
+  id: string;
+  kind: 'dialogue' | 'choice' | 'notice' | 'achievement';
+  speaker?: string;
+  text: string;
+  sceneName?: string;
+  timestamp: string;
+}
+
+export interface ToastNotification {
+  id: string;
+  title: string;
+  subtitle?: string;
+  icon?: 'trophy' | 'star' | 'coins' | 'sparkles' | 'heart' | 'check';
+}
+
+export interface CharacterSlot {
+  id: string;
+  name: string;
+  position: 'left' | 'center' | 'right';
+  activeExpression: string;
+  expressions: Record<string, string>;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  category: 'achievement' | 'quest';
+  icon: 'trophy' | 'star' | 'coins' | 'sparkles' | 'heart' | 'check';
+  secret?: boolean;
+  rewardText?: string;
+  condition?: EventCondition;
+  sfxPreset?: SfxPresetId;
+}
+
+export interface DialogueChoiceNode {
+  id: string;
+  label: string;
+  nextNodeId?: string;
+  condition?: EventCondition;
+  setPath?: string;
+  setValue?: string;
+  addPath?: string;
+  addDelta?: number;
+}
+
+export interface DialogueNode {
+  id: string;
+  speaker: string;
+  portraitUrl?: string;
+  expression?: string;
+  text: string;
+  nextNodeId?: string;
+  choices?: DialogueChoiceNode[];
+  endSceneId?: string;
+}
+
+export interface DialogueScript {
+  id: string;
+  name: string;
+  startNodeId: string;
+  nodes: DialogueNode[];
+}
+
+export interface ExportPolishConfig {
+  faviconUrl?: string;
+  splashEnabled: boolean;
+  splashTitle?: string;
+  splashSubtitle?: string;
+  splashButtonLabel?: string;
+  aspectRatioMode: 'responsive' | '16:9' | '4:3';
+}
+
+export type UniversalWidgetType =
+  // Containers (can hold children)
+  | 'vbox'
+  | 'hbox'
+  | 'grid'
+  | 'panel'
+  | 'banner'
+  | 'tabs'
+  | 'modal'
+  | 'scroll_box'
+  // Basic UI & Interactive Elements
+  | 'text'
+  | 'button'
+  | 'image'
+  | 'image_map'
+  | 'character_stage'
+  | 'dialogue_box'
+  | 'dialogue_runner'
+  | 'choice_menu'
+  | 'countdown_timer'
+  | 'stat_counter'
+  | 'progress_bar'
+  | 'spacer'
+  // Inputs & Controls
+  | 'input'
+  | 'date_input'
+  | 'select'
+  | 'slider'
+  | 'checkbox'
+  | 'radio_group'
+  // Universal Data, Media & Prefabs
+  | 'data_list'
+  | 'item_grid'
+  | 'data_table'
+  | 'stat_chart'
+  | 'achievements_list'
+  | 'cg_gallery'
+  | 'music_jukebox'
+  | 'reading_controls'
+  | 'save_slots'
+  | 'audio_player'
+  | 'prefab_instance';
+
+export const CONTAINER_WIDGET_TYPES: UniversalWidgetType[] = [
+  'vbox',
+  'hbox',
+  'grid',
+  'panel',
+  'banner',
+  'tabs',
+  'modal',
+  'scroll_box',
+];
+
+export function isContainerWidget(type: UniversalWidgetType): boolean {
+  return CONTAINER_WIDGET_TYPES.includes(type);
+}
+
+export type PrimitiveValue = string | number | boolean;
+export type DataRecord = Record<string, unknown>;
+
+export interface UniversalDataStore {
+  variables: Record<string, PrimitiveValue>;
+  arrays: Record<string, DataRecord[]>;
+  dictionaries: Record<string, Record<string, DataRecord | PrimitiveValue>>;
+}
+
+export interface TableColumnDef {
+  key: string;
+  label: string;
+  format?: 'text' | 'number' | 'money' | 'date';
+  align?: 'left' | 'right';
+}
+
+export interface SelectOptionDef {
+  label: string;
+  value: string;
+}
+
+export interface ImageHotspot {
+  id: string;
+  label: string;
+  xPct: number; // 0..100
+  yPct: number; // 0..100
+  wPct: number; // 5..100
+  hPct: number; // 5..100
+  tooltip?: string;
+}
+
+export interface WeightedChoiceDef {
+  id: string;
+  label: string;
+  value: string;
+  weight: number;
+}
+
+export interface ChoiceMenuOption {
+  id: string;
+  label: string;
+  sublabel?: string;
+  conditionPath?: string;
+  conditionOp?: ConditionOperator;
+  conditionValue?: string;
+  lockMode?: 'hide' | 'disable';
+}
+
+export interface GalleryItemDef {
+  id: string;
+  title: string;
+  caption?: string;
+  imageUrl: string;
+  unlockAchievementId?: string;
+  unlockConditionPath?: string;
+  unlockConditionOp?: ConditionOperator;
+  unlockConditionValue?: string;
+  lockedHint?: string;
+}
+
+export interface JukeboxTrackDef {
+  id: string;
+  trackId: string;
+  title: string;
+  subtitle?: string;
+  unlockAchievementId?: string;
+  unlockConditionPath?: string;
+  unlockConditionOp?: ConditionOperator;
+  unlockConditionValue?: string;
+  lockedHint?: string;
+}
+
+export interface WidgetProps {
+  // Per-widget custom appearance (supported across all widgets & containers)
+  bgColor?: string;
+  textColor?: string;
+  fontFamily?: FontFamilyOption | '';
+  opacity?: number; // 0..100 (default 100)
+  borderColor?: string;
+  borderWidth?: number; // 0..6 px
+  borderRadiusPx?: number; // optional px override
+  shadow?: 'none' | 'sm' | 'md' | 'lg';
+  textAlign?: 'left' | 'center' | 'right';
+  fontSizePx?: number; // optional px override
+  fontWeight?: '' | 'normal' | 'medium' | 'semibold' | 'bold';
+  visibleCondition?: {
+    leftPath: string;
+    operator: ConditionOperator;
+    rightValue: string;
+  };
+
+  // Layout & container props
+  gap?: number;
+  padding?: number;
+  columns?: number;
+  align?: 'start' | 'center' | 'end' | 'stretch';
+  justify?: 'start' | 'center' | 'between' | 'end';
+  wrap?: boolean;
+  surface?: 'transparent' | 'white' | 'subtle' | 'dark';
+  minHeight?: number;
+  maxHeight?: number;
+  visible?: boolean;
+  enterAnimation?: WidgetAnimationType;
+
+  // Tabs & Modal & Spacer
+  tabLabels?: string[];
+  defaultTabIndex?: number;
+  modalTitle?: string;
+  openByDefault?: boolean;
+  spacerHeight?: number;
+  showDivider?: boolean;
+
+  // Text & Heading & Dialogue Box & Stat Counter
+  text?: string;
+  textVariant?: 'h1' | 'h2' | 'h3' | 'body' | 'caption';
+  speakerExpr?: string;
+  typeSpeedMs?: number;
+  statFormat?: 'text' | 'number' | 'money';
+  statSubtext?: string;
+
+  // Choice Menu & Countdown Timer
+  choiceOptions?: ChoiceMenuOption[];
+  durationSec?: number;
+  autoStart?: boolean;
+  showProgressBar?: boolean;
+
+  // Button
+  label?: string;
+  buttonVariant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  fullWidth?: boolean;
+
+  // Image / Photo / Banner / Image Map
+  imageUrl?: string;
+  alt?: string;
+  aspectRatio?: '1:1' | '16:9' | '4:3' | 'auto';
+  imageOrientation?: 'square' | 'portrait' | 'landscape';
+  imageWidth?: number;
+  imageHeight?: number;
+  imageFit?: 'cover' | 'contain';
+  imagePosition?: 'center' | 'top' | 'bottom';
+  rounded?: 'none' | 'md' | 'xl' | 'full';
+  clickableHint?: boolean;
+  hotspots?: ImageHotspot[];
+
+  // Form Controls (bind to any variable or dictionary path)
+  bindPath?: string;
+  fieldLabel?: string;
+  placeholder?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: SelectOptionDef[];
+  radioDirection?: 'horizontal' | 'vertical';
+  required?: boolean;
+
+  // Progress / Stat Bar
+  valueExpr?: string;
+  maxValue?: number;
+  showValueLabel?: boolean;
+
+  // Universal Data List & Item Grid
+  dataSource?: string;
+  filterKey?: string;
+  filterEqualsExpr?: string;
+  itemLayout?: 'card' | 'row' | 'compact';
+  itemColumns?: number;
+  itemTitleKey?: string;
+  itemSubtitleKey?: string;
+  itemMetaKey?: string;
+  itemImageKey?: string;
+  itemQtyKey?: string;
+  itemActionLabel?: string;
+  emptyText?: string;
+  highlightKey?: string;
+  highlightEqualsExpr?: string;
+
+  // Universal Data Table
+  tableColumns?: TableColumnDef[];
+  sortByKey?: string;
+  sortDirection?: 'asc' | 'desc';
+  showRankColumn?: boolean;
+  highlightRowKey?: string;
+  highlightRowValue?: string;
+
+  // Save Slots
+  slotCount?: number;
+  afterLoadSceneId?: string;
+
+  // Stat Bar / Radar Chart
+  chartType?: 'bar' | 'radar';
+  chartTitle?: string;
+  chartSourcePath?: string;
+  chartKeys?: string; // comma-separated fields for dict OR "labelKey:valueKey" for array
+  chartMax?: number;
+  chartColor?: string;
+
+  // Multi-Character Stage (VN / Dialogue Layer)
+  stageSlots?: CharacterSlot[];
+  activeSpeakerSlotId?: string;
+  stageHeight?: number;
+  stageBgUrl?: string;
+
+  // Visual Branching Dialogue Runner
+  scriptId?: string;
+  dialogueStageWidgetId?: string;
+
+  // Achievements & Quests Gallery
+  achievementFilter?: 'all' | 'achievement' | 'quest';
+  showAchievementProgress?: boolean;
+
+  // Unlockable CG Gallery
+  galleryTitle?: string;
+  galleryColumns?: number;
+  galleryItems?: GalleryItemDef[];
+
+  // Unlockable Music Jukebox
+  jukeboxTitle?: string;
+  jukeboxTracks?: JukeboxTrackDef[];
+
+  // Player Reading & Accessibility Controls
+  readingTitle?: string;
+  showReadingAutoPlay?: boolean;
+  showReadingContrast?: boolean;
+
+  // Prefab Instance
+  prefabId?: string;
+}
+
+export interface SceneWidget {
+  id: string;
+  type: UniversalWidgetType;
+  name: string;
+  props: WidgetProps;
+  children?: SceneWidget[];
+}
+
+export interface WidgetPrefab {
+  id: string;
+  name: string;
+  description: string;
+  rootWidget: SceneWidget;
+}
+
+// ============================================================
+// GDevelop-style Event Sheet (WHEN Trigger + Conditions -> THEN Actions)
+// ============================================================
+
+export type EventTriggerType =
+  | 'on_widget_click'
+  | 'on_item_click'
+  | 'on_choice_click'
+  | 'on_countdown_end'
+  | 'on_input_change'
+  | 'on_widget_hover'
+  | 'on_hotspot_click'
+  | 'on_key_press'
+  | 'on_timer'
+  | 'on_scene_start'
+  | 'on_custom_event';
+
+export interface EventTrigger {
+  type: EventTriggerType;
+  widgetId?: string; // widget click, item click, choice click, countdown end, input change, hover, hotspot
+  hotspotId?: string; // specific hotspot on an image_map widget (empty = any hotspot)
+  choiceId?: string; // specific choice on a choice_menu widget (empty = any choice)
+  key?: string; // keyboard key for on_key_press (e.g. 'Space', 'Enter', 'Escape', 'KeyH')
+  intervalSec?: number; // periodic interval in seconds for on_timer
+  eventName?: string; // for on_custom_event (linked events)
+}
+
+export type ConditionOperator =
+  | 'equals'
+  | 'not_equals'
+  | 'gte'
+  | 'lte'
+  | 'gt'
+  | 'lt'
+  | 'not_empty'
+  | 'is_empty'
+  | 'array_contains_id'
+  | 'array_not_contains_id'
+  | 'array_length_gte'
+  | 'dict_has_key';
+
+export interface EventCondition {
+  id: string;
+  leftPath: string;
+  operator: ConditionOperator;
+  rightValue: string;
+}
+
+export type EventActionType =
+  | 'go_to_scene'
+  | 'set_value'
+  | 'add_number'
+  | 'compute_math'
+  | 'set_random_number'
+  | 'weighted_choice'
+  | 'for_each_array'
+  | 'copy_item_to_array'
+  | 'remove_item_from_array'
+  | 'set_dict_entry'
+  | 'delete_dict_entry'
+  | 'append_record_to_array'
+  | 'set_widget_prop'
+  | 'open_modal'
+  | 'close_modal'
+  | 'set_active_tab'
+  | 'wait'
+  | 'trigger_event'
+  | 'advance_date'
+  | 'sync_real_date'
+  | 'play_audio'
+  | 'stop_audio'
+  | 'play_sfx'
+  | 'screen_shake'
+  | 'screen_flash'
+  | 'screen_particles'
+  | 'set_character_expression'
+  | 'unlock_achievement'
+  | 'start_dialogue'
+  | 'save_slot'
+  | 'auto_save'
+  | 'reset_game'
+  | 'show_toast'
+  | 'show_notice';
+
+export interface EventAction {
+  id: string;
+  type: EventActionType;
+  // Navigation
+  targetSceneId?: string;
+  // Variable / path mutation
+  targetPath?: string;
+  valueExpr?: string;
+  deltaExpr?: string;
+  // Math expression & Random & Weighted Choice
+  formulaExpr?: string;
+  minVal?: number;
+  maxVal?: number;
+  choices?: WeightedChoiceDef[];
+  // For-Each Array Loop
+  itemField?: string;
+  loopOp?: 'add' | 'set' | 'multiply';
+  // Array / Dictionary ops
+  arrayName?: string;
+  sourceExpr?: string;
+  itemIdExpr?: string;
+  preventDuplicates?: boolean;
+  dictName?: string;
+  dictKeyExpr?: string;
+  // Append record fields
+  recordTemplate?: Record<string, string>;
+  // Dynamic widget / Modal / Tab controls
+  targetWidgetId?: string;
+  propName?: 'text' | 'imageUrl' | 'visible' | 'label' | 'bgColor' | 'textColor';
+  propValueExpr?: string;
+  tabIndex?: number;
+  // Wait delay (seconds)
+  delaySec?: number;
+  // Link / chain to another Event by name
+  eventName?: string;
+  // Date / Audio / SFX / Screen FX / Save / Toast / Notice
+  days?: number;
+  trackId?: string;
+  sfxTrackId?: string;
+  sfxPreset?: SfxPresetId;
+  shakeIntensity?: 'light' | 'medium' | 'heavy';
+  flashColor?: string;
+  particleEffect?: Exclude<ParticleEffectType, 'none'>;
+  durationMs?: number;
+  slotId?: number;
+  messageExpr?: string;
+  toastTitle?: string;
+  toastSubtitle?: string;
+  toastIcon?: 'trophy' | 'star' | 'coins' | 'sparkles' | 'heart' | 'check';
+  // Character Stage / Achievement / Branching Dialogue
+  slotIdStr?: string;
+  expressionName?: string;
+  setActiveSpeaker?: boolean;
+  achievementId?: string;
+  scriptId?: string;
+  startNodeId?: string;
+}
+
+export interface GameEvent {
+  id: string;
+  name: string;
+  group?: string;
+  enabled: boolean;
+  conditionLogic?: 'all' | 'any';
+  trigger: EventTrigger;
+  conditions: EventCondition[];
+  actions: EventAction[];
+  elseActions?: EventAction[];
+}
+
+export interface GameScene {
+  id: string;
+  name: string;
+  description: string;
+  transition?: SceneTransitionType;
+  weatherEffect?: ParticleEffectType;
+  backgroundImage?: string;
+  bgmTrackId?: string;
+  widgets: SceneWidget[];
+  events: GameEvent[];
+}
+
+export type SynthPresetId =
+  | 'menu_serenade'
+  | 'agency_lounge'
+  | 'rehearsal_pulse'
+  | 'dialogue_warm'
+  | 'leaderboard_fanfare';
+
+export interface AudioTrack {
+  id: string;
+  name: string;
+  artist: string;
+  kind: 'synth' | 'uploaded';
+  channel?: 'bgm' | 'sfx';
+  synthPreset?: SynthPresetId;
+  sfxPreset?: SfxPresetId;
+  dataUrl?: string;
+  loop: boolean;
+  durationLabel: string;
+}
+
+export interface MonetaryConfig {
+  currencySymbol: string;
+  abbreviationThreshold: number;
+  decimals: number;
+  abbreviateEnabled: boolean;
+}
+
+export interface DateConfig {
+  mode: 'realtime' | 'calendar';
+  format: 'MMM D, YYYY' | 'YYYY-MM-DD' | 'full';
+  startDateIso: string;
+}
+
+export interface GameSettings {
+  masterVolume: number;
+  bgmVolume: number;
+  sfxVolume: number;
+  resolution: ResolutionOption;
+  fontSize: FontSizeOption;
+  fontFamily: FontFamilyOption;
+  language?: string;
+  textSpeed?: TextSpeedOption;
+  autoPlayDelaySec?: number;
+  highContrast?: boolean;
+  reducedMotion?: boolean;
+}
+
+export interface EventTraceEntry {
+  id: string;
+  timestamp: string;
+  scope: 'scene' | 'global';
+  eventName: string;
+  triggerLabel: string;
+  outcome: 'ran_then' | 'ran_else' | 'skipped';
+  actionsSummary: string[];
+}
+
+export interface GameRuntimeState {
+  currentSceneId: string;
+  currentDateIso: string;
+  data: UniversalDataStore;
+  settings: GameSettings;
+  widgetOverrides: Record<string, Partial<WidgetProps>>;
+  activeTabs: Record<string, number>;
+  openModals: Record<string, boolean>;
+  activeTrackId: string | null;
+  unlockedAchievements?: Record<string, string>;
+  stageStates?: Record<string, { activeSpeakerSlotId?: string; expressions: Record<string, string> }>;
+  dialogueStates?: Record<string, { scriptId: string; currentNodeId: string | null }>;
+  historyLog?: HistoryLogEntry[];
+}
+
+export interface SaveSlot {
+  slotId: number;
+  savedAtIso: string;
+  title: string;
+  subtitle: string;
+  inGameDateIso: string;
+  state: GameRuntimeState;
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  author: string;
+  sceneCount: number;
+  updatedAtIso: string;
+}
+
+export interface PlaytestCheckpoint {
+  id: string;
+  name: string;
+  createdAtIso: string;
+  sceneId: string;
+  sceneName: string;
+  inGameDateIso: string;
+  summary: string;
+  state: GameRuntimeState;
+}
+
+export interface GameProject {
+  id: string;
+  title: string;
+  author: string;
+  version: string;
+  description: string;
+  startSceneId: string;
+  itchWidth: number;
+  itchHeight: number;
+  scenes: GameScene[];
+  globalEvents: GameEvent[];
+  prefabs: WidgetPrefab[];
+  imageAssets: ImageAsset[];
+  customFonts?: CustomFontAsset[];
+  localization?: LocalizationConfig;
+  achievements?: AchievementDef[];
+  dialogueScripts?: DialogueScript[];
+  exportPolish?: ExportPolishConfig;
+  theme: GameThemeConfig;
+  data: UniversalDataStore;
+  audioTracks: AudioTrack[];
+  monetaryConfig: MonetaryConfig;
+  dateConfig: DateConfig;
+  defaultSettings: GameSettings;
+}

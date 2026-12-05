@@ -1,0 +1,1834 @@
+import { useState } from 'react';
+import {
+  Braces,
+  Check,
+  Copy,
+  Database,
+  Download,
+  FolderPlus,
+  Image as ImageIcon,
+  List,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  Variable,
+  X,
+} from 'lucide-react';
+import { ARTWORK_GALLERY } from '../engine/assets';
+import { arrayToCsv, csvToArrayRecords } from '../engine/csvUtils';
+import {
+  duplicateArrayRecordWithNewId,
+  formatMoney,
+  removeFieldFromArrayRecords,
+} from '../engine/logic';
+import type { DataRecord, GameProject, PrimitiveValue } from '../engine/types';
+import { SafeImage } from './SafeImage';
+
+interface DataManagerProps {
+  project: GameProject;
+  onUpdateProject: (updater: (prev: GameProject) => GameProject) => void;
+}
+
+type DataSubTab = 'variables' | 'arrays' | 'dictionaries' | 'json';
+
+function isImageField(fieldName: string): boolean {
+  return /photo|banner|image|avatar|icon|poster|sprite|portrait|backdrop|thumb|cover|picture|img/i.test(
+    fieldName,
+  );
+}
+
+function isImageValue(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (!trimmed) return false;
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('asset:') ||
+    /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(trimmed) ||
+    ARTWORK_GALLERY.some((g) => g.url === trimmed)
+  );
+}
+
+function resolveAssetPreviewUrl(
+  val: unknown,
+  imageAssets: GameProject['imageAssets'] | undefined,
+): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (trimmed.startsWith('asset:')) {
+    const aid = trimmed.slice('asset:'.length).trim();
+    return (imageAssets ?? []).find((a) => a.id === aid)?.dataUrl ?? '';
+  }
+  return trimmed;
+}
+
+function readImageFileAsDataUrl(file: File, onLoaded: (dataUrl: string) => void): void {
+  const reader = new FileReader();
+  reader.onload = () => {
+    onLoaded(String(reader.result || ''));
+  };
+  reader.readAsDataURL(file);
+}
+
+function sanitizeIdentifier(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[^a-zA-Z0-9_]/g, '_')
+    .replace(/^(\d)/, '_$1');
+}
+
+export function DataManager({ project, onUpdateProject }: DataManagerProps) {
+  const [subTab, setSubTab] = useState<DataSubTab>('arrays');
+  const imageAssets = project.imageAssets ?? [];
+
+  // Variables creation state
+  const [newVarKey, setNewVarKey] = useState('');
+  const [newVarType, setNewVarType] = useState<'string' | 'number' | 'boolean' | 'image'>('number');
+  const [newVarValue, setNewVarValue] = useState('0');
+
+  // Arrays state
+  const arrayNames = Object.keys(project.data.arrays);
+  const [selectedArray, setSelectedArray] = useState<string>(arrayNames[0] ?? '');
+  const [newArrayName, setNewArrayName] = useState('');
+  const [newFieldName, setNewFieldName] = useState('');
+  const [newFieldDefault, setNewFieldDefault] = useState('');
+  const [arrayRowSearch, setArrayRowSearch] = useState('');
+  const [csvNotice, setCsvNotice] = useState('');
+
+  // Dictionaries state
+  const dictNames = Object.keys(project.data.dictionaries);
+  const [selectedDict, setSelectedDict] = useState<string>(dictNames[0] ?? '');
+  const [newDictName, setNewDictName] = useState('');
+  const [newEntryKey, setNewEntryKey] = useState('');
+  const [newEntryKind, setNewEntryKind] = useState<'string' | 'number' | 'image' | 'object'>('string');
+  const [newEntryValue, setNewEntryValue] = useState('');
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [confirmDeleteArrayName, setConfirmDeleteArrayName] = useState<string | null>(null);
+  const [confirmDeleteDictName, setConfirmDeleteDictName] = useState<string | null>(null);
+
+  const handleCopySyntax = (token: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(token).catch(() => {});
+    }
+    setCopiedToken(token);
+    window.setTimeout(() => {
+      setCopiedToken((cur) => (cur === token ? null : cur));
+    }, 1500);
+  };
+
+  const activeArrayName =
+    selectedArray && selectedArray in project.data.arrays ? selectedArray : arrayNames[0] ?? '';
+  const activeArrayItems: DataRecord[] = activeArrayName
+    ? project.data.arrays[activeArrayName] ?? []
+    : [];
+
+  const activeDictName =
+    selectedDict && selectedDict in project.data.dictionaries ? selectedDict : dictNames[0] ?? '';
+  const activeDictObj = activeDictName ? project.data.dictionaries[activeDictName] ?? {} : {};
+
+  // ---- Variable Operations ----
+  const handleAddVariable = () => {
+    const key = sanitizeIdentifier(newVarKey);
+    if (!key) return;
+    let parsed: PrimitiveValue = newVarValue;
+    if (newVarType === 'number') {
+      const n = Number(newVarValue);
+      parsed = Number.isFinite(n) ? n : 0;
+    } else if (newVarType === 'boolean') {
+      parsed = newVarValue === 'true';
+    }
+
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        variables: {
+          ...prev.data.variables,
+          [key]: parsed,
+        },
+      },
+    }));
+    setNewVarKey('');
+    setNewVarValue(newVarType === 'number' ? '0' : newVarType === 'boolean' ? 'false' : '');
+  };
+
+  const handleUpdateVariable = (key: string, nextVal: PrimitiveValue) => {
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        variables: {
+          ...prev.data.variables,
+          [key]: nextVal,
+        },
+      },
+    }));
+  };
+
+  const handleDeleteVariable = (key: string) => {
+    onUpdateProject((prev) => {
+      const nextVars = { ...prev.data.variables };
+      delete nextVars[key];
+      return {
+        ...prev,
+        data: { ...prev.data, variables: nextVars },
+      };
+    });
+  };
+
+  // ---- Array Operations ----
+  const handleCreateArray = () => {
+    const clean = sanitizeIdentifier(newArrayName);
+    if (!clean) return;
+    onUpdateProject((prev) => {
+      if (clean in prev.data.arrays) return prev;
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [clean]: [
+              {
+                id: `${clean}_1`,
+                name: 'Sample Item',
+                description: 'Edit or add custom fields',
+              },
+            ],
+          },
+        },
+      };
+    });
+    setSelectedArray(clean);
+    setNewArrayName('');
+  };
+
+  const handleDeleteArray = (name: string) => {
+    onUpdateProject((prev) => {
+      const nextArrays = { ...prev.data.arrays };
+      delete nextArrays[name];
+      return {
+        ...prev,
+        data: { ...prev.data, arrays: nextArrays },
+      };
+    });
+  };
+
+  const handleAddArrayRow = () => {
+    if (!activeArrayName) return;
+    const templateRow = activeArrayItems[0];
+    const nextRow: DataRecord = {
+      id: `${activeArrayName}_${Date.now().toString(36)}`,
+    };
+    if (templateRow) {
+      for (const [k, v] of Object.entries(templateRow)) {
+        if (k === 'id') continue;
+        if (typeof v === 'number') nextRow[k] = 0;
+        else if (typeof v === 'boolean') nextRow[k] = false;
+        else nextRow[k] = k === 'name' ? 'New Item' : '';
+      }
+    } else {
+      nextRow.name = 'New Item';
+      nextRow.subtitle = '';
+    }
+
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        arrays: {
+          ...prev.data.arrays,
+          [activeArrayName]: [...(prev.data.arrays[activeArrayName] ?? []), nextRow],
+        },
+      },
+    }));
+  };
+
+  const handleAddArrayField = () => {
+    const field = sanitizeIdentifier(newFieldName);
+    if (!activeArrayName || !field) return;
+    const maybeNum = newFieldDefault !== '' && !Number.isNaN(Number(newFieldDefault));
+    const coerced: PrimitiveValue = maybeNum ? Number(newFieldDefault) : newFieldDefault;
+
+    onUpdateProject((prev) => {
+      const rows = prev.data.arrays[activeArrayName] ?? [];
+      const updated =
+        rows.length === 0
+          ? [{ id: `${activeArrayName}_1`, name: 'New Item', [field]: coerced }]
+          : rows.map((row) => ({ ...row, [field]: row[field] ?? coerced }));
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [activeArrayName]: updated,
+          },
+        },
+      };
+    });
+    setNewFieldName('');
+    setNewFieldDefault('');
+  };
+
+  const handleRemoveArrayField = (fieldName: string) => {
+    if (!activeArrayName || !fieldName || fieldName === 'id') return;
+    onUpdateProject((prev) => {
+      const rows = prev.data.arrays[activeArrayName] ?? [];
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [activeArrayName]: removeFieldFromArrayRecords(rows, fieldName),
+          },
+        },
+      };
+    });
+    setCsvNotice(
+      `Removed field "${fieldName}" from all rows in arrays.${activeArrayName} (press Ctrl+Z to undo).`,
+    );
+  };
+
+  const handleUpdateArrayCell = (rowIndex: number, field: string, value: unknown) => {
+    if (!activeArrayName) return;
+    onUpdateProject((prev) => {
+      const rows = [...(prev.data.arrays[activeArrayName] ?? [])];
+      if (!rows[rowIndex]) return prev;
+      rows[rowIndex] = { ...rows[rowIndex], [field]: value };
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [activeArrayName]: rows,
+          },
+        },
+      };
+    });
+  };
+
+  const handleDeleteArrayRow = (rowIndex: number) => {
+    if (!activeArrayName) return;
+    onUpdateProject((prev) => {
+      const rows = (prev.data.arrays[activeArrayName] ?? []).filter((_, idx) => idx !== rowIndex);
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [activeArrayName]: rows,
+          },
+        },
+      };
+    });
+  };
+
+  const handleDuplicateArrayRow = (rowIndex: number) => {
+    if (!activeArrayName) return;
+    onUpdateProject((prev) => {
+      const rows = [...(prev.data.arrays[activeArrayName] ?? [])];
+      const source = rows[rowIndex];
+      if (!source) return prev;
+      const existingIds = rows.map((r) => String(r.id ?? ''));
+      const cloned = duplicateArrayRecordWithNewId(
+        source,
+        existingIds,
+        (prefix) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      );
+      rows.splice(rowIndex + 1, 0, cloned);
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [activeArrayName]: rows,
+          },
+        },
+      };
+    });
+  };
+
+  const handleUploadImageForCell = (rowIndex: number, field: string, file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      handleUpdateArrayCell(rowIndex, field, String(reader.result || ''));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // ---- Dictionary Operations ----
+  const handleCreateDict = () => {
+    const clean = sanitizeIdentifier(newDictName);
+    if (!clean) return;
+    onUpdateProject((prev) => {
+      if (clean in prev.data.dictionaries) return prev;
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          dictionaries: {
+            ...prev.data.dictionaries,
+            [clean]: {},
+          },
+        },
+      };
+    });
+    setSelectedDict(clean);
+    setNewDictName('');
+  };
+
+  const handleDeleteDict = (name: string) => {
+    onUpdateProject((prev) => {
+      const nextDicts = { ...prev.data.dictionaries };
+      delete nextDicts[name];
+      return {
+        ...prev,
+        data: { ...prev.data, dictionaries: nextDicts },
+      };
+    });
+  };
+
+  const handleAddDictEntry = () => {
+    const key = sanitizeIdentifier(newEntryKey);
+    if (!activeDictName || !key) return;
+    let val: DataRecord | PrimitiveValue = newEntryValue;
+    if (newEntryKind === 'number') {
+      const n = Number(newEntryValue);
+      val = Number.isFinite(n) ? n : 0;
+    } else if (newEntryKind === 'object') {
+      val = { id: key, name: newEntryValue || key };
+    }
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        dictionaries: {
+          ...prev.data.dictionaries,
+          [activeDictName]: {
+            ...(prev.data.dictionaries[activeDictName] ?? {}),
+            [key]: val,
+          },
+        },
+      },
+    }));
+    setNewEntryKey('');
+    setNewEntryValue('');
+  };
+
+  const handleUpdateDictEntry = (entryKey: string, nextVal: DataRecord | PrimitiveValue) => {
+    if (!activeDictName) return;
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        dictionaries: {
+          ...prev.data.dictionaries,
+          [activeDictName]: {
+            ...(prev.data.dictionaries[activeDictName] ?? {}),
+            [entryKey]: nextVal,
+          },
+        },
+      },
+    }));
+  };
+
+  const handleDeleteDictEntry = (entryKey: string) => {
+    if (!activeDictName) return;
+    onUpdateProject((prev) => {
+      const nextObj = { ...(prev.data.dictionaries[activeDictName] ?? {}) };
+      delete nextObj[entryKey];
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          dictionaries: {
+            ...prev.data.dictionaries,
+            [activeDictName]: nextObj,
+          },
+        },
+      };
+    });
+  };
+
+  const varEntries = Object.entries(project.data.variables);
+  const dictEntries = Object.entries(activeDictObj);
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+      {/* Workspace Header & Sub-Tabs */}
+      <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 pt-5 pb-0">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4">
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Universal Data Store (Variables, Arrays & Dictionaries)</h1>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+                Build any data structure for any game genre—inventory arrays, character dictionaries, quests, stats, or scores—and bind them to widgets and events.
+              </p>
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              {varEntries.length} variables · {arrayNames.length} arrays · {dictNames.length} dictionaries
+            </div>
+          </div>
+
+          <div className="flex items-center gap-6" role="tablist" aria-label="Data Store Sections">
+            {(
+              [
+                ['arrays', 'Arrays (Lists & Tables)', List],
+                ['dictionaries', 'Dictionaries (Key-Value Maps)', Database],
+                ['variables', 'Variables (Numbers & Text)', Variable],
+                ['json', 'Live JSON Preview', Braces],
+              ] as const
+            ).map(([id, label, Icon]) => {
+              const active = subTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSubTab(id)}
+                  className={`relative pb-3 text-sm font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    active ? 'text-blue-600' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {label}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-600 rounded-full" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-Tab Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-6">
+        <div className="max-w-7xl mx-auto">
+          {/* ===================== ARRAYS TAB ===================== */}
+          {subTab === 'arrays' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Array List Sidebar */}
+              <aside className="lg:col-span-3 space-y-4">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Project Arrays
+                  </div>
+                  <div className="space-y-1">
+                    {arrayNames.map((name) => {
+                      const count = project.data.arrays[name]?.length ?? 0;
+                      const selected = name === activeArrayName;
+                      const confirming = confirmDeleteArrayName === name;
+                      return (
+                        <div
+                          key={name}
+                          className={`rounded-lg px-3 py-2 text-sm transition-colors ${
+                            selected
+                              ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200 dark:border-blue-800'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedArray(name);
+                                setArrayRowSearch('');
+                                setConfirmDeleteArrayName(null);
+                              }}
+                              className="flex-1 text-left truncate cursor-pointer"
+                            >
+                              <span className="font-mono text-xs">{name}</span>
+                              <span className="ml-2 text-xs text-slate-400 tabular-nums">({count})</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete array ${name}`}
+                              onClick={() =>
+                                setConfirmDeleteArrayName((cur) => (cur === name ? null : name))
+                              }
+                              className="text-slate-400 hover:text-red-600 p-1 rounded cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                          {confirming && (
+                            <div
+                              data-testid="array-delete-confirm"
+                              className="mt-2 pt-2 border-t border-red-200 dark:border-red-900/60 flex items-center justify-between gap-1.5 text-[11px] font-normal"
+                            >
+                              <span className="font-semibold text-red-700 dark:text-red-400">Delete array?</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmDeleteArrayName(null);
+                                    handleDeleteArray(name);
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-red-600 text-white font-semibold hover:bg-red-700 cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteArrayName(null)}
+                                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {arrayNames.length === 0 && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 py-2">No arrays yet. Create one below.</p>
+                    )}
+                  </div>
+
+                  {/* Create New Array */}
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <label htmlFor="new-array-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Create New Array
+                    </label>
+                    <input
+                      id="new-array-name"
+                      type="text"
+                      placeholder="e.g. inventory, quests, enemies"
+                      value={newArrayName}
+                      onChange={(e) => setNewArrayName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleCreateArray();
+                      }}
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateArray}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Add Array
+                    </button>
+                  </div>
+                </div>
+              </aside>
+
+              {/* Selected Array Rows Editor */}
+              <section className="lg:col-span-9 space-y-4">
+                {activeArrayName ? (
+                  <>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
+                            arrays.{activeArrayName}
+                          </h2>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            {activeArrayItems.length} {activeArrayItems.length === 1 ? 'item' : 'items'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          <button
+                            type="button"
+                            data-testid="copy-array-path"
+                            onClick={() => handleCopySyntax(`arrays.${activeArrayName}`)}
+                            title="Copy data source path"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                          >
+                            {copiedToken === `arrays.${activeArrayName}` ? (
+                              <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3 w-3 opacity-60" aria-hidden="true" />
+                            )}
+                            arrays.{activeArrayName}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="copy-array-count"
+                            onClick={() => handleCopySyntax(`{{count(${activeArrayName})}}`)}
+                            title="Copy row count syntax"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                          >
+                            {copiedToken === `{{count(${activeArrayName})}}` ? (
+                              <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3 w-3 opacity-60" aria-hidden="true" />
+                            )}
+                            {`{{count(${activeArrayName})}}`}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const csv = arrayToCsv(activeArrayItems);
+                            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `${activeArrayName}.csv`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+                            setCsvNotice(`Exported ${activeArrayItems.length} rows to ${activeArrayName}.csv.`);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          Export CSV
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          Import CSV
+                          <input
+                            type="file"
+                            accept=".csv,text/csv"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file || !activeArrayName) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const res = csvToArrayRecords(String(reader.result || ''), activeArrayName);
+                                if (!res.ok) {
+                                  setCsvNotice(`CSV import error: ${res.error}`);
+                                  return;
+                                }
+                                onUpdateProject((prev) => ({
+                                  ...prev,
+                                  data: {
+                                    ...prev.data,
+                                    arrays: {
+                                      ...prev.data.arrays,
+                                      [activeArrayName]: res.records,
+                                    },
+                                  },
+                                }));
+                                setCsvNotice(
+                                  `Imported ${res.records.length} rows (${res.columns.length} columns) into arrays.${activeArrayName}.`,
+                                );
+                              };
+                              reader.readAsText(file);
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleAddArrayRow}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                          Add Row Item
+                        </button>
+                      </div>
+                    </div>
+
+                    {csvNotice && (
+                      <div
+                        role="status"
+                        className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 px-3.5 py-2 text-xs text-blue-900 dark:text-blue-100 flex items-center justify-between gap-2"
+                      >
+                        <span>{csvNotice}</span>
+                        <button
+                          type="button"
+                          onClick={() => setCsvNotice('')}
+                          className="text-blue-700 dark:text-blue-300 font-semibold hover:underline cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Add / Remove Custom Columns / Fields */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <div className="flex-1 min-w-[160px]">
+                          <label htmlFor="new-field-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Add Custom Field to All Rows
+                          </label>
+                          <input
+                            id="new-field-name"
+                            type="text"
+                            placeholder="e.g. attack, rarity, logoImage, price"
+                            value={newFieldName}
+                            onChange={(e) => setNewFieldName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleAddArrayField();
+                            }}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-mono"
+                          />
+                        </div>
+                        <div className="w-44">
+                          <label htmlFor="new-field-default" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Default Value
+                          </label>
+                          <input
+                            id="new-field-default"
+                            type="text"
+                            placeholder="0 or text"
+                            value={newFieldDefault}
+                            onChange={(e) => setNewFieldDefault(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleAddArrayField();
+                            }}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddArrayField}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Add Field
+                        </button>
+                      </div>
+
+                      {activeArrayItems.length > 0 && (() => {
+                        const fieldNames = Array.from(
+                          new Set(activeArrayItems.flatMap((row) => Object.keys(row))),
+                        );
+                        return (
+                          <div
+                            data-testid="array-fields-bar"
+                            className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5"
+                          >
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                              Current Fields:
+                            </span>
+                            {fieldNames.map((fname) => (
+                              <span
+                                key={fname}
+                                data-testid={`array-field-chip-${fname}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2 py-0.5 text-[11px] font-mono text-slate-700 dark:text-slate-200"
+                              >
+                                <span>{fname}</span>
+                                {fname !== 'id' && (
+                                  <button
+                                    type="button"
+                                    data-testid={`remove-array-field-${fname}`}
+                                    aria-label={`Remove field ${fname} from all rows`}
+                                    title={`Remove field "${fname}" from all rows`}
+                                    onClick={() => handleRemoveArrayField(fname)}
+                                    className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 cursor-pointer"
+                                  >
+                                    <X className="h-3 w-3" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Search Rows Bar */}
+                    {activeArrayItems.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5">
+                        <div className="relative flex-1 min-w-[200px]">
+                          <Search
+                            className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="text"
+                            data-testid="array-row-search"
+                            aria-label={`Search rows in ${activeArrayName}`}
+                            value={arrayRowSearch}
+                            onChange={(e) => setArrayRowSearch(e.target.value)}
+                            placeholder={`Search rows in arrays.${activeArrayName} by name, id, role, or field value...`}
+                            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                          />
+                        </div>
+                        {arrayRowSearch.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setArrayRowSearch('')}
+                            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline px-1.5 cursor-pointer"
+                          >
+                            Clear Search
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Items List */}
+                    <div className="space-y-3">
+                      {activeArrayItems.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                          This array currently starts empty (items can be added here or pushed at runtime via Event Sheet actions like <strong>Copy Item to Array</strong>).
+                        </div>
+                      ) : (() => {
+                        const rowQ = arrayRowSearch.trim().toLowerCase();
+                        const indexedRows = activeArrayItems
+                          .map((row, rowIdx) => ({ row, rowIdx }))
+                          .filter(({ row }) => {
+                            if (!rowQ) return true;
+                            return Object.entries(row).some(([k, v]) => {
+                              if (typeof v === 'string' && v.startsWith('data:image/')) {
+                                return k.toLowerCase().includes(rowQ);
+                              }
+                              return (
+                                k.toLowerCase().includes(rowQ) ||
+                                String(v ?? '').toLowerCase().includes(rowQ)
+                              );
+                            });
+                          });
+
+                        if (indexedRows.length === 0) {
+                          return (
+                            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                              No rows in <code className="font-mono">arrays.{activeArrayName}</code> match &ldquo;{arrayRowSearch}&rdquo;.
+                            </div>
+                          );
+                        }
+
+                        return indexedRows.map(({ row, rowIdx }) => {
+                          const entries = Object.entries(row);
+                          return (
+                            <div
+                              key={String(row.id ?? rowIdx)}
+                              data-testid="array-row-card"
+                              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+                            >
+                              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="font-mono font-semibold text-slate-400 tabular-nums">
+                                    #{rowIdx + 1}
+                                  </span>
+                                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                    {String(row.name ?? row.title ?? row.id ?? `Item ${rowIdx + 1}`)}
+                                  </span>
+                                  {row.id != null && (
+                                    <span className="font-mono text-slate-400">id: {String(row.id)}</span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <button
+                                    type="button"
+                                    data-testid="duplicate-array-row"
+                                    aria-label={`Duplicate row ${rowIdx + 1}`}
+                                    onClick={() => handleDuplicateArrayRow(rowIdx)}
+                                    className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                                  >
+                                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Duplicate
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete row ${rowIdx + 1}`}
+                                    onClick={() => handleDeleteArrayRow(rowIdx)}
+                                    className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 hover:text-red-600 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {entries.map(([field, val]) => {
+                                  const fieldId = `arr-${activeArrayName}-${rowIdx}-${field}`;
+                                  const isImg = isImageField(field);
+                                  const isNum = typeof val === 'number';
+                                  const isBool = typeof val === 'boolean';
+
+                                  return (
+                                    <div key={field} className="space-y-1">
+                                      <label
+                                        htmlFor={fieldId}
+                                        className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300"
+                                      >
+                                        <span className="font-mono">{field}</span>
+                                        {isImg && (
+                                          <label className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline cursor-pointer">
+                                            <Upload className="h-3 w-3" aria-hidden="true" />
+                                            Upload
+                                            <input
+                                              type="file"
+                                              accept="image/*"
+                                              className="sr-only"
+                                              onChange={(e) => {
+                                                const f = e.target.files?.[0];
+                                                if (f) handleUploadImageForCell(rowIdx, field, f);
+                                                e.target.value = '';
+                                              }}
+                                            />
+                                          </label>
+                                        )}
+                                      </label>
+
+                                      {isImg ? (
+                                        <div className="flex items-center gap-2">
+                                          <div className="h-9 w-9 shrink-0 rounded-md overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800">
+                                            {resolveAssetPreviewUrl(val, imageAssets) ? (
+                                              <SafeImage
+                                                src={resolveAssetPreviewUrl(val, imageAssets)}
+                                                alt={field}
+                                                className="h-full w-full object-cover"
+                                              />
+                                            ) : (
+                                              <div className="h-full w-full flex items-center justify-center text-slate-400">
+                                                <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                                              </div>
+                                            )}
+                                          </div>
+                                          <select
+                                            id={fieldId}
+                                            value={
+                                              imageAssets.some((a) => `asset:${a.id}` === val) ||
+                                              ARTWORK_GALLERY.some((g) => g.url === val)
+                                                ? String(val)
+                                                : '__custom__'
+                                            }
+                                            onChange={(e) => {
+                                              if (e.target.value !== '__custom__') {
+                                                handleUpdateArrayCell(rowIdx, field, e.target.value);
+                                              }
+                                            }}
+                                            className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                          >
+                                            <option value="__custom__">Custom / Uploaded</option>
+                                            {imageAssets.length > 0 && (
+                                              <optgroup label="Project Media Assets">
+                                                {imageAssets.map((a) => (
+                                                  <option key={a.id} value={`asset:${a.id}`}>
+                                                    {a.name} ({a.category})
+                                                  </option>
+                                                ))}
+                                              </optgroup>
+                                            )}
+                                            <optgroup label="Built-in Artwork">
+                                              {ARTWORK_GALLERY.map((art) => (
+                                                <option key={art.url} value={art.url}>
+                                                  {art.label}
+                                                </option>
+                                              ))}
+                                            </optgroup>
+                                          </select>
+                                        </div>
+                                      ) : isBool ? (
+                                        <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 py-1.5">
+                                          <input
+                                            id={fieldId}
+                                            type="checkbox"
+                                            checked={Boolean(val)}
+                                            onChange={(e) =>
+                                              handleUpdateArrayCell(rowIdx, field, e.target.checked)
+                                            }
+                                            className="accent-blue-600 h-4 w-4"
+                                          />
+                                          {val ? 'true' : 'false'}
+                                        </label>
+                                      ) : isNum ? (
+                                        <input
+                                          id={fieldId}
+                                          type="number"
+                                          value={val}
+                                          onChange={(e) =>
+                                            handleUpdateArrayCell(rowIdx, field, Number(e.target.value))
+                                          }
+                                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                                        />
+                                      ) : (
+                                        <input
+                                          id={fieldId}
+                                          type="text"
+                                          value={String(val ?? '')}
+                                          onChange={(e) =>
+                                            handleUpdateArrayCell(rowIdx, field, e.target.value)
+                                          }
+                                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    Select or create an array on the left to manage its items.
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ===================== DICTIONARIES TAB ===================== */}
+          {subTab === 'dictionaries' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <aside className="lg:col-span-3 space-y-4">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Project Dictionaries
+                  </div>
+                  <div className="space-y-1">
+                    {dictNames.map((name) => {
+                      const entryCount = Object.keys(project.data.dictionaries[name] ?? {}).length;
+                      const selected = name === activeDictName;
+                      const confirming = confirmDeleteDictName === name;
+                      return (
+                        <div
+                          key={name}
+                          className={`rounded-lg px-3 py-2 text-sm transition-colors ${
+                            selected
+                              ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200 dark:border-blue-800'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedDict(name);
+                                setConfirmDeleteDictName(null);
+                              }}
+                              className="flex-1 text-left truncate cursor-pointer"
+                            >
+                              <span className="font-mono text-xs">{name}</span>
+                              <span className="ml-2 text-xs text-slate-400 tabular-nums">
+                                ({entryCount})
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete dictionary ${name}`}
+                              onClick={() =>
+                                setConfirmDeleteDictName((cur) => (cur === name ? null : name))
+                              }
+                              className="text-slate-400 hover:text-red-600 p-1 rounded cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                          {confirming && (
+                            <div className="mt-2 pt-2 border-t border-red-200 dark:border-red-900/60 flex items-center justify-between gap-1.5 text-[11px] font-normal">
+                              <span className="font-semibold text-red-700 dark:text-red-400">Delete map?</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmDeleteDictName(null);
+                                    handleDeleteDict(name);
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-red-600 text-white font-semibold hover:bg-red-700 cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteDictName(null)}
+                                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <label htmlFor="new-dict-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Create New Dictionary
+                    </label>
+                    <input
+                      id="new-dict-name"
+                      type="text"
+                      placeholder="e.g. playerStats, flags"
+                      value={newDictName}
+                      onChange={(e) => setNewDictName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleCreateDict();
+                      }}
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateDict}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Add Dictionary
+                    </button>
+                  </div>
+                </div>
+              </aside>
+
+              <section className="lg:col-span-9 space-y-4">
+                {activeDictName ? (
+                  <>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+                      <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
+                        dictionaries.{activeDictName}
+                      </h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                        Read fields directly with{' '}
+                        <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">
+                          {`{{dictionaries.${activeDictName}.key}}`}
+                        </code>{' '}
+                        or dynamically look up stored objects with{' '}
+                        <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">
+                          {`{{lookup:${activeDictName}:variables.selectedId:name}}`}
+                        </code>
+                        .
+                      </p>
+                    </div>
+
+                    {/* Add Entry Form */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-4">
+                        <label htmlFor="dict-entry-key" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Key Name
+                        </label>
+                        <input
+                          id="dict-entry-key"
+                          type="text"
+                          placeholder="e.g. name, hp, npc_1"
+                          value={newEntryKey}
+                          onChange={(e) => setNewEntryKey(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label htmlFor="dict-entry-kind" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Value Type
+                        </label>
+                        <select
+                          id="dict-entry-kind"
+                          value={newEntryKind}
+                          onChange={(e) => {
+                            const nextKind = e.target.value as 'string' | 'number' | 'image' | 'object';
+                            setNewEntryKind(nextKind);
+                            if (nextKind === 'image' && !newEntryValue && imageAssets[0]) {
+                              setNewEntryValue(`asset:${imageAssets[0].id}`);
+                            }
+                          }}
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="string">Text</option>
+                          <option value="number">Number</option>
+                          <option value="image">Image / Photo</option>
+                          <option value="object">Record Object</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label htmlFor="dict-entry-val" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Initial Value
+                        </label>
+                        {newEntryKind === 'image' ? (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              id="dict-entry-val"
+                              value={
+                                imageAssets.some((a) => `asset:${a.id}` === newEntryValue) ||
+                                ARTWORK_GALLERY.some((g) => g.url === newEntryValue)
+                                  ? newEntryValue
+                                  : '__custom__'
+                              }
+                              onChange={(e) => {
+                                if (e.target.value !== '__custom__') setNewEntryValue(e.target.value);
+                              }}
+                              className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                            >
+                              <option value="__custom__">
+                                {newEntryValue ? 'Uploaded / Custom' : 'Pick Media Asset…'}
+                              </option>
+                              {imageAssets.length > 0 && (
+                                <optgroup label="Project Media Assets">
+                                  {imageAssets.map((a) => (
+                                    <option key={a.id} value={`asset:${a.id}`}>
+                                      {a.name} ({a.category})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              <optgroup label="Built-in Artwork">
+                                {ARTWORK_GALLERY.map((art) => (
+                                  <option key={art.url} value={art.url}>
+                                    {art.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            </select>
+                            <label
+                              title="Upload photo file"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 cursor-pointer"
+                            >
+                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) readImageFileAsDataUrl(f, setNewEntryValue);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
+                        ) : (
+                          <input
+                            id="dict-entry-val"
+                            type="text"
+                            placeholder="Value"
+                            value={newEntryValue}
+                            onChange={(e) => setNewEntryValue(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                          />
+                        )}
+                      </div>
+                      <div className="sm:col-span-2">
+                        <button
+                          type="button"
+                          onClick={handleAddDictEntry}
+                          className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Add
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Entries Table / Cards */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                      {dictEntries.length === 0 ? (
+                        <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                          This dictionary starts empty. Entries can be added above or populated dynamically via Event Sheet <strong>Set Dictionary Entry</strong> actions.
+                        </div>
+                      ) : (
+                        dictEntries.map(([entryKey, entryVal]) => {
+                          const showAsImage =
+                            typeof entryVal === 'string' &&
+                            (isImageField(entryKey) || isImageValue(entryVal));
+                          const previewUrl = resolveAssetPreviewUrl(entryVal, imageAssets);
+
+                          return (
+                            <div key={entryKey} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                              <div className="sm:w-52 shrink-0 space-y-1">
+                                <div className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                  {entryKey}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopySyntax(`{{dictionaries.${activeDictName}.${entryKey}}}`)
+                                  }
+                                  title="Copy dictionary syntax"
+                                  className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                                >
+                                  {copiedToken === `{{dictionaries.${activeDictName}.${entryKey}}}` ? (
+                                    <>
+                                      <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                                      <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3 w-3" aria-hidden="true" />
+                                      <span className="truncate max-w-[175px]">
+                                        {`{{dictionaries.${activeDictName}.${entryKey}}}`}
+                                      </span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                {entryVal && typeof entryVal === 'object' ? (
+                                  <pre className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 text-xs font-mono text-slate-700 dark:text-slate-300 overflow-x-auto">
+                                    {JSON.stringify(entryVal, null, 2)}
+                                  </pre>
+                                ) : typeof entryVal === 'number' ? (
+                                  <input
+                                    type="number"
+                                    aria-label={`Dictionary ${activeDictName} key ${entryKey}`}
+                                    value={entryVal}
+                                    onChange={(e) =>
+                                      handleUpdateDictEntry(entryKey, Number(e.target.value))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs tabular-nums"
+                                  />
+                                ) : showAsImage ? (
+                                  <div className="flex flex-wrap items-center gap-2" data-testid={`dict-photo-editor-${entryKey}`}>
+                                    <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                                      {previewUrl ? (
+                                        <SafeImage
+                                          src={previewUrl}
+                                          alt={entryKey}
+                                          className="h-full w-full object-cover"
+                                        />
+                                      ) : (
+                                        <div className="h-full w-full flex items-center justify-center text-slate-400">
+                                          <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                                        </div>
+                                      )}
+                                    </div>
+                                    <select
+                                      aria-label={`Pick photo asset for ${activeDictName}.${entryKey}`}
+                                      value={
+                                        imageAssets.some((a) => `asset:${a.id}` === entryVal) ||
+                                        ARTWORK_GALLERY.some((g) => g.url === entryVal)
+                                          ? String(entryVal)
+                                          : '__custom__'
+                                      }
+                                      onChange={(e) => {
+                                        if (e.target.value !== '__custom__') {
+                                          handleUpdateDictEntry(entryKey, e.target.value);
+                                        }
+                                      }}
+                                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                    >
+                                      <option value="__custom__">Custom / Uploaded Photo</option>
+                                      {imageAssets.length > 0 && (
+                                        <optgroup label="Project Media Assets">
+                                          {imageAssets.map((a) => (
+                                            <option key={a.id} value={`asset:${a.id}`}>
+                                              {a.name} ({a.category})
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      )}
+                                      <optgroup label="Built-in Artwork">
+                                        {ARTWORK_GALLERY.map((art) => (
+                                          <option key={art.url} value={art.url}>
+                                            {art.label}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    </select>
+                                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
+                                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                      Upload
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="sr-only"
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (f) {
+                                            readImageFileAsDataUrl(f, (dataUrl) =>
+                                              handleUpdateDictEntry(entryKey, dataUrl),
+                                            );
+                                          }
+                                          e.target.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      aria-label={`Dictionary ${activeDictName} key ${entryKey}`}
+                                      value={String(entryVal ?? '')}
+                                      onChange={(e) => handleUpdateDictEntry(entryKey, e.target.value)}
+                                      className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                                    />
+                                    <label
+                                      title={`Upload photo for ${entryKey}`}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
+                                    >
+                                      <Upload className="h-3 w-3" aria-hidden="true" />
+                                      Photo
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="sr-only"
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (f) {
+                                            readImageFileAsDataUrl(f, (dataUrl) =>
+                                              handleUpdateDictEntry(entryKey, dataUrl),
+                                            );
+                                          }
+                                          e.target.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                aria-label={`Delete key ${entryKey}`}
+                                onClick={() => handleDeleteDictEntry(entryKey)}
+                                className="text-slate-400 hover:text-red-600 p-1.5 rounded cursor-pointer self-end sm:self-center"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    Select or create a dictionary on the left.
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ===================== VARIABLES TAB ===================== */}
+          {subTab === 'variables' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-4">
+                  <label htmlFor="new-var-key" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    New Variable Name
+                  </label>
+                  <input
+                    id="new-var-key"
+                    type="text"
+                    placeholder="e.g. health, level, gold, dayCount"
+                    value={newVarKey}
+                    onChange={(e) => setNewVarKey(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="new-var-type" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Type
+                  </label>
+                  <select
+                    id="new-var-type"
+                    value={newVarType}
+                    onChange={(e) => {
+                      const t = e.target.value as 'string' | 'number' | 'boolean' | 'image';
+                      setNewVarType(t);
+                      setNewVarValue(
+                        t === 'number'
+                          ? '0'
+                          : t === 'boolean'
+                            ? 'false'
+                            : t === 'image' && imageAssets[0]
+                              ? `asset:${imageAssets[0].id}`
+                              : '',
+                      );
+                    }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                  >
+                    <option value="number">Number</option>
+                    <option value="string">Text</option>
+                    <option value="image">Image / Photo</option>
+                    <option value="boolean">Boolean</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="new-var-val" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Initial Value
+                  </label>
+                  {newVarType === 'boolean' ? (
+                    <select
+                      id="new-var-val"
+                      value={newVarValue}
+                      onChange={(e) => setNewVarValue(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                    >
+                      <option value="true">true</option>
+                      <option value="false">false</option>
+                    </select>
+                  ) : newVarType === 'image' ? (
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        id="new-var-val"
+                        value={
+                          imageAssets.some((a) => `asset:${a.id}` === newVarValue) ||
+                          ARTWORK_GALLERY.some((g) => g.url === newVarValue)
+                            ? newVarValue
+                            : '__custom__'
+                        }
+                        onChange={(e) => {
+                          if (e.target.value !== '__custom__') setNewVarValue(e.target.value);
+                        }}
+                        className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs"
+                      >
+                        <option value="__custom__">
+                          {newVarValue ? 'Uploaded / Custom' : 'Pick Media Asset…'}
+                        </option>
+                        {imageAssets.length > 0 && (
+                          <optgroup label="Project Media Assets">
+                            {imageAssets.map((a) => (
+                              <option key={a.id} value={`asset:${a.id}`}>
+                                {a.name} ({a.category})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        <optgroup label="Built-in Artwork">
+                          {ARTWORK_GALLERY.map((art) => (
+                            <option key={art.url} value={art.url}>
+                              {art.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                      <label
+                        title="Upload photo file"
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 cursor-pointer"
+                      >
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) readImageFileAsDataUrl(f, setNewVarValue);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <input
+                      id="new-var-val"
+                      type={newVarType === 'number' ? 'number' : 'text'}
+                      value={newVarValue}
+                      onChange={(e) => setNewVarValue(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm tabular-nums"
+                    />
+                  )}
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={handleAddVariable}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    Add
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                {varEntries.map(([key, val]) => {
+                  const showAsImage =
+                    typeof val === 'string' && (isImageField(key) || isImageValue(val));
+                  const previewUrl = resolveAssetPreviewUrl(val, imageAssets);
+
+                  return (
+                    <div key={key} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                      <div className="sm:w-60 shrink-0 space-y-1">
+                        <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          variables.{key}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            data-testid={`copy-var-${key}`}
+                            onClick={() => handleCopySyntax(`{{variables.${key}}}`)}
+                            title="Copy variable syntax"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                          >
+                            {copiedToken === `{{variables.${key}}}` ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                                <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3 opacity-60" aria-hidden="true" />
+                                {`{{variables.${key}}}`}
+                              </>
+                            )}
+                          </button>
+                          {key === 'money' && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopySyntax('{{money}}')}
+                              title="Copy formatted currency syntax"
+                              className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                            >
+                              {copiedToken === '{{money}}' ? (
+                                <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                              ) : (
+                                <Copy className="h-3 w-3 opacity-60" aria-hidden="true" />
+                              )}
+                              {'{{money}}'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex-1 min-w-0 flex items-center gap-3">
+                        {typeof val === 'boolean' ? (
+                          <label className="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={val}
+                              onChange={(e) => handleUpdateVariable(key, e.target.checked)}
+                              className="accent-blue-600 h-4 w-4"
+                            />
+                            {val ? 'true' : 'false'}
+                          </label>
+                        ) : typeof val === 'number' ? (
+                          <input
+                            type="number"
+                            aria-label={`Variable ${key}`}
+                            value={val}
+                            onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
+                            className="w-full max-w-md rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
+                          />
+                        ) : showAsImage ? (
+                          <div className="flex flex-wrap items-center gap-2 flex-1" data-testid={`var-photo-editor-${key}`}>
+                            <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                              {previewUrl ? (
+                                <SafeImage
+                                  src={previewUrl}
+                                  alt={key}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div className="h-full w-full flex items-center justify-center text-slate-400">
+                                  <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                                </div>
+                              )}
+                            </div>
+                            <select
+                              aria-label={`Pick photo asset for variable ${key}`}
+                              value={
+                                imageAssets.some((a) => `asset:${a.id}` === val) ||
+                                ARTWORK_GALLERY.some((g) => g.url === val)
+                                  ? String(val)
+                                  : '__custom__'
+                              }
+                              onChange={(e) => {
+                                if (e.target.value !== '__custom__') {
+                                  handleUpdateVariable(key, e.target.value);
+                                }
+                              }}
+                              className="flex-1 min-w-[180px] max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                            >
+                              <option value="__custom__">Custom / Uploaded Photo</option>
+                              {imageAssets.length > 0 && (
+                                <optgroup label="Project Media Assets">
+                                  {imageAssets.map((a) => (
+                                    <option key={a.id} value={`asset:${a.id}`}>
+                                      {a.name} ({a.category})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              <optgroup label="Built-in Artwork">
+                                {ARTWORK_GALLERY.map((art) => (
+                                  <option key={art.url} value={art.url}>
+                                    {art.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            </select>
+                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
+                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                              Upload
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) {
+                                    readImageFileAsDataUrl(f, (dataUrl) =>
+                                      handleUpdateVariable(key, dataUrl),
+                                    );
+                                  }
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2 flex-1 max-w-lg">
+                            <input
+                              type="text"
+                              aria-label={`Variable ${key}`}
+                              value={String(val)}
+                              onChange={(e) => handleUpdateVariable(key, e.target.value)}
+                              className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm"
+                            />
+                            <label
+                              title={`Upload photo for ${key}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
+                            >
+                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                              Photo
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) {
+                                    readImageFileAsDataUrl(f, (dataUrl) =>
+                                      handleUpdateVariable(key, dataUrl),
+                                    );
+                                  }
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
+                        )}
+
+                        {key === 'money' && typeof val === 'number' && (
+                          <span className="text-xs font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                            Displays as {formatMoney(val, project.monetaryConfig)}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Delete variable ${key}`}
+                        onClick={() => handleDeleteVariable(key)}
+                        className="text-slate-400 hover:text-red-600 p-1.5 rounded cursor-pointer self-end sm:self-center"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ===================== LIVE JSON TAB ===================== */}
+          {subTab === 'json' && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Complete Project Data Snapshot (JSON)</h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  This universal JSON structure is embedded directly inside your offline itch.io export and modified live by Event Sheet actions.
+                </p>
+              </div>
+              <pre className="rounded-xl bg-slate-900 text-slate-100 p-4 text-xs font-mono overflow-x-auto max-h-[540px] leading-relaxed">
+                {JSON.stringify(project.data, null, 2)}
+              </pre>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

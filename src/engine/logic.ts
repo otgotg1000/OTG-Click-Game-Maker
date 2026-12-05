@@ -1,0 +1,2552 @@
+import type {
+  AchievementDef,
+  ConditionOperator,
+  DataRecord,
+  DateConfig,
+  DialogueScript,
+  EventAction,
+  EventCondition,
+  EventTraceEntry,
+  EventTriggerType,
+  ExportPolishConfig,
+  GameEvent,
+  GameProject,
+  GameRuntimeState,
+  GameScene,
+  GameThemeConfig,
+  LocalizationConfig,
+  MonetaryConfig,
+  PrimitiveValue,
+  SceneWidget,
+  SfxPresetId,
+  ThemePresetId,
+  ToastNotification,
+  WeightedChoiceDef,
+  WidgetProps,
+} from './types';
+
+export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
+  faviconUrl: '',
+  splashEnabled: false,
+  splashTitle: '',
+  splashSubtitle: 'Click below to start with audio enabled.',
+  splashButtonLabel: 'Start Game',
+  aspectRatioMode: 'responsive',
+};
+
+export const DEFAULT_ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'ach_first_recruit',
+    title: 'First Signing',
+    description: 'Recruit your very first member into the playerGroup roster.',
+    category: 'quest',
+    icon: 'star',
+    rewardText: 'Unlocks Group Roster management',
+    sfxPreset: 'sfx_levelup',
+    condition: { id: 'ac_1', leftPath: 'arrays.playerGroup', operator: 'array_length_gte', rightValue: '1' },
+  },
+  {
+    id: 'ach_billionaire',
+    title: 'Billion-Dollar Agency',
+    description: 'Reach $1.50B or more in agency funds.',
+    category: 'achievement',
+    icon: 'coins',
+    rewardText: 'Elite Executive Badge',
+    sfxPreset: 'sfx_coin',
+    condition: { id: 'ac_2', leftPath: 'variables.money', operator: 'gte', rightValue: '1500000000' },
+  },
+  {
+    id: 'ach_full_squad',
+    title: 'Full Lineup',
+    description: 'Build an active squad of at least 3 members.',
+    category: 'quest',
+    icon: 'trophy',
+    secret: false,
+    rewardText: 'Ready for Arena Tour',
+    sfxPreset: 'sfx_levelup',
+    condition: { id: 'ac_3', leftPath: 'arrays.playerGroup', operator: 'array_length_gte', rightValue: '3' },
+  },
+];
+
+export const DEFAULT_DIALOGUE_SCRIPTS: DialogueScript[] = [
+  {
+    id: 'dlg_audition_intro',
+    name: 'Studio Audition Conversation',
+    startNodeId: 'n_greet',
+    nodes: [
+      {
+        id: 'n_greet',
+        speaker: 'Hana Sato',
+        portraitUrl: 'asset:ast_hana',
+        expression: 'happy',
+        text: 'Welcome to Studio A! The rehearsal lighting is set and our group is ready to debut. How should we open tonight’s showcase?',
+        choices: [
+          {
+            id: 'ch_acoustic',
+            label: 'Open with an acoustic vocal ballad (+$15M sponsor bonus)',
+            nextNodeId: 'n_acoustic',
+            addPath: 'variables.money',
+            addDelta: 15000000,
+          },
+          {
+            id: 'ch_dance',
+            label: 'Launch straight into the high-energy dance medley',
+            nextNodeId: 'n_dance',
+          },
+        ],
+      },
+      {
+        id: 'n_acoustic',
+        speaker: 'Hana Sato',
+        portraitUrl: 'asset:ast_hana',
+        expression: 'happy',
+        text: 'Perfect call! Letting the harmonies breathe in the opening minute always wins over the crowd—and sponsors loved the preview.',
+        nextNodeId: 'n_wrap',
+      },
+      {
+        id: 'n_dance',
+        speaker: 'Ren Takahashi',
+        portraitUrl: 'asset:ast_ren',
+        expression: 'surprised',
+        text: 'Bold choice! We will bring full-throttle choreography from bar one. Let’s light up the arena!',
+        nextNodeId: 'n_wrap',
+      },
+      {
+        id: 'n_wrap',
+        speaker: 'Hana Sato',
+        portraitUrl: 'asset:ast_hana',
+        expression: 'neutral',
+        text: 'We are locked in and ready whenever you give the cue!',
+        endSceneId: 'scene_home',
+      },
+    ],
+  },
+];
+
+export const DEFAULT_LOCALIZATION: LocalizationConfig = {
+  defaultLang: 'en',
+  languages: [
+    { code: 'en', label: 'English' },
+    { code: 'ja', label: '日本語 (Japanese)' },
+    { code: 'id', label: 'Bahasa Indonesia' },
+  ],
+  entries: {
+    btn_new_game: { en: 'New Game', ja: 'はじめから', id: 'Permainan Baru' },
+    btn_load_game: { en: 'Load Game', ja: 'つづきから', id: 'Muat Permainan' },
+    btn_settings: { en: 'Settings', ja: '設定', id: 'Pengaturan' },
+    lbl_welcome: { en: 'Welcome back!', ja: 'おかえりなさい！', id: 'Selamat datang kembali!' },
+  },
+};
+
+export function resolveLocalizedText(
+  key: string,
+  lang: string | undefined,
+  project: GameProject,
+): string {
+  const loc = project.localization;
+  if (!loc || !loc.entries) return key;
+  const row = loc.entries[key];
+  if (!row) return key;
+  const activeLang = lang || loc.defaultLang || 'en';
+  if (row[activeLang] !== undefined && row[activeLang] !== '') return row[activeLang];
+  if (loc.defaultLang && row[loc.defaultLang] !== undefined) return row[loc.defaultLang];
+  const firstVal = Object.values(row).find((v) => v !== '');
+  return firstVal ?? key;
+}
+
+export interface ChartDatum {
+  label: string;
+  value: number;
+  max: number;
+}
+
+export function extractChartData(
+  props: WidgetProps,
+  state: GameRuntimeState,
+  project: GameProject,
+): ChartDatum[] {
+  const maxVal = Math.max(1, Number(props.chartMax ?? 100));
+  const rawSource = props.chartSourcePath
+    ? resolvePathValue(props.chartSourcePath, state, project)
+    : undefined;
+  const keysStr = (props.chartKeys ?? 'vocal,dance,charm,stamina').trim();
+
+  if (Array.isArray(rawSource)) {
+    const [labelKey = 'name', valKey = 'score'] = keysStr.includes(':')
+      ? keysStr.split(':').map((s) => s.trim())
+      : ['name', keysStr.split(',')[0]?.trim() || 'score'];
+    return rawSource.slice(0, 8).map((item, idx) => {
+      const rec = (item && typeof item === 'object' ? item : {}) as DataRecord;
+      const val = Number(rec[valKey] ?? 0);
+      return {
+        label: String(rec[labelKey] ?? `Item ${idx + 1}`),
+        value: Number.isFinite(val) ? val : 0,
+        max: maxVal,
+      };
+    });
+  }
+
+  const obj =
+    rawSource && typeof rawSource === 'object' ? (rawSource as DataRecord) : undefined;
+  const fields = keysStr
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (fields.length === 0) return [];
+  return fields.map((field) => {
+    const rawVal = obj ? obj[field] : state.data.variables[field];
+    const num = Number(rawVal ?? 0);
+    const niceLabel = field.charAt(0).toUpperCase() + field.slice(1);
+    return {
+      label: niceLabel,
+      value: Number.isFinite(num) ? num : 0,
+      max: maxVal,
+    };
+  });
+}
+
+export interface UnlockRuleInput {
+  unlockAchievementId?: string;
+  unlockConditionPath?: string;
+  unlockConditionOp?: ConditionOperator;
+  unlockConditionValue?: string;
+}
+
+/**
+ * Pure unlock evaluator shared by CG Gallery items & Music Jukebox tracks.
+ * If neither achievement nor condition is configured, the item is unlocked by default.
+ */
+export function isUnlockableItemUnlocked(
+  rule: UnlockRuleInput,
+  state: GameRuntimeState,
+  project: GameProject,
+): boolean {
+  const hasAch = Boolean(rule.unlockAchievementId && rule.unlockAchievementId.trim());
+  const hasCond = Boolean(rule.unlockConditionPath && rule.unlockConditionPath.trim());
+  if (!hasAch && !hasCond) return true;
+  if (hasAch && !state.unlockedAchievements?.[rule.unlockAchievementId!]) {
+    return false;
+  }
+  if (hasCond) {
+    return evaluateSingleCondition(
+      {
+        leftPath: rule.unlockConditionPath!,
+        operator: rule.unlockConditionOp ?? 'gte',
+        rightValue: rule.unlockConditionValue ?? '1',
+      },
+      state,
+      project,
+    );
+  }
+  return true;
+}
+
+export function getTypewriterMsForSpeed(
+  speed: 'slow' | 'normal' | 'fast' | 'instant' | undefined,
+  baseSpeedMs = 22,
+): number {
+  if (speed === 'instant') return 0;
+  if (speed === 'fast') return Math.max(4, Math.round(baseSpeedMs * 0.45));
+  if (speed === 'slow') return Math.round(baseSpeedMs * 1.9);
+  return baseSpeedMs;
+}
+
+// ============================================================
+// Theme Presets (Shared across Studio, Playtest & itch.io Export)
+// ============================================================
+
+export const DEFAULT_THEME_PRESETS: Record<ThemePresetId, GameThemeConfig> = {
+  light: {
+    preset: 'light',
+    accentColor: '#2563eb',
+    backgroundColor: '#f1f5f9',
+    surfaceColor: '#ffffff',
+    textColor: '#0f172a',
+    borderRadius: 'rounded',
+  },
+  dark: {
+    preset: 'dark',
+    accentColor: '#3b82f6',
+    backgroundColor: '#0f172a',
+    surfaceColor: '#1e293b',
+    textColor: '#f8fafc',
+    borderRadius: 'rounded',
+  },
+  warm: {
+    preset: 'warm',
+    accentColor: '#b45309',
+    backgroundColor: '#f5f0e6',
+    surfaceColor: '#fffdf9',
+    textColor: '#292524',
+    borderRadius: 'rounded',
+  },
+  neon: {
+    preset: 'neon',
+    accentColor: '#06b6d4',
+    backgroundColor: '#090d1a',
+    surfaceColor: '#131b2e',
+    textColor: '#e2e8f0',
+    borderRadius: 'sharp',
+  },
+  forest: {
+    preset: 'forest',
+    accentColor: '#10b981',
+    backgroundColor: '#071712',
+    surfaceColor: '#102820',
+    textColor: '#ecfdf5',
+    borderRadius: 'rounded',
+  },
+  ocean: {
+    preset: 'ocean',
+    accentColor: '#38bdf8',
+    backgroundColor: '#061526',
+    surfaceColor: '#0f2540',
+    textColor: '#f0f9ff',
+    borderRadius: 'rounded',
+  },
+  sakura: {
+    preset: 'sakura',
+    accentColor: '#e11d48',
+    backgroundColor: '#fdf2f4',
+    surfaceColor: '#ffffff',
+    textColor: '#31121c',
+    borderRadius: 'pill',
+  },
+  sunset: {
+    preset: 'sunset',
+    accentColor: '#f97316',
+    backgroundColor: '#1c120d',
+    surfaceColor: '#2d1d15',
+    textColor: '#fff7ed',
+    borderRadius: 'rounded',
+  },
+  cotton_candy: {
+    preset: 'cotton_candy',
+    accentColor: '#db2777',
+    backgroundColor: '#fdf2f8',
+    surfaceColor: '#ffffff',
+    textColor: '#2e1042',
+    borderRadius: 'pill',
+  },
+  velvet_gold: {
+    preset: 'velvet_gold',
+    accentColor: '#eab308',
+    backgroundColor: '#0a0908',
+    surfaceColor: '#1a1714',
+    textColor: '#fef9c3',
+    borderRadius: 'rounded',
+  },
+  cyberpunk_volt: {
+    preset: 'cyberpunk_volt',
+    accentColor: '#d9ff00',
+    backgroundColor: '#070812',
+    surfaceColor: '#13162b',
+    textColor: '#f8fafc',
+    borderRadius: 'sharp',
+  },
+};
+
+// ============================================================
+// Monetary & Real-Life Date Pure Formatters
+// ============================================================
+
+const MONEY_SUFFIXES: Array<{ value: number; suffix: string }> = [
+  { value: 1e15, suffix: 'Qa' },
+  { value: 1e12, suffix: 'T' },
+  { value: 1e9, suffix: 'B' },
+  { value: 1e6, suffix: 'M' },
+  { value: 1e3, suffix: 'K' },
+];
+
+export function formatMoney(amount: number, config: MonetaryConfig): string {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  const isNegative = safeAmount < 0;
+  const abs = Math.abs(safeAmount);
+  const sign = isNegative ? '-' : '';
+  const sym = config.currencySymbol || '$';
+
+  if (config.abbreviateEnabled && abs >= config.abbreviationThreshold) {
+    for (const tier of MONEY_SUFFIXES) {
+      if (abs >= tier.value) {
+        const scaled = abs / tier.value;
+        const decimals = Math.max(0, Math.min(3, config.decimals));
+        return `${sign}${sym}${scaled.toFixed(decimals)}${tier.suffix}`;
+      }
+    }
+  }
+
+  return `${sign}${sym}${Math.round(abs).toLocaleString('en-US')}`;
+}
+
+export function getTodayIsoDate(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseIsoDateParts(iso: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '').trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_LONG = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function formatRealLifeDate(isoDate: string, config: DateConfig): string {
+  const parts = parseIsoDateParts(isoDate);
+  if (!parts) return isoDate;
+  const { year, month, day } = parts;
+
+  if (config.format === 'YYYY-MM-DD') {
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  if (config.format === 'full') {
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    const weekday = WEEKDAYS[dt.getUTCDay()];
+    return `${weekday}, ${MONTH_LONG[month - 1]} ${day}, ${year}`;
+  }
+
+  return `${MONTH_SHORT[month - 1]} ${day}, ${year}`;
+}
+
+export function advanceCalendarDay(isoDate: string, days = 1): string {
+  const parts = parseIsoDateParts(isoDate);
+  if (!parts) return getTodayIsoDate();
+  const dt = new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function calculateAgeFromDob(dobIso: string, referenceIso: string): number | null {
+  const dob = parseIsoDateParts(dobIso);
+  const ref = parseIsoDateParts(referenceIso);
+  if (!dob || !ref) return null;
+  let age = ref.year - dob.year;
+  if (ref.month < dob.month || (ref.month === dob.month && ref.day < dob.day)) {
+    age -= 1;
+  }
+  return age >= 0 ? age : null;
+}
+
+// ============================================================
+// Safe Pure Recursive-Descent Math Expression Parser (No eval!)
+// ============================================================
+
+type MathToken =
+  | { kind: 'num'; val: number }
+  | { kind: 'op'; val: string }
+  | { kind: 'ident'; val: string }
+  | { kind: 'lparen' }
+  | { kind: 'rparen' }
+  | { kind: 'comma' };
+
+function tokenizeMath(input: string): MathToken[] {
+  const tokens: MathToken[] = [];
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (/[0-9.]/.test(ch)) {
+      let numStr = '';
+      while (i < input.length && /[0-9.]/.test(input[i])) {
+        numStr += input[i++];
+      }
+      const val = Number(numStr);
+      tokens.push({ kind: 'num', val: Number.isFinite(val) ? val : 0 });
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(ch)) {
+      let ident = '';
+      while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) {
+        ident += input[i++];
+      }
+      tokens.push({ kind: 'ident', val: ident.toLowerCase() });
+      continue;
+    }
+    if ('+-*/%'.includes(ch)) {
+      tokens.push({ kind: 'op', val: ch });
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      tokens.push({ kind: 'lparen' });
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      tokens.push({ kind: 'rparen' });
+      i++;
+      continue;
+    }
+    if (ch === ',') {
+      tokens.push({ kind: 'comma' });
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return tokens;
+}
+
+export function evaluateMathExpression(expr: string): number {
+  const tokens = tokenizeMath(expr);
+  if (tokens.length === 0) return 0;
+  let pos = 0;
+
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const parseAddSub = (): number => {
+    let left = parseMulDiv();
+    while (peek()?.kind === 'op' && (peek() as { val: string }).val.match(/^[+-]$/)) {
+      const op = (consume() as { val: string }).val;
+      const right = parseMulDiv();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  };
+
+  const parseMulDiv = (): number => {
+    let left = parseUnary();
+    while (peek()?.kind === 'op' && (peek() as { val: string }).val.match(/^[*/%]$/)) {
+      const op = (consume() as { val: string }).val;
+      const right = parseUnary();
+      if (op === '*') left *= right;
+      else if (op === '/') left = right === 0 ? 0 : left / right;
+      else left = right === 0 ? 0 : left % right;
+    }
+    return left;
+  };
+
+  const parseUnary = (): number => {
+    if (peek()?.kind === 'op' && ((peek() as { val: string }).val === '-' || (peek() as { val: string }).val === '+')) {
+      const op = (consume() as { val: string }).val;
+      const val = parseUnary();
+      return op === '-' ? -val : val;
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): number => {
+    const tok = peek();
+    if (!tok) return 0;
+    if (tok.kind === 'num') {
+      consume();
+      return tok.val;
+    }
+    if (tok.kind === 'lparen') {
+      consume();
+      const val = parseAddSub();
+      if (peek()?.kind === 'rparen') consume();
+      return val;
+    }
+    if (tok.kind === 'ident') {
+      consume();
+      const fnName = tok.val;
+      const args: number[] = [];
+      if (peek()?.kind === 'lparen') {
+        consume();
+        while (peek() && peek()?.kind !== 'rparen') {
+          args.push(parseAddSub());
+          if (peek()?.kind === 'comma') consume();
+          else break;
+        }
+        if (peek()?.kind === 'rparen') consume();
+      }
+      if (fnName === 'min') return args.length ? Math.min(...args) : 0;
+      if (fnName === 'max') return args.length ? Math.max(...args) : 0;
+      if (fnName === 'round') return Math.round(args[0] ?? 0);
+      if (fnName === 'floor') return Math.floor(args[0] ?? 0);
+      if (fnName === 'ceil') return Math.ceil(args[0] ?? 0);
+      if (fnName === 'abs') return Math.abs(args[0] ?? 0);
+      return 0;
+    }
+    consume();
+    return 0;
+  };
+
+  const result = parseAddSub();
+  return Number.isFinite(result) ? Math.round(result * 10000) / 10000 : 0;
+}
+
+export function pickWeightedChoice(
+  choices: WeightedChoiceDef[],
+  rng: () => number = Math.random,
+): WeightedChoiceDef | null {
+  if (!choices || choices.length === 0) return null;
+  const totalWeight = choices.reduce((sum, c) => sum + Math.max(0, Number(c.weight) || 0), 0);
+  if (totalWeight <= 0) return choices[0];
+  let roll = rng() * totalWeight;
+  for (const ch of choices) {
+    const w = Math.max(0, Number(ch.weight) || 0);
+    if (roll < w) return ch;
+    roll -= w;
+  }
+  return choices[choices.length - 1];
+}
+
+// ============================================================
+// Universal Data Path Resolver & Template Interpolation
+// ============================================================
+
+export interface EventContext {
+  clickedItem?: DataRecord;
+  clickedIndex?: number;
+  inputValue?: PrimitiveValue;
+  hotspotId?: string;
+  hotspotLabel?: string;
+  pressedKey?: string;
+  loopItem?: DataRecord;
+  choiceId?: string;
+  choiceLabel?: string;
+  choiceValue?: string;
+}
+
+function getNestedProperty(obj: unknown, parts: string[]): unknown {
+  let cur: unknown = obj;
+  for (const part of parts) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+export function resolvePathValue(
+  path: string,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+): unknown {
+  const clean = path.trim();
+  if (!clean) return '';
+
+  // Special built-in tokens
+  if (clean === 'date' || clean === 'formattedDate') {
+    return formatRealLifeDate(state.currentDateIso, project.dateConfig);
+  }
+  if (clean === 'isoDate') return state.currentDateIso;
+  if (clean === 'time') {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  }
+  if (clean === 'money' || clean === 'formattedMoney') {
+    const raw = Number(state.data.variables.money ?? 0);
+    return formatMoney(raw, project.monetaryConfig);
+  }
+  if (clean === 'playerAge') {
+    const dob = String(state.data.dictionaries.playerProfile?.dob ?? state.data.variables.playerDob ?? '');
+    const age = calculateAgeFromDob(dob, state.currentDateIso);
+    return age !== null ? `${age}` : '—';
+  }
+
+  // Event context values
+  if (clean === '@clickedItem') return ctx?.clickedItem;
+  if (clean.startsWith('@clickedItem.')) {
+    return getNestedProperty(ctx?.clickedItem, clean.slice('@clickedItem.'.length).split('.'));
+  }
+  if (clean === '@item') return ctx?.loopItem;
+  if (clean.startsWith('@item.')) {
+    return getNestedProperty(ctx?.loopItem, clean.slice('@item.'.length).split('.'));
+  }
+  if (clean === '@clickedIndex') return ctx?.clickedIndex;
+  if (clean === '@inputValue') return ctx?.inputValue;
+  if (clean === '@hotspotId') return ctx?.hotspotId ?? '';
+  if (clean === '@hotspotLabel') return ctx?.hotspotLabel ?? '';
+  if (clean === '@key') return ctx?.pressedKey ?? '';
+  if (clean === '@choiceId') return ctx?.choiceId ?? '';
+  if (clean === '@choiceLabel') return ctx?.choiceLabel ?? '';
+  if (clean === '@choiceValue') return ctx?.choiceValue ?? '';
+
+  // Localization helper: t:key
+  if (clean.startsWith('t:')) {
+    const locKey = clean.slice('t:'.length).trim();
+    return resolveLocalizedText(locKey, state.settings.language, project);
+  }
+
+  // Asset Library helper: asset:assetId
+  if (clean.startsWith('asset:')) {
+    const aid = clean.slice('asset:'.length).trim();
+    return (project.imageAssets ?? []).find((a) => a.id === aid)?.dataUrl ?? '';
+  }
+
+  // Dynamic dictionary lookup helper: lookup:dictName:keyVarPath:field
+  if (clean.startsWith('lookup:')) {
+    const rest = clean.slice('lookup:'.length);
+    const [dictName, keyVarPath, ...fieldParts] = rest.split(':');
+    const keyVal = String(resolvePathValue(keyVarPath, state, project, ctx) ?? '');
+    const entry = state.data.dictionaries[dictName]?.[keyVal];
+    if (fieldParts.length === 0) return entry;
+    return getNestedProperty(entry, fieldParts.join('.').split('.'));
+  }
+
+  // Formatted money wrapper: money(variables.money)
+  if (clean.startsWith('money(') && clean.endsWith(')')) {
+    const inner = clean.slice(6, -1);
+    const val = Number(resolvePathValue(inner, state, project, ctx) ?? 0);
+    return formatMoney(val, project.monetaryConfig);
+  }
+
+  // Array length helper: count(playerGroup)
+  if (clean.startsWith('count(') && clean.endsWith(')')) {
+    const arrName = clean.slice(6, -1).trim();
+    return state.data.arrays[arrName]?.length ?? 0;
+  }
+
+  const parts = clean.split('.');
+  const root = parts[0];
+
+  if (root === 'variables') {
+    return getNestedProperty(state.data.variables, parts.slice(1));
+  }
+  if (root === 'arrays') {
+    return getNestedProperty(state.data.arrays, parts.slice(1));
+  }
+  if (root === 'dictionaries') {
+    return getNestedProperty(state.data.dictionaries, parts.slice(1));
+  }
+  if (root === 'settings') {
+    return getNestedProperty(state.settings, parts.slice(1));
+  }
+
+  if (root in state.data.variables && parts.length === 1) {
+    return state.data.variables[root];
+  }
+  if (root in state.data.dictionaries) {
+    return getNestedProperty(state.data.dictionaries, parts);
+  }
+  if (root in state.data.arrays) {
+    return getNestedProperty(state.data.arrays, parts);
+  }
+
+  return undefined;
+}
+
+export function resolveTemplateString(
+  template: string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+): string {
+  if (!template) return '';
+  if ((template.startsWith('@') || template.startsWith('asset:')) && !template.includes('{{')) {
+    const val = resolvePathValue(template, state, project, ctx);
+    return val == null ? '' : String(val);
+  }
+  const replaced = template.replace(/\{\{([^}]+)\}\}/g, (_match, expr: string) => {
+    const val = resolvePathValue(expr.trim(), state, project, ctx);
+    return val == null ? '' : String(val);
+  });
+  const trimmedReplaced = replaced.trim();
+  if (trimmedReplaced.startsWith('asset:') && !trimmedReplaced.includes(' ')) {
+    const assetVal = resolvePathValue(trimmedReplaced, state, project, ctx);
+    return assetVal == null ? replaced : String(assetVal);
+  }
+  return replaced;
+}
+
+export function setPathValue(
+  state: GameRuntimeState,
+  path: string,
+  value: unknown,
+): GameRuntimeState {
+  const clean = path.trim();
+  if (!clean) return state;
+  const parts = clean.split('.');
+  const root = parts[0];
+
+  if (root === 'settings' && parts[1]) {
+    const key = parts[1] as keyof GameRuntimeState['settings'];
+    const coerced =
+      key === 'masterVolume' || key === 'bgmVolume' || key === 'sfxVolume'
+        ? Number(value)
+        : value;
+    return {
+      ...state,
+      settings: {
+        ...state.settings,
+        [key]: coerced,
+      },
+    };
+  }
+
+  if (root === 'variables' && parts[1]) {
+    return {
+      ...state,
+      data: {
+        ...state.data,
+        variables: {
+          ...state.data.variables,
+          [parts[1]]: value as PrimitiveValue,
+        },
+      },
+    };
+  }
+
+  if (root === 'dictionaries' && parts.length >= 3) {
+    const dictName = parts[1];
+    const key = parts[2];
+    const existingDict = state.data.dictionaries[dictName] ?? {};
+    if (parts.length === 3) {
+      return {
+        ...state,
+        data: {
+          ...state.data,
+          dictionaries: {
+            ...state.data.dictionaries,
+            [dictName]: {
+              ...existingDict,
+              [key]: value as DataRecord | PrimitiveValue,
+            },
+          },
+        },
+      };
+    }
+    const existingEntry =
+      existingDict[key] && typeof existingDict[key] === 'object'
+        ? { ...(existingDict[key] as DataRecord) }
+        : {};
+    existingEntry[parts[3]] = value;
+    return {
+      ...state,
+      data: {
+        ...state.data,
+        dictionaries: {
+          ...state.data.dictionaries,
+          [dictName]: {
+            ...existingDict,
+            [key]: existingEntry,
+          },
+        },
+      },
+    };
+  }
+
+  return {
+    ...state,
+    data: {
+      ...state.data,
+      variables: {
+        ...state.data.variables,
+        [clean]: value as PrimitiveValue,
+      },
+    },
+  };
+}
+
+// ============================================================
+// GDevelop-Style Condition Evaluator (AND / OR + Var-to-Var)
+// ============================================================
+
+function resolveConditionRightOperand(
+  rawRight: string,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+): string {
+  const trimmed = String(rawRight ?? '').trim();
+  if (!trimmed) return '';
+  if (
+    !trimmed.includes('{{') &&
+    (trimmed.startsWith('variables.') ||
+      trimmed.startsWith('dictionaries.') ||
+      trimmed.startsWith('settings.') ||
+      trimmed.startsWith('count(') ||
+      trimmed.startsWith('lookup:'))
+  ) {
+    const v = resolvePathValue(trimmed, state, project, ctx);
+    return v == null ? '' : String(v);
+  }
+  return resolveTemplateString(rawRight, state, project, ctx);
+}
+
+export function evaluateSingleCondition(
+  cond: Pick<EventCondition, 'leftPath' | 'operator' | 'rightValue'>,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+): boolean {
+  const leftVal = resolvePathValue(cond.leftPath, state, project, ctx);
+  const rightStr = resolveConditionRightOperand(cond.rightValue, state, project, ctx);
+
+  switch (cond.operator) {
+    case 'equals':
+      return String(leftVal ?? '') === rightStr;
+    case 'not_equals':
+      return String(leftVal ?? '') !== rightStr;
+    case 'gte':
+      return Number(leftVal ?? 0) >= Number(rightStr);
+    case 'lte':
+      return Number(leftVal ?? 0) <= Number(rightStr);
+    case 'gt':
+      return Number(leftVal ?? 0) > Number(rightStr);
+    case 'lt':
+      return Number(leftVal ?? 0) < Number(rightStr);
+    case 'not_empty':
+      return leftVal != null && String(leftVal).trim() !== '';
+    case 'is_empty':
+      return leftVal == null || String(leftVal).trim() === '';
+    case 'array_contains_id': {
+      const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
+      return arr.some((item) => String(item.id ?? '') === rightStr);
+    }
+    case 'array_not_contains_id': {
+      const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
+      return !arr.some((item) => String(item.id ?? '') === rightStr);
+    }
+    case 'array_length_gte': {
+      const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
+      return arr.length >= Number(rightStr);
+    }
+    case 'dict_has_key': {
+      const dict =
+        leftVal && typeof leftVal === 'object' ? (leftVal as Record<string, unknown>) : {};
+      return rightStr in dict;
+    }
+  }
+}
+
+export function evaluateConditions(
+  conditions: EventCondition[],
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+  conditionLogic: 'all' | 'any' = 'all',
+): boolean {
+  if (!conditions || conditions.length === 0) return true;
+  if (conditionLogic === 'any') {
+    return conditions.some((cond) => evaluateSingleCondition(cond, state, project, ctx));
+  }
+  return conditions.every((cond) => evaluateSingleCondition(cond, state, project, ctx));
+}
+
+export interface DelayedContinuation {
+  delayMs: number;
+  remainingActions: EventAction[];
+  ctx?: EventContext;
+  eventName: string;
+  scope: 'scene' | 'global';
+}
+
+export interface SfxCommand {
+  trackId?: string;
+  preset?: SfxPresetId;
+}
+
+export interface ScreenEffectCommand {
+  type: 'shake' | 'flash' | 'particles';
+  intensity?: 'light' | 'medium' | 'heavy';
+  color?: string;
+  particleEffect?: 'confetti' | 'rain' | 'snow' | 'sparkles' | 'petals';
+  durationMs: number;
+}
+
+export interface EventExecutionResult {
+  nextState: GameRuntimeState;
+  notices: string[];
+  toasts: ToastNotification[];
+  audioCommand?: { type: 'play'; trackId: string } | { type: 'stop' };
+  sfxCommands: SfxCommand[];
+  screenEffects: ScreenEffectCommand[];
+  saveSlotId?: number;
+  autoSave?: boolean;
+  resetGame?: boolean;
+  traces: EventTraceEntry[];
+  delayedContinuations: DelayedContinuation[];
+}
+
+function resolveExpression(
+  expr: string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+): unknown {
+  if (expr == null) return '';
+  const trimmed = expr.trim();
+  if (trimmed === '@clickedItem') return ctx?.clickedItem;
+  if (trimmed === '@inputValue') return ctx?.inputValue;
+  if (trimmed === '@item') return ctx?.loopItem;
+  if (trimmed.startsWith('@clickedItem.') || trimmed.startsWith('@item.') || trimmed.startsWith('lookup:')) {
+    return resolvePathValue(trimmed, state, project, ctx);
+  }
+  return resolveTemplateString(trimmed, state, project, ctx);
+}
+
+function summarizeAction(action: EventAction): string {
+  switch (action.type) {
+    case 'go_to_scene':
+      return `Go to ${action.targetSceneId ?? 'scene'}`;
+    case 'set_value':
+      return `Set ${action.targetPath ?? 'var'}`;
+    case 'add_number':
+      return `Add ${action.deltaExpr ?? '0'} to ${action.targetPath ?? 'var'}`;
+    case 'compute_math':
+      return `Math ${action.targetPath ?? 'var'} = ${action.formulaExpr ?? ''}`;
+    case 'set_random_number':
+      return `Random(${action.minVal ?? 1}..${action.maxVal ?? 100}) → ${action.targetPath ?? 'var'}`;
+    case 'weighted_choice':
+      return `Weighted Choice → ${action.targetPath ?? 'var'}`;
+    case 'for_each_array':
+      return `For-Each arrays.${action.arrayName ?? '?'} (${action.itemField ?? 'item'})`;
+    case 'open_modal':
+      return `Open Modal ${action.targetWidgetId ?? ''}`;
+    case 'close_modal':
+      return `Close Modal ${action.targetWidgetId ?? ''}`;
+    case 'set_active_tab':
+      return `Switch Tab #${(action.tabIndex ?? 0) + 1}`;
+    case 'wait':
+      return `Wait ${action.delaySec ?? 1}s`;
+    case 'trigger_event':
+      return `Link → ${action.eventName ?? 'event'}`;
+    case 'copy_item_to_array':
+      return `Copy to arrays.${action.arrayName ?? ''}`;
+    case 'remove_item_from_array':
+      return `Remove from arrays.${action.arrayName ?? ''}`;
+    case 'set_dict_entry':
+      return `Set dictionaries.${action.dictName ?? ''}`;
+    case 'delete_dict_entry':
+      return `Delete key in dictionaries.${action.dictName ?? ''}`;
+    case 'append_record_to_array':
+      return `Append record to arrays.${action.arrayName ?? ''}`;
+    case 'set_widget_prop':
+      return `Update widget.${action.propName ?? 'prop'}`;
+    case 'advance_date':
+      return `Advance date +${action.days ?? 1}d`;
+    case 'sync_real_date':
+      return `Sync real date`;
+    case 'play_audio':
+      return `Play BGM ${action.trackId ?? ''}`;
+    case 'stop_audio':
+      return `Stop BGM`;
+    case 'play_sfx':
+      return `Play SFX ${action.sfxTrackId || action.sfxPreset || 'click'}`;
+    case 'screen_shake':
+      return `Screen Shake (${action.shakeIntensity ?? 'medium'})`;
+    case 'screen_flash':
+      return `Screen Flash (${action.flashColor ?? '#ffffff'})`;
+    case 'screen_particles':
+      return `Particles (${action.particleEffect ?? 'confetti'})`;
+    case 'set_character_expression':
+      return `Stage Expression (${action.slotIdStr ?? 'slot'} → ${action.expressionName ?? 'neutral'})`;
+    case 'unlock_achievement':
+      return `Unlock Achievement (${action.achievementId ?? ''})`;
+    case 'start_dialogue':
+      return `Start Dialogue (${action.scriptId ?? ''})`;
+    case 'save_slot':
+      return `Save Slot ${action.slotId ?? 1}`;
+    case 'auto_save':
+      return `Auto-Save Game`;
+    case 'reset_game':
+      return `Reset Game State`;
+    case 'show_toast':
+      return `Toast: ${action.toastTitle ?? 'Reward'}`;
+    case 'show_notice':
+      return `Notice`;
+    default:
+      return action.type;
+  }
+}
+
+export function evaluateAutoAchievements(
+  state: GameRuntimeState,
+  project: GameProject,
+): {
+  nextState: GameRuntimeState;
+  toasts: ToastNotification[];
+  sfxCommands: SfxCommand[];
+} {
+  const defs = project.achievements ?? [];
+  if (defs.length === 0) return { nextState: state, toasts: [], sfxCommands: [] };
+
+  const currentUnlocked = state.unlockedAchievements ?? {};
+  let mutated = false;
+  const nextUnlocked: Record<string, string> = { ...currentUnlocked };
+  const toasts: ToastNotification[] = [];
+  const sfxCommands: SfxCommand[] = [];
+
+  for (const def of defs) {
+    if (nextUnlocked[def.id] || !def.condition || !def.condition.leftPath) continue;
+    if (evaluateSingleCondition(def.condition, state, project)) {
+      nextUnlocked[def.id] = new Date().toISOString();
+      mutated = true;
+      toasts.push({
+        id: `ach_toast_${def.id}_${Date.now().toString(36)}`,
+        title: `${def.category === 'quest' ? 'Quest Complete' : 'Achievement Unlocked'}: ${def.title}`,
+        subtitle: def.rewardText || def.description,
+        icon: def.icon || 'trophy',
+      });
+      sfxCommands.push({ preset: def.sfxPreset ?? 'sfx_levelup' });
+    }
+  }
+
+  if (!mutated) return { nextState: state, toasts: [], sfxCommands: [] };
+  return {
+    nextState: {
+      ...state,
+      unlockedAchievements: nextUnlocked,
+    },
+    toasts,
+    sfxCommands,
+  };
+}
+
+function nowTimeStr(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+export function executeEventActions(
+  actions: EventAction[],
+  state: GameRuntimeState,
+  project: GameProject,
+  sceneEvents: GameEvent[],
+  ctx?: EventContext,
+  depth = 0,
+  rng: () => number = Math.random,
+  meta?: { eventName: string; scope: 'scene' | 'global' },
+): EventExecutionResult {
+  if (depth > 6) {
+    return {
+      nextState: state,
+      notices: [],
+      toasts: [],
+      sfxCommands: [],
+      screenEffects: [],
+      traces: [],
+      delayedContinuations: [],
+    };
+  }
+
+  let nextState = state;
+  const notices: string[] = [];
+  const toasts: ToastNotification[] = [];
+  const sfxCommands: SfxCommand[] = [];
+  const screenEffects: ScreenEffectCommand[] = [];
+  const traces: EventTraceEntry[] = [];
+  const delayedContinuations: DelayedContinuation[] = [];
+  let audioCommand: EventExecutionResult['audioCommand'];
+  let saveSlotId: number | undefined;
+  let autoSave = false;
+  let resetGame = false;
+
+  for (let i = 0; i < actions.length; i++) {
+    const action = actions[i];
+    switch (action.type) {
+      case 'wait': {
+        const remaining = actions.slice(i + 1);
+        if (remaining.length > 0) {
+          delayedContinuations.push({
+            delayMs: Math.max(50, Math.round((Number(action.delaySec) || 1) * 1000)),
+            remainingActions: remaining,
+            ctx,
+            eventName: meta?.eventName ?? 'Delayed Action',
+            scope: meta?.scope ?? 'scene',
+          });
+        }
+        return {
+          nextState,
+          notices,
+          toasts,
+          audioCommand,
+          sfxCommands,
+          screenEffects,
+          saveSlotId,
+          autoSave,
+          resetGame,
+          traces,
+          delayedContinuations,
+        };
+      }
+
+      case 'go_to_scene': {
+        if (action.targetSceneId && project.scenes.some((s) => s.id === action.targetSceneId)) {
+          const target = project.scenes.find((s) => s.id === action.targetSceneId);
+          nextState = {
+            ...nextState,
+            currentSceneId: action.targetSceneId,
+          };
+          if (target?.bgmTrackId) {
+            audioCommand = { type: 'play', trackId: target.bgmTrackId };
+            nextState = { ...nextState, activeTrackId: target.bgmTrackId };
+          }
+        }
+        break;
+      }
+
+      case 'reset_game': {
+        const fresh = createInitialRuntimeState(project);
+        if (action.targetSceneId && project.scenes.some((s) => s.id === action.targetSceneId)) {
+          fresh.currentSceneId = action.targetSceneId;
+        }
+        nextState = fresh;
+        resetGame = true;
+        notices.push('Game state reset.');
+        break;
+      }
+
+      case 'auto_save': {
+        autoSave = true;
+        if (action.messageExpr) {
+          const msg = resolveTemplateString(action.messageExpr, nextState, project, ctx);
+          if (msg) notices.push(msg);
+        }
+        break;
+      }
+
+      case 'show_toast': {
+        const title = resolveTemplateString(action.toastTitle ?? 'Achievement Unlocked!', nextState, project, ctx);
+        const subtitle = action.toastSubtitle
+          ? resolveTemplateString(action.toastSubtitle, nextState, project, ctx)
+          : undefined;
+        toasts.push({
+          id: `toast_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          title,
+          subtitle,
+          icon: action.toastIcon ?? 'trophy',
+        });
+        break;
+      }
+
+      case 'set_value': {
+        if (action.targetPath) {
+          const resolved = resolveExpression(action.valueExpr, nextState, project, ctx);
+          nextState = setPathValue(nextState, action.targetPath, resolved);
+        }
+        break;
+      }
+
+      case 'add_number': {
+        if (action.targetPath) {
+          const currentNum = Number(resolvePathValue(action.targetPath, nextState, project, ctx) ?? 0);
+          const rawDelta = resolveTemplateString(action.deltaExpr ?? '0', nextState, project, ctx);
+          const delta = Number(rawDelta);
+          if (Number.isFinite(delta)) {
+            nextState = setPathValue(nextState, action.targetPath, Math.max(0, currentNum + delta));
+          }
+        }
+        break;
+      }
+
+      case 'compute_math': {
+        if (action.targetPath && action.formulaExpr) {
+          const resolvedFormula = resolveTemplateString(action.formulaExpr, nextState, project, ctx);
+          const computed = evaluateMathExpression(resolvedFormula);
+          nextState = setPathValue(nextState, action.targetPath, computed);
+        }
+        break;
+      }
+
+      case 'set_random_number': {
+        if (action.targetPath) {
+          const lo = Math.min(Number(action.minVal ?? 1), Number(action.maxVal ?? 100));
+          const hi = Math.max(Number(action.minVal ?? 1), Number(action.maxVal ?? 100));
+          const rolled = Math.floor(rng() * (hi - lo + 1)) + lo;
+          nextState = setPathValue(nextState, action.targetPath, rolled);
+        }
+        break;
+      }
+
+      case 'weighted_choice': {
+        const picked = pickWeightedChoice(action.choices ?? [], rng);
+        if (picked) {
+          if (action.targetPath) {
+            const num = Number(picked.value);
+            const val: PrimitiveValue =
+              picked.value.trim() !== '' && Number.isFinite(num) ? num : picked.value;
+            nextState = setPathValue(nextState, action.targetPath, val);
+          }
+          if (action.messageExpr) {
+            const msg = resolveTemplateString(action.messageExpr, nextState, project, {
+              ...ctx,
+              choiceLabel: picked.label,
+              choiceValue: picked.value,
+            });
+            if (msg) notices.push(msg);
+          }
+        }
+        break;
+      }
+
+      case 'for_each_array': {
+        const arrName = action.arrayName;
+        if (!arrName) break;
+        const list = nextState.data.arrays[arrName] ?? [];
+        if (list.length === 0) break;
+
+        if (action.itemField) {
+          const updatedList = list.map((row) => {
+            const itemCtx: EventContext = { ...ctx, loopItem: row };
+            const resolvedVal = resolveTemplateString(action.valueExpr ?? '0', nextState, project, itemCtx);
+            const nextRow = { ...row };
+            const curNum = Number(row[action.itemField!] ?? 0);
+            const valNum = Number(resolvedVal);
+
+            if (action.loopOp === 'add' && Number.isFinite(valNum)) {
+              nextRow[action.itemField!] = curNum + valNum;
+            } else if (action.loopOp === 'multiply' && Number.isFinite(valNum)) {
+              nextRow[action.itemField!] = Math.round(curNum * valNum * 100) / 100;
+            } else {
+              nextRow[action.itemField!] =
+                resolvedVal.trim() !== '' && Number.isFinite(valNum) ? valNum : resolvedVal;
+            }
+            return nextRow;
+          });
+
+          nextState = {
+            ...nextState,
+            data: {
+              ...nextState.data,
+              arrays: {
+                ...nextState.data.arrays,
+                [arrName]: updatedList,
+              },
+            },
+          };
+        } else if (action.targetPath) {
+          let acc = Number(resolvePathValue(action.targetPath, nextState, project, ctx) ?? 0);
+          for (const row of list) {
+            const itemCtx: EventContext = { ...ctx, loopItem: row };
+            const valNum = Number(resolveTemplateString(action.valueExpr ?? '0', nextState, project, itemCtx));
+            if (Number.isFinite(valNum)) acc += valNum;
+          }
+          nextState = setPathValue(nextState, action.targetPath, Math.max(0, acc));
+        }
+        break;
+      }
+
+      case 'copy_item_to_array': {
+        const arrName = action.arrayName;
+        if (!arrName) break;
+        const sourceVal = resolveExpression(action.sourceExpr || '@clickedItem', nextState, project, ctx);
+        if (sourceVal && typeof sourceVal === 'object') {
+          const cloned = JSON.parse(JSON.stringify(sourceVal)) as DataRecord;
+          const existing = nextState.data.arrays[arrName] ?? [];
+          const duplicate =
+            action.preventDuplicates &&
+            cloned.id != null &&
+            existing.some((item) => String(item.id) === String(cloned.id));
+          if (!duplicate) {
+            nextState = {
+              ...nextState,
+              data: {
+                ...nextState.data,
+                arrays: {
+                  ...nextState.data.arrays,
+                  [arrName]: [...existing, cloned],
+                },
+              },
+            };
+          }
+        }
+        break;
+      }
+
+      case 'remove_item_from_array': {
+        const arrName = action.arrayName;
+        if (!arrName) break;
+        const removeId = String(resolveExpression(action.itemIdExpr || '@clickedItem.id', nextState, project, ctx) ?? '');
+        const existing = nextState.data.arrays[arrName] ?? [];
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: existing.filter((item) => String(item.id ?? '') !== removeId),
+            },
+          },
+        };
+        break;
+      }
+
+      case 'set_dict_entry': {
+        const dictName = action.dictName;
+        if (!dictName) break;
+        const key = String(resolveExpression(action.dictKeyExpr || '@clickedItem.id', nextState, project, ctx) ?? '');
+        if (!key) break;
+        const val = resolveExpression(action.sourceExpr || '@clickedItem', nextState, project, ctx);
+        const cloned = val && typeof val === 'object' ? (JSON.parse(JSON.stringify(val)) as DataRecord) : (val as PrimitiveValue);
+        const existingDict = nextState.data.dictionaries[dictName] ?? {};
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            dictionaries: {
+              ...nextState.data.dictionaries,
+              [dictName]: {
+                ...existingDict,
+                [key]: cloned,
+              },
+            },
+          },
+        };
+        break;
+      }
+
+      case 'delete_dict_entry': {
+        const dictName = action.dictName;
+        if (!dictName) break;
+        const key = String(resolveExpression(action.dictKeyExpr || '@clickedItem.id', nextState, project, ctx) ?? '');
+        const existingDict = { ...(nextState.data.dictionaries[dictName] ?? {}) };
+        delete existingDict[key];
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            dictionaries: {
+              ...nextState.data.dictionaries,
+              [dictName]: existingDict,
+            },
+          },
+        };
+        break;
+      }
+
+      case 'append_record_to_array': {
+        const arrName = action.arrayName;
+        if (!arrName) break;
+        const rec: DataRecord = {
+          id: `rec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        };
+        for (const [k, expr] of Object.entries(action.recordTemplate ?? {})) {
+          rec[k] = resolveTemplateString(expr, nextState, project, ctx);
+        }
+        const existing = nextState.data.arrays[arrName] ?? [];
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: [rec, ...existing].slice(0, 120),
+            },
+          },
+        };
+        break;
+      }
+
+      case 'set_widget_prop': {
+        if (action.targetWidgetId && action.propName) {
+          const raw = resolveTemplateString(action.propValueExpr ?? '', nextState, project, ctx);
+          const coerced = action.propName === 'visible' ? raw !== 'false' && raw !== '0' : raw;
+          nextState = {
+            ...nextState,
+            widgetOverrides: {
+              ...nextState.widgetOverrides,
+              [action.targetWidgetId]: {
+                ...(nextState.widgetOverrides[action.targetWidgetId] ?? {}),
+                [action.propName]: coerced,
+              },
+            },
+          };
+        }
+        break;
+      }
+
+      case 'open_modal': {
+        if (action.targetWidgetId) {
+          nextState = {
+            ...nextState,
+            openModals: {
+              ...nextState.openModals,
+              [action.targetWidgetId]: true,
+            },
+          };
+        }
+        break;
+      }
+
+      case 'close_modal': {
+        if (action.targetWidgetId) {
+          nextState = {
+            ...nextState,
+            openModals: {
+              ...nextState.openModals,
+              [action.targetWidgetId]: false,
+            },
+          };
+        }
+        break;
+      }
+
+      case 'set_active_tab': {
+        if (action.targetWidgetId) {
+          nextState = {
+            ...nextState,
+            activeTabs: {
+              ...nextState.activeTabs,
+              [action.targetWidgetId]: Math.max(0, Number(action.tabIndex ?? 0)),
+            },
+          };
+        }
+        break;
+      }
+
+      case 'trigger_event': {
+        if (action.eventName) {
+          const chained = triggerAllEvents(
+            sceneEvents,
+            project.globalEvents ?? [],
+            'on_custom_event',
+            { eventName: action.eventName },
+            nextState,
+            project,
+            ctx,
+            depth + 1,
+            rng,
+          );
+          nextState = chained.nextState;
+          notices.push(...chained.notices);
+          toasts.push(...chained.toasts);
+          sfxCommands.push(...chained.sfxCommands);
+          screenEffects.push(...chained.screenEffects);
+          traces.push(...chained.traces);
+          delayedContinuations.push(...chained.delayedContinuations);
+          if (chained.audioCommand) audioCommand = chained.audioCommand;
+          if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
+          if (chained.autoSave) autoSave = true;
+          if (chained.resetGame) resetGame = true;
+        }
+        break;
+      }
+
+      case 'advance_date': {
+        const nextDate = advanceCalendarDay(nextState.currentDateIso, action.days ?? 1);
+        nextState = {
+          ...nextState,
+          currentDateIso: nextDate,
+        };
+        notices.push(`Date advanced to ${formatRealLifeDate(nextDate, project.dateConfig)}.`);
+        break;
+      }
+
+      case 'sync_real_date': {
+        const today = getTodayIsoDate();
+        nextState = {
+          ...nextState,
+          currentDateIso: today,
+        };
+        notices.push(`Synced to real-world date: ${formatRealLifeDate(today, project.dateConfig)}.`);
+        break;
+      }
+
+      case 'play_audio': {
+        if (action.trackId) {
+          audioCommand = { type: 'play', trackId: action.trackId };
+          nextState = { ...nextState, activeTrackId: action.trackId };
+        }
+        break;
+      }
+
+      case 'stop_audio': {
+        audioCommand = { type: 'stop' };
+        nextState = { ...nextState, activeTrackId: null };
+        break;
+      }
+
+      case 'play_sfx': {
+        sfxCommands.push({
+          trackId: action.sfxTrackId || undefined,
+          preset: action.sfxPreset ?? 'sfx_coin',
+        });
+        break;
+      }
+
+      case 'screen_shake': {
+        screenEffects.push({
+          type: 'shake',
+          intensity: action.shakeIntensity ?? 'medium',
+          durationMs: Math.max(120, Math.min(2000, Number(action.durationMs ?? 360))),
+        });
+        break;
+      }
+
+      case 'screen_flash': {
+        screenEffects.push({
+          type: 'flash',
+          color: action.flashColor || '#ffffff',
+          durationMs: Math.max(100, Math.min(1500, Number(action.durationMs ?? 320))),
+        });
+        break;
+      }
+
+      case 'screen_particles': {
+        screenEffects.push({
+          type: 'particles',
+          particleEffect: action.particleEffect ?? 'confetti',
+          durationMs: Math.max(600, Math.min(8000, Number(action.durationMs ?? 2400))),
+        });
+        break;
+      }
+
+      case 'set_character_expression': {
+        if (action.targetWidgetId && action.slotIdStr) {
+          const prevStages = nextState.stageStates ?? {};
+          const prevStage = prevStages[action.targetWidgetId] ?? { expressions: {} };
+          const expr = resolveTemplateString(action.expressionName ?? 'neutral', nextState, project, ctx) || 'neutral';
+          nextState = {
+            ...nextState,
+            stageStates: {
+              ...prevStages,
+              [action.targetWidgetId]: {
+                activeSpeakerSlotId:
+                  action.setActiveSpeaker === false ? prevStage.activeSpeakerSlotId : action.slotIdStr,
+                expressions: {
+                  ...prevStage.expressions,
+                  [action.slotIdStr]: expr,
+                },
+              },
+            },
+          };
+        }
+        break;
+      }
+
+      case 'unlock_achievement': {
+        if (action.achievementId) {
+          const def = (project.achievements ?? []).find((a) => a.id === action.achievementId);
+          const prevUnlocked = nextState.unlockedAchievements ?? {};
+          if (!prevUnlocked[action.achievementId]) {
+            nextState = {
+              ...nextState,
+              unlockedAchievements: {
+                ...prevUnlocked,
+                [action.achievementId]: new Date().toISOString(),
+              },
+            };
+            toasts.push({
+              id: `ach_manual_${action.achievementId}_${Date.now().toString(36)}`,
+              title: def
+                ? `${def.category === 'quest' ? 'Quest Complete' : 'Achievement Unlocked'}: ${def.title}`
+                : `Achievement Unlocked`,
+              subtitle: def?.rewardText || def?.description || '',
+              icon: def?.icon ?? 'trophy',
+            });
+            sfxCommands.push({ preset: def?.sfxPreset ?? 'sfx_levelup' });
+          }
+        }
+        break;
+      }
+
+      case 'start_dialogue': {
+        if (action.targetWidgetId && action.scriptId) {
+          const script = (project.dialogueScripts ?? []).find((s) => s.id === action.scriptId);
+          if (script) {
+            nextState = {
+              ...nextState,
+              dialogueStates: {
+                ...(nextState.dialogueStates ?? {}),
+                [action.targetWidgetId]: {
+                  scriptId: script.id,
+                  currentNodeId: action.startNodeId || script.startNodeId || script.nodes[0]?.id || null,
+                },
+              },
+            };
+          }
+        }
+        break;
+      }
+
+      case 'save_slot': {
+        saveSlotId = action.slotId ?? 1;
+        notices.push(`Saved game to Slot ${saveSlotId}.`);
+        break;
+      }
+
+      case 'show_notice': {
+        const msg = resolveTemplateString(action.messageExpr ?? '', nextState, project, ctx);
+        if (msg) notices.push(msg);
+        break;
+      }
+    }
+  }
+
+  return {
+    nextState,
+    notices,
+    toasts,
+    audioCommand,
+    sfxCommands,
+    screenEffects,
+    saveSlotId,
+    autoSave,
+    resetGame,
+    traces,
+    delayedContinuations,
+  };
+}
+
+export interface EventMatcher {
+  widgetId?: string;
+  hotspotId?: string;
+  choiceId?: string;
+  key?: string;
+  eventId?: string;
+  eventName?: string;
+}
+
+function triggerDisplayLabel(triggerType: EventTriggerType, matcher: EventMatcher): string {
+  switch (triggerType) {
+    case 'on_widget_click':
+      return `Click (${matcher.widgetId ?? 'widget'})`;
+    case 'on_item_click':
+      return `Item Click (${matcher.widgetId ?? 'list'})`;
+    case 'on_choice_click':
+      return `Choice (${matcher.choiceId ?? 'any'})`;
+    case 'on_countdown_end':
+      return `Countdown Ended (${matcher.widgetId ?? 'timer'})`;
+    case 'on_input_change':
+      return `Input Change (${matcher.widgetId ?? 'input'})`;
+    case 'on_widget_hover':
+      return `Hover (${matcher.widgetId ?? 'widget'})`;
+    case 'on_hotspot_click':
+      return `Hotspot (${matcher.hotspotId ?? 'any'})`;
+    case 'on_key_press':
+      return `Key (${matcher.key ?? 'any'})`;
+    case 'on_timer':
+      return `Timer Tick`;
+    case 'on_scene_start':
+      return `Scene Start`;
+    case 'on_custom_event':
+      return `Linked (${matcher.eventName ?? 'event'})`;
+  }
+}
+
+export function triggerAllEvents(
+  sceneEvents: GameEvent[],
+  globalEvents: GameEvent[],
+  triggerType: EventTriggerType,
+  matcher: EventMatcher,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+  depth = 0,
+  rng: () => number = Math.random,
+): EventExecutionResult {
+  let nextState = state;
+  const notices: string[] = [];
+  const toasts: ToastNotification[] = [];
+  const sfxCommands: SfxCommand[] = [];
+  const screenEffects: ScreenEffectCommand[] = [];
+  const traces: EventTraceEntry[] = [];
+  const delayedContinuations: DelayedContinuation[] = [];
+  let audioCommand: EventExecutionResult['audioCommand'];
+  let saveSlotId: number | undefined;
+  let autoSave = false;
+  let resetGame = false;
+
+  const combined: Array<{ ev: GameEvent; scope: 'scene' | 'global' }> = [
+    ...sceneEvents.map((ev) => ({ ev, scope: 'scene' as const })),
+    ...globalEvents.map((ev) => ({ ev, scope: 'global' as const })),
+  ];
+
+  const matching = combined.filter(({ ev }) => {
+    if (!ev.enabled) return false;
+    if (ev.trigger.type !== triggerType) return false;
+    if (matcher.eventId && ev.id !== matcher.eventId) return false;
+    if (matcher.widgetId && ev.trigger.widgetId && ev.trigger.widgetId !== matcher.widgetId) return false;
+    if (
+      (triggerType === 'on_widget_click' ||
+        triggerType === 'on_item_click' ||
+        triggerType === 'on_choice_click' ||
+        triggerType === 'on_countdown_end' ||
+        triggerType === 'on_input_change' ||
+        triggerType === 'on_widget_hover' ||
+        triggerType === 'on_hotspot_click') &&
+      ev.trigger.widgetId !== matcher.widgetId
+    ) {
+      return false;
+    }
+    if (triggerType === 'on_hotspot_click' && ev.trigger.hotspotId && ev.trigger.hotspotId !== matcher.hotspotId) {
+      return false;
+    }
+    if (triggerType === 'on_choice_click' && ev.trigger.choiceId && ev.trigger.choiceId !== matcher.choiceId) {
+      return false;
+    }
+    if (triggerType === 'on_key_press') {
+      const targetKey = (ev.trigger.key ?? '').trim().toLowerCase();
+      const pressed = (matcher.key ?? '').trim().toLowerCase();
+      if (!targetKey || targetKey !== pressed) return false;
+    }
+    if (matcher.eventName && ev.trigger.eventName !== matcher.eventName) return false;
+    return true;
+  });
+
+  const label = triggerDisplayLabel(triggerType, matcher);
+
+  for (const { ev, scope } of matching) {
+    const passed = evaluateConditions(
+      ev.conditions,
+      nextState,
+      project,
+      ctx,
+      ev.conditionLogic ?? 'all',
+    );
+    const branchActions = passed ? ev.actions : ev.elseActions ?? [];
+
+    traces.push({
+      id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowTimeStr(),
+      scope,
+      eventName: ev.name,
+      triggerLabel: label,
+      outcome: passed ? 'ran_then' : branchActions.length > 0 ? 'ran_else' : 'skipped',
+      actionsSummary: branchActions.map(summarizeAction),
+    });
+
+    if (branchActions.length === 0) continue;
+
+    const res = executeEventActions(
+      branchActions,
+      nextState,
+      project,
+      sceneEvents,
+      ctx,
+      depth,
+      rng,
+      { eventName: ev.name, scope },
+    );
+    nextState = res.nextState;
+    notices.push(...res.notices);
+    toasts.push(...res.toasts);
+    sfxCommands.push(...res.sfxCommands);
+    screenEffects.push(...res.screenEffects);
+    traces.push(...res.traces);
+    delayedContinuations.push(...res.delayedContinuations);
+    if (res.audioCommand) audioCommand = res.audioCommand;
+    if (res.saveSlotId) saveSlotId = res.saveSlotId;
+    if (res.autoSave) autoSave = true;
+    if (res.resetGame) resetGame = true;
+  }
+
+  if (depth === 0 && !resetGame) {
+    const autoAch = evaluateAutoAchievements(nextState, project);
+    nextState = autoAch.nextState;
+    toasts.push(...autoAch.toasts);
+    sfxCommands.push(...autoAch.sfxCommands);
+  }
+
+  return {
+    nextState,
+    notices,
+    toasts,
+    audioCommand,
+    sfxCommands,
+    screenEffects,
+    saveSlotId,
+    autoSave,
+    resetGame,
+    traces,
+    delayedContinuations,
+  };
+}
+
+export function triggerSceneEvents(
+  sceneEvents: GameEvent[],
+  triggerType: EventTriggerType,
+  matcher: EventMatcher,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+  depth = 0,
+  rng: () => number = Math.random,
+): EventExecutionResult {
+  return triggerAllEvents(
+    sceneEvents,
+    project.globalEvents ?? [],
+    triggerType,
+    matcher,
+    state,
+    project,
+    ctx,
+    depth,
+    rng,
+  );
+}
+
+export function createInitialRuntimeState(project: GameProject): GameRuntimeState {
+  const todayIso =
+    project.dateConfig.mode === 'realtime'
+      ? getTodayIsoDate()
+      : project.dateConfig.startDateIso || getTodayIsoDate();
+
+  return {
+    currentSceneId: project.startSceneId,
+    currentDateIso: todayIso,
+    data: JSON.parse(JSON.stringify(project.data)),
+    settings: {
+      textSpeed: 'normal',
+      autoPlayDelaySec: 2.5,
+      highContrast: false,
+      reducedMotion: false,
+      ...project.defaultSettings,
+    },
+    widgetOverrides: {},
+    activeTabs: {},
+    openModals: {},
+    activeTrackId: null,
+    unlockedAchievements: {},
+    stageStates: {},
+    dialogueStates: {},
+    historyLog: [],
+  };
+}
+
+export interface DialogueGraphNodeLayout {
+  node: DialogueScript['nodes'][number];
+  level: number;
+  row: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  isStart: boolean;
+  reachable: boolean;
+  isTerminal: boolean;
+}
+
+export interface DialogueGraphEdge {
+  id: string;
+  fromId: string;
+  toId: string;
+  kind: 'choice' | 'next';
+  label: string;
+  isBackEdge: boolean;
+}
+
+export interface DialogueGraphLayout {
+  nodes: DialogueGraphNodeLayout[];
+  edges: DialogueGraphEdge[];
+  width: number;
+  height: number;
+  unreachableCount: number;
+}
+
+export function computeDialogueGraph(script: DialogueScript | null | undefined): DialogueGraphLayout {
+  if (!script || !Array.isArray(script.nodes) || script.nodes.length === 0) {
+    return { nodes: [], edges: [], width: 640, height: 320, unreachableCount: 0 };
+  }
+
+  const CARD_W = 244;
+  const CARD_H = 116;
+  const COL_GAP = 152;
+  const ROW_GAP = 32;
+  const PAD_X = 28;
+  const PAD_Y = 28;
+
+  const nodeMap = new Map(script.nodes.map((n) => [n.id, n]));
+  const startId = nodeMap.has(script.startNodeId) ? script.startNodeId : script.nodes[0].id;
+
+  const rawEdges: Array<{ id: string; fromId: string; toId: string; kind: 'choice' | 'next'; label: string }> = [];
+  const adjacency = new Map<string, string[]>();
+
+  for (const node of script.nodes) {
+    const targets: string[] = [];
+    const choices = node.choices ?? [];
+    if (choices.length > 0) {
+      choices.forEach((ch, idx) => {
+        if (ch.nextNodeId && nodeMap.has(ch.nextNodeId)) {
+          targets.push(ch.nextNodeId);
+          rawEdges.push({
+            id: `${node.id}__ch_${ch.id || idx}__${ch.nextNodeId}`,
+            fromId: node.id,
+            toId: ch.nextNodeId,
+            kind: 'choice',
+            label: ch.label || `Choice ${idx + 1}`,
+          });
+        }
+      });
+    } else if (node.nextNodeId && nodeMap.has(node.nextNodeId)) {
+      targets.push(node.nextNodeId);
+      rawEdges.push({
+        id: `${node.id}__next__${node.nextNodeId}`,
+        fromId: node.id,
+        toId: node.nextNodeId,
+        kind: 'next',
+        label: 'Next',
+      });
+    }
+    adjacency.set(node.id, targets);
+  }
+
+  // BFS from startId to compute depth column & reachability
+  const levels = new Map<string, number>();
+  const queue: string[] = [startId];
+  levels.set(startId, 0);
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const curLevel = levels.get(cur) ?? 0;
+    for (const nextId of adjacency.get(cur) ?? []) {
+      if (!levels.has(nextId)) {
+        levels.set(nextId, curLevel + 1);
+        queue.push(nextId);
+      }
+    }
+  }
+
+  let maxReachableLevel = 0;
+  for (const lvl of levels.values()) {
+    if (lvl > maxReachableLevel) maxReachableLevel = lvl;
+  }
+
+  const columns = new Map<number, DialogueScript['nodes']>();
+  let unreachableCount = 0;
+
+  for (const node of script.nodes) {
+    const reachable = levels.has(node.id);
+    if (!reachable) unreachableCount += 1;
+    const col = reachable ? levels.get(node.id)! : maxReachableLevel + 1;
+    const list = columns.get(col) ?? [];
+    list.push(node);
+    columns.set(col, list);
+  }
+
+  const positionedNodes: DialogueGraphNodeLayout[] = [];
+  const levelByNode = new Map<string, number>();
+  let maxCol = 0;
+  let maxRowsInCol = 1;
+
+  const sortedCols = Array.from(columns.keys()).sort((a, b) => a - b);
+  for (const col of sortedCols) {
+    const colNodes = columns.get(col) ?? [];
+    if (col > maxCol) maxCol = col;
+    if (colNodes.length > maxRowsInCol) maxRowsInCol = colNodes.length;
+    colNodes.forEach((node, row) => {
+      const reachable = levels.has(node.id);
+      const outgoing = adjacency.get(node.id) ?? [];
+      levelByNode.set(node.id, col);
+      positionedNodes.push({
+        node,
+        level: col,
+        row,
+        x: PAD_X + col * (CARD_W + COL_GAP),
+        y: PAD_Y + row * (CARD_H + ROW_GAP),
+        width: CARD_W,
+        height: CARD_H,
+        isStart: node.id === startId,
+        reachable,
+        isTerminal: outgoing.length === 0,
+      });
+    });
+  }
+
+  const edges: DialogueGraphEdge[] = rawEdges.map((e) => {
+    const fromCol = levelByNode.get(e.fromId) ?? 0;
+    const toCol = levelByNode.get(e.toId) ?? 0;
+    return {
+      ...e,
+      isBackEdge: toCol <= fromCol,
+    };
+  });
+
+  const width = Math.max(640, PAD_X * 2 + (maxCol + 1) * CARD_W + maxCol * COL_GAP);
+  const height = Math.max(320, PAD_Y * 2 + maxRowsInCol * CARD_H + Math.max(0, maxRowsInCol - 1) * ROW_GAP);
+
+  return {
+    nodes: positionedNodes,
+    edges,
+    width,
+    height,
+    unreachableCount,
+  };
+}
+
+export function removeFieldFromArrayRecords(
+  records: DataRecord[],
+  fieldName: string,
+): DataRecord[] {
+  const clean = fieldName.trim();
+  if (!clean || clean === 'id') return records;
+  return records.map((row) => {
+    if (!(clean in row)) return row;
+    const next = { ...row };
+    delete next[clean];
+    return next;
+  });
+}
+
+export function getArrayFieldKeys(
+  arrays: Record<string, DataRecord[]>,
+  dataSource?: string,
+): string[] {
+  if (!dataSource) return [];
+  const cleanName = dataSource.trim().replace(/^arrays\./, '');
+  const rows = arrays[cleanName];
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    for (const key of Object.keys(row)) {
+      keys.add(key);
+    }
+  }
+  return Array.from(keys);
+}
+
+export type ImageOrientation = 'square' | 'portrait' | 'landscape';
+export type ImageRoundedOption = 'none' | 'md' | 'xl' | 'full';
+export type ImageFitOption = 'cover' | 'contain';
+export type ImagePositionOption = 'center' | 'top' | 'bottom';
+
+export interface ImageDisplayDimensions {
+  orientation: ImageOrientation;
+  widthPx: number;
+  heightPx: number;
+  isCustomSize: boolean;
+  label: string;
+}
+
+function clampPx(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(val)));
+}
+
+export function getImageDisplayDimensions(
+  orientation: ImageOrientation | undefined,
+  context: 'list' | 'grid' | 'image',
+  baseHeightPx?: number,
+  fallbackAspectRatio?: '1:1' | '16:9' | '4:3' | 'auto',
+  customWidthPx?: number,
+  customHeightPx?: number,
+): ImageDisplayDimensions {
+  const resolvedOrientation: ImageOrientation =
+    orientation ??
+    (context === 'image' && (fallbackAspectRatio === '16:9' || fallbackAspectRatio === '4:3')
+      ? 'landscape'
+      : 'square');
+
+  const label =
+    resolvedOrientation === 'portrait'
+      ? 'Portrait'
+      : resolvedOrientation === 'landscape'
+        ? 'Landscape'
+        : 'Square';
+
+  const hasCustomW = typeof customWidthPx === 'number' && Number.isFinite(customWidthPx) && customWidthPx > 0;
+  const hasCustomH = typeof customHeightPx === 'number' && Number.isFinite(customHeightPx) && customHeightPx > 0;
+
+  if (hasCustomW && hasCustomH) {
+    return {
+      orientation: resolvedOrientation,
+      widthPx: clampPx(customWidthPx, 16, 1200),
+      heightPx: clampPx(customHeightPx, 16, 800),
+      isCustomSize: true,
+      label,
+    };
+  }
+
+  if (hasCustomW) {
+    const w = clampPx(customWidthPx, 16, 1200);
+    const h =
+      resolvedOrientation === 'portrait'
+        ? clampPx((w * 4) / 3, 16, 800)
+        : resolvedOrientation === 'landscape'
+          ? clampPx((w * 9) / 16, 16, 800)
+          : clampPx(w, 16, 800);
+    return { orientation: resolvedOrientation, widthPx: w, heightPx: h, isCustomSize: true, label };
+  }
+
+  if (hasCustomH) {
+    const h = clampPx(customHeightPx, 16, 800);
+    const w =
+      resolvedOrientation === 'portrait'
+        ? clampPx((h * 3) / 4, 16, 1200)
+        : resolvedOrientation === 'landscape'
+          ? clampPx((h * 16) / 9, 16, 1200)
+          : clampPx(h, 16, 1200);
+    return { orientation: resolvedOrientation, widthPx: w, heightPx: h, isCustomSize: true, label };
+  }
+
+  if (context === 'list') {
+    if (resolvedOrientation === 'portrait') {
+      return { orientation: 'portrait', widthPx: 42, heightPx: 56, isCustomSize: false, label };
+    }
+    if (resolvedOrientation === 'landscape') {
+      return { orientation: 'landscape', widthPx: 84, heightPx: 48, isCustomSize: false, label };
+    }
+    return { orientation: 'square', widthPx: 48, heightPx: 48, isCustomSize: false, label };
+  }
+
+  if (context === 'grid') {
+    if (resolvedOrientation === 'portrait') {
+      return { orientation: 'portrait', widthPx: 54, heightPx: 72, isCustomSize: false, label };
+    }
+    if (resolvedOrientation === 'landscape') {
+      return { orientation: 'landscape', widthPx: 88, heightPx: 52, isCustomSize: false, label };
+    }
+    return { orientation: 'square', widthPx: 56, heightPx: 56, isCustomSize: false, label };
+  }
+
+  const h = clampPx(baseHeightPx ?? 140, 40, 600);
+  if (resolvedOrientation === 'portrait') {
+    return {
+      orientation: 'portrait',
+      widthPx: Math.round((h * 3) / 4),
+      heightPx: h,
+      isCustomSize: false,
+      label,
+    };
+  }
+  if (resolvedOrientation === 'landscape') {
+    return {
+      orientation: 'landscape',
+      widthPx: Math.round((h * 16) / 9),
+      heightPx: h,
+      isCustomSize: false,
+      label,
+    };
+  }
+  return { orientation: 'square', widthPx: h, heightPx: h, isCustomSize: false, label };
+}
+
+export function getImageRadiusCss(
+  rounded: ImageRoundedOption | undefined,
+  defaultRounded: ImageRoundedOption = 'md',
+): string {
+  const mode = rounded ?? defaultRounded;
+  if (mode === 'none') return '0px';
+  if (mode === 'xl') return '16px';
+  if (mode === 'full') return '9999px';
+  return '8px';
+}
+
+export function getImageObjectFitCss(
+  fit: ImageFitOption | undefined,
+  defaultFit: ImageFitOption = 'cover',
+): 'cover' | 'contain' {
+  return (fit ?? defaultFit) === 'contain' ? 'contain' : 'cover';
+}
+
+export function getImageObjectPositionCss(
+  position: ImagePositionOption | undefined,
+  defaultPosition: ImagePositionOption = 'center',
+): string {
+  const pos = position ?? defaultPosition;
+  if (pos === 'top') return 'center top';
+  if (pos === 'bottom') return 'center bottom';
+  return 'center center';
+}
+
+export function moveItemInList<T>(list: T[], index: number, direction: 'up' | 'down'): T[] {
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (index < 0 || index >= list.length || targetIndex < 0 || targetIndex >= list.length) {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(index, 1);
+  next.splice(targetIndex, 0, moved);
+  return next;
+}
+
+export function duplicateEventWithNewIds(
+  ev: GameEvent,
+  makeId: (prefix: string) => string,
+): GameEvent {
+  const cloned = JSON.parse(JSON.stringify(ev)) as GameEvent;
+  cloned.id = makeId('ev');
+  cloned.name = cloned.name.endsWith(' (Copy)') ? cloned.name : `${cloned.name} (Copy)`;
+  cloned.conditions = (cloned.conditions ?? []).map((c) => ({ ...c, id: makeId('cond') }));
+  cloned.actions = (cloned.actions ?? []).map((a) => ({
+    ...a,
+    id: makeId('act'),
+    choices: a.choices ? a.choices.map((ch) => ({ ...ch, id: makeId('ch') })) : undefined,
+  }));
+  if (cloned.elseActions) {
+    cloned.elseActions = cloned.elseActions.map((a) => ({
+      ...a,
+      id: makeId('act'),
+      choices: a.choices ? a.choices.map((ch) => ({ ...ch, id: makeId('ch') })) : undefined,
+    }));
+  }
+  return cloned;
+}
+
+export function duplicateArrayRecordWithNewId(
+  row: DataRecord,
+  existingIds: string[],
+  makeId: (prefix: string) => string,
+): DataRecord {
+  const cloned = JSON.parse(JSON.stringify(row)) as DataRecord;
+  const taken = new Set(existingIds.map((x) => String(x)));
+  const baseId = String(cloned.id ?? '').trim();
+  let candidate = baseId ? `${baseId}_copy` : makeId('item');
+  let suffix = 2;
+  while (taken.has(candidate)) {
+    candidate = baseId ? `${baseId}_copy_${suffix}` : makeId('item');
+    suffix += 1;
+  }
+  cloned.id = candidate;
+  if (typeof cloned.name === 'string' && cloned.name.trim() !== '') {
+    cloned.name = cloned.name.endsWith(' (Copy)') ? cloned.name : `${cloned.name} (Copy)`;
+  } else if (typeof cloned.title === 'string' && cloned.title.trim() !== '') {
+    cloned.title = cloned.title.endsWith(' (Copy)') ? cloned.title : `${cloned.title} (Copy)`;
+  }
+  return cloned;
+}
+
+export function duplicateSceneWithNewIds(
+  scene: GameScene,
+  existingSceneIds: string[],
+  makeId: (prefix: string) => string,
+): GameScene {
+  const cloned = JSON.parse(JSON.stringify(scene)) as GameScene;
+  const taken = new Set(existingSceneIds);
+  let newSceneId = makeId('scene');
+  while (taken.has(newSceneId)) {
+    newSceneId = makeId('scene');
+  }
+  cloned.id = newSceneId;
+  cloned.name = cloned.name.endsWith(' (Copy)') ? cloned.name : `${cloned.name} (Copy)`;
+
+  const widgetIdMap = new Map<string, string>();
+  const remapWidgets = (nodes: SceneWidget[]): SceneWidget[] =>
+    nodes.map((node) => {
+      const nextId = makeId(node.type.slice(0, 4) || 'w');
+      widgetIdMap.set(node.id, nextId);
+      return {
+        ...node,
+        id: nextId,
+        children: node.children ? remapWidgets(node.children) : undefined,
+      };
+    });
+
+  cloned.widgets = remapWidgets(cloned.widgets ?? []);
+
+  const remapActionWidget = (a: EventAction): EventAction => ({
+    ...a,
+    targetWidgetId:
+      a.targetWidgetId && widgetIdMap.has(a.targetWidgetId)
+        ? widgetIdMap.get(a.targetWidgetId)
+        : a.targetWidgetId,
+  });
+
+  cloned.events = (cloned.events ?? []).map((ev) => {
+    const dupEv = duplicateEventWithNewIds(ev, makeId);
+    // Keep original event names clean inside a duplicated scene (avoid noisy "(Copy)" on every event)
+    dupEv.name = ev.name;
+    if (dupEv.trigger.widgetId && widgetIdMap.has(dupEv.trigger.widgetId)) {
+      dupEv.trigger = {
+        ...dupEv.trigger,
+        widgetId: widgetIdMap.get(dupEv.trigger.widgetId),
+      };
+    }
+    dupEv.actions = dupEv.actions.map(remapActionWidget);
+    if (dupEv.elseActions) {
+      dupEv.elseActions = dupEv.elseActions.map(remapActionWidget);
+    }
+    return dupEv;
+  });
+
+  return cloned;
+}
+
+export function duplicateDialogueScriptWithNewIds(
+  script: import('./types').DialogueScript,
+  existingScriptIds: string[],
+  makeId: (prefix: string) => string,
+): import('./types').DialogueScript {
+  const cloned = JSON.parse(JSON.stringify(script)) as import('./types').DialogueScript;
+  const taken = new Set(existingScriptIds);
+  let newId = makeId('dlg');
+  while (taken.has(newId)) {
+    newId = makeId('dlg');
+  }
+  cloned.id = newId;
+  cloned.name = cloned.name.endsWith(' (Copy)') ? cloned.name : `${cloned.name} (Copy)`;
+
+  const nodeMap = new Map<string, string>();
+  for (const node of cloned.nodes) {
+    nodeMap.set(node.id, makeId('n'));
+  }
+
+  cloned.startNodeId = nodeMap.get(cloned.startNodeId) ?? cloned.startNodeId;
+  cloned.nodes = cloned.nodes.map((node) => ({
+    ...node,
+    id: nodeMap.get(node.id) ?? node.id,
+    nextNodeId: node.nextNodeId ? (nodeMap.get(node.nextNodeId) ?? node.nextNodeId) : undefined,
+    choices: (node.choices ?? []).map((ch) => ({
+      ...ch,
+      id: makeId('ch'),
+      nextNodeId: ch.nextNodeId ? (nodeMap.get(ch.nextNodeId) ?? ch.nextNodeId) : undefined,
+    })),
+  }));
+
+  return cloned;
+}
+
+export function copyEventToTarget(
+  project: GameProject,
+  event: GameEvent,
+  targetSceneId: string,
+  makeId: (prefix: string) => string,
+): GameProject {
+  const cloned = duplicateEventWithNewIds(event, makeId);
+  cloned.name = event.name;
+
+  if (targetSceneId === '__global__') {
+    return {
+      ...project,
+      globalEvents: [...(project.globalEvents ?? []), cloned],
+    };
+  }
+
+  const exists = project.scenes.some((s) => s.id === targetSceneId);
+  if (!exists) return project;
+
+  return {
+    ...project,
+    scenes: project.scenes.map((scene) =>
+      scene.id === targetSceneId
+        ? { ...scene, events: [...scene.events, cloned] }
+        : scene,
+    ),
+  };
+}
+
+export interface MediaAssetUsageCounts {
+  images: Record<string, number>;
+  audio: Record<string, number>;
+  fonts: Record<string, number>;
+}
+
+export function countMediaAssetUsage(project: GameProject): MediaAssetUsageCounts {
+  const images: Record<string, number> = {};
+  const audio: Record<string, number> = {};
+  const fonts: Record<string, number> = {};
+
+  for (const img of project.imageAssets ?? []) images[img.id] = 0;
+  for (const track of project.audioTracks ?? []) audio[track.id] = 0;
+  for (const font of project.customFonts ?? []) fonts[font.fontFamily] = 0;
+
+  const markImageRef = (val: unknown) => {
+    if (typeof val !== 'string' || !val) return;
+    if (val.startsWith('asset:')) {
+      const id = val.slice(6).trim();
+      if (id in images) images[id] += 1;
+    }
+  };
+
+  const markAudioRef = (val: unknown) => {
+    if (typeof val !== 'string' || !val) return;
+    if (val in audio) audio[val] += 1;
+  };
+
+  const markFontRef = (val: unknown) => {
+    if (typeof val !== 'string' || !val) return;
+    if (val in fonts) fonts[val] += 1;
+  };
+
+  const scanWidgets = (widgets: SceneWidget[]) => {
+    for (const w of widgets) {
+      const p = w.props;
+      markImageRef(p.imageUrl);
+      markImageRef(p.stageBgUrl);
+      markFontRef(p.fontFamily);
+      if (Array.isArray(p.stageSlots)) {
+        for (const slot of p.stageSlots) {
+          for (const exprUrl of Object.values(slot.expressions ?? {})) {
+            markImageRef(exprUrl);
+          }
+        }
+      }
+      if (Array.isArray(p.galleryItems)) {
+        for (const g of p.galleryItems) {
+          markImageRef(g.imageUrl);
+        }
+      }
+      if (Array.isArray(p.jukeboxTracks)) {
+        for (const jt of p.jukeboxTracks) {
+          markAudioRef(jt.trackId);
+        }
+      }
+      if (Array.isArray(w.children) && w.children.length > 0) {
+        scanWidgets(w.children);
+      }
+    }
+  };
+
+  const scanActions = (actions?: EventAction[]) => {
+    for (const a of actions ?? []) {
+      markAudioRef(a.trackId);
+      markImageRef(a.valueExpr);
+      markImageRef(a.messageExpr);
+    }
+  };
+
+  const scanEvents = (events?: GameEvent[]) => {
+    for (const ev of events ?? []) {
+      scanActions(ev.actions);
+      scanActions(ev.elseActions);
+    }
+  };
+
+  for (const scene of project.scenes) {
+    markAudioRef(scene.bgmTrackId);
+    markImageRef(scene.backgroundImage);
+    scanWidgets(scene.widgets ?? []);
+    scanEvents(scene.events);
+  }
+
+  scanEvents(project.globalEvents);
+
+  for (const prefab of project.prefabs ?? []) {
+    scanWidgets([prefab.rootWidget]);
+  }
+
+  for (const script of project.dialogueScripts ?? []) {
+    for (const node of script.nodes ?? []) {
+      markImageRef(node.portraitUrl);
+    }
+  }
+
+  for (const val of Object.values(project.data?.variables ?? {})) {
+    markImageRef(val);
+  }
+
+  for (const rows of Object.values(project.data?.arrays ?? {})) {
+    for (const row of rows ?? []) {
+      for (const val of Object.values(row)) {
+        markImageRef(val);
+      }
+    }
+  }
+
+  for (const dict of Object.values(project.data?.dictionaries ?? {})) {
+    for (const val of Object.values(dict ?? {})) {
+      markImageRef(val);
+    }
+  }
+
+  markFontRef(project.defaultSettings?.fontFamily);
+
+  return { images, audio, fonts };
+}
+
+

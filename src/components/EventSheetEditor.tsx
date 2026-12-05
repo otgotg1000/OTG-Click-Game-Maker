@@ -1,0 +1,2113 @@
+import { useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Copy,
+  Folder,
+  Globe,
+  Keyboard,
+  Link2,
+  Plus,
+  Search,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import { duplicateEventWithNewIds, moveItemInList } from '../engine/logic';
+import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
+import type {
+  ConditionOperator,
+  EventAction,
+  EventActionType,
+  EventCondition,
+  EventTriggerType,
+  GameEvent,
+  GameProject,
+  GameScene,
+  WeightedChoiceDef,
+} from '../engine/types';
+import { InsertVariableButton } from './InsertVariableButton';
+
+interface EventSheetEditorProps {
+  project: GameProject;
+  scope: 'scene' | 'global';
+  scene?: GameScene;
+  events: GameEvent[];
+  onUpdateEvents: (updater: (events: GameEvent[]) => GameEvent[]) => void;
+  onCopyEventToTarget?: (event: GameEvent, targetSceneId: string) => void;
+}
+
+const TRIGGER_LABELS: Record<EventTriggerType, string> = {
+  on_widget_click: 'When Widget / Button / Photo is Clicked',
+  on_item_click: 'When Data List / Item Grid Item is Clicked',
+  on_choice_click: 'When Choice Menu Option is Clicked',
+  on_countdown_end: 'When Countdown Timer Reaches 0',
+  on_input_change: 'When Input / Toggle / Slider / Select Changes',
+  on_widget_hover: 'When Mouse Hovers Over Widget / Photo',
+  on_hotspot_click: 'When Image Map Hotspot is Clicked',
+  on_key_press: 'When Keyboard Key is Pressed',
+  on_timer: 'Every X Seconds (Periodic Timer)',
+  on_scene_start: 'When Scene Starts',
+  on_custom_event: 'When Linked Custom Event is Triggered',
+};
+
+const OPERATOR_LABELS: Record<ConditionOperator, string> = {
+  equals: 'equals',
+  not_equals: 'does not equal',
+  gte: '>= (at least)',
+  lte: '<= (at most)',
+  gt: '> (greater than)',
+  lt: '< (less than)',
+  not_empty: 'is not empty',
+  is_empty: 'is empty',
+  array_contains_id: 'array contains id',
+  array_not_contains_id: 'array does NOT contain id',
+  array_length_gte: 'array length >=',
+  dict_has_key: 'dictionary has key',
+};
+
+const ACTION_LABELS: Record<EventActionType, string> = {
+  go_to_scene: 'Go to Scene',
+  set_value: 'Set Variable / Dictionary Value',
+  add_number: 'Add / Subtract Number',
+  compute_math: 'Math Formula (e.g. a + b * 2)',
+  set_random_number: 'Set Random Number (Min..Max)',
+  weighted_choice: 'Weighted Random Roll / Gacha',
+  for_each_array: 'For-Each Array Loop (Update All Items)',
+  copy_item_to_array: 'Copy / Transfer Item to Array',
+  remove_item_from_array: 'Remove Item from Array',
+  set_dict_entry: 'Store Entry in Dictionary',
+  delete_dict_entry: 'Delete Key from Dictionary',
+  append_record_to_array: 'Append New Record to Array',
+  set_widget_prop: 'Change Widget Property (Text / Photo / Color / Visible)',
+  open_modal: 'Open Modal / Popup Box',
+  close_modal: 'Close Modal / Popup Box',
+  set_active_tab: 'Switch Tab Container Tab',
+  wait: 'Wait X Seconds (Delay Next Actions)',
+  trigger_event: 'Link → Trigger Another Event',
+  advance_date: 'Advance Real-Life Date',
+  sync_real_date: 'Sync to Real-World Today',
+  play_audio: 'Play Background Song (BGM)',
+  stop_audio: 'Stop Background Song (BGM)',
+  play_sfx: 'Play Sound Effect (SFX Over BGM)',
+  screen_shake: 'Screen Shake Effect',
+  screen_flash: 'Screen Flash Effect',
+  screen_particles: 'Screen Particle Burst (Confetti / Snow / Sparkles)',
+  set_character_expression: 'Character Stage: Change Expression / Active Speaker',
+  unlock_achievement: 'Unlock Achievement / Complete Quest',
+  start_dialogue: 'Start Branching Dialogue Script',
+  save_slot: 'Save Game to Slot',
+  auto_save: 'Auto-Save Game (Silent Slot)',
+  reset_game: 'Reset Game State (Restart)',
+  show_notice: 'Show Notification Message',
+  show_toast: 'Show Achievement / Reward Toast',
+};
+
+const COMMON_KEYS = [
+  'Space',
+  'Enter',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyH',
+  'KeyM',
+  'KeyI',
+  'KeyP',
+];
+
+function uid(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function EventSheetEditor({
+  project,
+  scope,
+  scene,
+  events,
+  onUpdateEvents,
+  onCopyEventToTarget,
+}: EventSheetEditorProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [folderFilter, setFolderFilter] = useState<string>('__all__');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const [collapsedEvents, setCollapsedEvents] = useState<Record<string, boolean>>({});
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
+
+  const allWidgets = scene
+    ? flattenWidgets(resolveSceneWidgetsWithPrefabs(scene.widgets, project.prefabs))
+    : project.scenes.flatMap((s) => flattenWidgets(resolveSceneWidgetsWithPrefabs(s.widgets, project.prefabs)));
+
+  const modalWidgets = allWidgets.filter((w) => w.type === 'modal');
+  const tabWidgets = allWidgets.filter((w) => w.type === 'tabs');
+  const mapWidgets = allWidgets.filter((w) => w.type === 'image_map');
+  const choiceWidgets = allWidgets.filter((w) => w.type === 'choice_menu');
+  const countdownWidgets = allWidgets.filter((w) => w.type === 'countdown_timer');
+
+  const arrayNames = Object.keys(project.data.arrays);
+  const dictNames = Object.keys(project.data.dictionaries);
+  const customEventNames = Array.from(
+    new Set(
+      [...events, ...(project.globalEvents ?? [])]
+        .filter((e) => e.trigger.type === 'on_custom_event' && e.trigger.eventName)
+        .map((e) => e.trigger.eventName as string),
+    ),
+  );
+  const folderNames = Array.from(
+    new Set(events.map((e) => (e.group ?? '').trim()).filter(Boolean)),
+  );
+
+  const addEvent = (presetTrigger?: EventTriggerType) => {
+    const firstWidget = allWidgets.find((w) => w.type === 'button' || w.type === 'image') ?? allWidgets[0];
+    const trigType = presetTrigger ?? (scope === 'global' ? 'on_key_press' : 'on_widget_click');
+    let name = `When ${firstWidget?.name ?? 'Widget'} Clicked`;
+    let trigger: GameEvent['trigger'] = { type: trigType, widgetId: firstWidget?.id };
+
+    if (trigType === 'on_custom_event') {
+      name = 'Linked Event: MyActionChain';
+      trigger = { type: 'on_custom_event', eventName: 'MyActionChain' };
+    } else if (trigType === 'on_timer') {
+      name = 'Periodic Timer (Every 5s)';
+      trigger = { type: 'on_timer', intervalSec: 5 };
+    } else if (trigType === 'on_key_press') {
+      name = 'Keyboard Shortcut (Space)';
+      trigger = { type: 'on_key_press', key: 'Space' };
+    } else if (trigType === 'on_hotspot_click') {
+      const firstMap = mapWidgets[0];
+      name = 'When Map Hotspot Clicked';
+      trigger = {
+        type: 'on_hotspot_click',
+        widgetId: firstMap?.id,
+        hotspotId: firstMap?.props.hotspots?.[0]?.id ?? '',
+      };
+    }
+
+    const newEv: GameEvent = {
+      id: uid('ev'),
+      name,
+      enabled: true,
+      trigger,
+      conditions: [],
+      actions: [
+        {
+          id: uid('act'),
+          type: 'show_notice',
+          messageExpr: 'Action executed!',
+        },
+      ],
+    };
+    onUpdateEvents((list) => [...list, newEv]);
+  };
+
+  const updateEvent = (eventId: string, updater: (ev: GameEvent) => GameEvent) => {
+    onUpdateEvents((list) => list.map((ev) => (ev.id === eventId ? updater(ev) : ev)));
+  };
+
+  const deleteEvent = (eventId: string) => {
+    setConfirmDeleteEventId(null);
+    onUpdateEvents((list) => list.filter((ev) => ev.id !== eventId));
+  };
+
+  const duplicateEvent = (eventId: string) => {
+    onUpdateEvents((list) => {
+      const idx = list.findIndex((ev) => ev.id === eventId);
+      if (idx === -1) return list;
+      const cloned = duplicateEventWithNewIds(list[idx], uid);
+      const next = [...list];
+      next.splice(idx + 1, 0, cloned);
+      return next;
+    });
+  };
+
+  const moveEvent = (eventId: string, direction: 'up' | 'down') => {
+    onUpdateEvents((list) => {
+      const idx = list.findIndex((ev) => ev.id === eventId);
+      if (idx === -1) return list;
+      return moveItemInList(list, idx, direction);
+    });
+  };
+
+  const renderActionEditor = (
+    eventId: string,
+    actions: EventAction[],
+    branch: 'actions' | 'elseActions',
+  ) => {
+    const setBranch = (next: EventAction[]) => {
+      updateEvent(eventId, (ev) => ({ ...ev, [branch]: next }));
+    };
+
+    const addAction = () => {
+      setBranch([
+        ...actions,
+        { id: uid('act'), type: 'show_notice', messageExpr: 'Something happened!' },
+      ]);
+    };
+
+    const updateAction = (actId: string, patch: Partial<EventAction>) => {
+      setBranch(actions.map((a) => (a.id === actId ? { ...a, ...patch } : a)));
+    };
+
+    const removeAction = (actId: string) => {
+      setBranch(actions.filter((a) => a.id !== actId));
+    };
+
+    const moveAction = (index: number, direction: 'up' | 'down') => {
+      setBranch(moveItemInList(actions, index, direction));
+    };
+
+    return (
+      <div className="space-y-2">
+        {actions.map((act, idx) => (
+          <div key={act.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-1 min-w-0">
+                <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">{idx + 1}.</span>
+                <select
+                  aria-label={`Action type ${idx + 1}`}
+                  value={act.type}
+                  onChange={(e) => {
+                    const nextType = e.target.value as EventActionType;
+                    const defaults: Partial<EventAction> = { type: nextType };
+                    if (nextType === 'set_random_number') {
+                      defaults.targetPath = act.targetPath || 'variables.roll';
+                      defaults.minVal = act.minVal ?? 1;
+                      defaults.maxVal = act.maxVal ?? 100;
+                    } else if (nextType === 'compute_math') {
+                      defaults.targetPath = act.targetPath || 'variables.score';
+                      defaults.formulaExpr = act.formulaExpr || '{{variables.score}} + 100';
+                    } else if (nextType === 'weighted_choice') {
+                      defaults.targetPath = act.targetPath || 'variables.rollResult';
+                      defaults.choices = act.choices ?? [
+                        { id: uid('ch'), label: 'Common Bonus', value: 'Common', weight: 70 },
+                        { id: uid('ch'), label: 'Rare Jackpot', value: 'Rare', weight: 30 },
+                      ];
+                      defaults.messageExpr = act.messageExpr || 'Rolled: {{@choiceLabel}}!';
+                    } else if (nextType === 'for_each_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.itemField = act.itemField || 'stamina';
+                      defaults.loopOp = act.loopOp || 'add';
+                      defaults.valueExpr = act.valueExpr || '2';
+                    } else if (nextType === 'wait') {
+                      defaults.delaySec = act.delaySec ?? 1;
+                    } else if (nextType === 'open_modal' || nextType === 'close_modal') {
+                      defaults.targetWidgetId = act.targetWidgetId || modalWidgets[0]?.id || '';
+                    } else if (nextType === 'set_active_tab') {
+                      defaults.targetWidgetId = act.targetWidgetId || tabWidgets[0]?.id || '';
+                      defaults.tabIndex = act.tabIndex ?? 0;
+                    } else if (nextType === 'show_toast') {
+                      defaults.toastTitle = act.toastTitle || 'Achievement Unlocked';
+                      defaults.toastSubtitle = act.toastSubtitle || 'You reached a new milestone!';
+                      defaults.toastIcon = act.toastIcon || 'trophy';
+                    }
+                    updateAction(act.id, defaults);
+                  }}
+                  className="flex-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-100"
+                >
+                  {(Object.keys(ACTION_LABELS) as EventActionType[]).map((k) => (
+                    <option key={k} value={k}>
+                      {ACTION_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="action-move-up"
+                  aria-label={`Move action ${idx + 1} up`}
+                  title="Move action up"
+                  disabled={idx === 0}
+                  onClick={() => moveAction(idx, 'up')}
+                  className="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="action-move-down"
+                  aria-label={`Move action ${idx + 1} down`}
+                  title="Move action down"
+                  disabled={idx === actions.length - 1}
+                  onClick={() => moveAction(idx, 'down')}
+                  className="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete action ${idx + 1}`}
+                  title="Delete action"
+                  onClick={() => removeAction(act.id)}
+                  className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {act.type === 'go_to_scene' && (
+              <select
+                aria-label="Target scene"
+                value={act.targetSceneId ?? ''}
+                onChange={(e) => updateAction(act.id, { targetSceneId: e.target.value })}
+                className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+              >
+                {project.scenes.map((sc) => (
+                  <option key={sc.id} value={sc.id}>
+                    Scene: {sc.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {act.type === 'set_value' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.targetPath ?? ''}
+                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                    placeholder="Path (e.g. variables.score)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    includeEventSyntax
+                    ariaLabel="Insert path into Set Value target"
+                    testId="action-insert-target-path"
+                    onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                  />
+                </div>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.valueExpr ?? ''}
+                    onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                    placeholder="Value or @clickedItem.id"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Set Value"
+                    testId="action-insert-value-expr"
+                    onInsert={(tok) => updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'add_number' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.targetPath ?? 'variables.money'}
+                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                    placeholder="Number path (e.g. variables.money)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    ariaLabel="Insert variable path into Add Number target"
+                    testId="action-insert-target-path"
+                    onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                  />
+                </div>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.deltaExpr ?? '100'}
+                    onChange={(e) => updateAction(act.id, { deltaExpr: e.target.value })}
+                    placeholder="Delta (e.g. 500 or -{{@clickedItem.cost}})"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Add Number delta"
+                    testId="action-insert-delta-expr"
+                    onInsert={(tok) => updateAction(act.id, { deltaExpr: `${act.deltaExpr ?? ''}${tok}` })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'compute_math' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.targetPath ?? 'variables.score'}
+                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                    placeholder="Store result in (e.g. variables.score)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    ariaLabel="Insert target path into Compute Math"
+                    testId="action-insert-target-path"
+                    onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                  />
+                </div>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.formulaExpr ?? ''}
+                    onChange={(e) => updateAction(act.id, { formulaExpr: e.target.value })}
+                    placeholder="Formula: ({{variables.score}} + 50) * 2"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or math syntax into Formula"
+                    testId="action-insert-formula-expr"
+                    onInsert={(tok) => updateAction(act.id, { formulaExpr: `${act.formulaExpr ?? ''}${tok}` })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'set_random_number' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.targetPath ?? 'variables.roll'}
+                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                    placeholder="variables.roll"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    ariaLabel="Insert target path into Random Number"
+                    testId="action-insert-target-path"
+                    onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                  />
+                </div>
+                <input
+                  type="number"
+                  aria-label="Minimum random value"
+                  value={act.minVal ?? 1}
+                  onChange={(e) => updateAction(act.id, { minVal: Number(e.target.value) })}
+                  placeholder="Min"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                />
+                <input
+                  type="number"
+                  aria-label="Maximum random value"
+                  value={act.maxVal ?? 100}
+                  onChange={(e) => updateAction(act.id, { maxVal: Number(e.target.value) })}
+                  placeholder="Max"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                />
+              </div>
+            )}
+
+            {act.type === 'weighted_choice' && (
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.targetPath ?? 'variables.rollResult'}
+                      onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                      placeholder="Store choice in path"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="path"
+                      ariaLabel="Insert target path into Weighted Choice"
+                      testId="action-insert-target-path"
+                      onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.messageExpr ?? ''}
+                      onChange={(e) => updateAction(act.id, { messageExpr: e.target.value })}
+                      placeholder="Notice (e.g. Rolled {{@choiceLabel}}!)"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable or syntax into Weighted Choice notice"
+                      testId="action-insert-message-expr"
+                      onInsert={(tok) => updateAction(act.id, { messageExpr: `${act.messageExpr ?? ''}${tok}` })}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  {(act.choices ?? []).map((ch, ci) => (
+                    <div key={ch.id} className="grid grid-cols-12 gap-1.5 items-center">
+                      <input
+                        type="text"
+                        value={ch.label}
+                        onChange={(e) => {
+                          const next = [...(act.choices ?? [])];
+                          next[ci] = { ...ch, label: e.target.value };
+                          updateAction(act.id, { choices: next });
+                        }}
+                        placeholder="Label"
+                        className="col-span-5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={ch.value}
+                        onChange={(e) => {
+                          const next = [...(act.choices ?? [])];
+                          next[ci] = { ...ch, value: e.target.value };
+                          updateAction(act.id, { choices: next });
+                        }}
+                        placeholder="Value"
+                        className="col-span-4 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={ch.weight}
+                        onChange={(e) => {
+                          const next = [...(act.choices ?? [])];
+                          next[ci] = { ...ch, weight: Math.max(1, Number(e.target.value) || 1) };
+                          updateAction(act.id, { choices: next });
+                        }}
+                        placeholder="Wt"
+                        className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove choice ${ci + 1}`}
+                        onClick={() => {
+                          const next = (act.choices ?? []).filter((_, idx2) => idx2 !== ci);
+                          updateAction(act.id, { choices: next });
+                        }}
+                        className="col-span-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next: WeightedChoiceDef[] = [
+                        ...(act.choices ?? []),
+                        { id: uid('ch'), label: 'New Outcome', value: 'Outcome', weight: 25 },
+                      ];
+                      updateAction(act.id, { choices: next });
+                    }}
+                    className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    + Add Weighted Outcome
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {act.type === 'for_each_array' && (
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <select
+                  aria-label="Array to loop over"
+                  value={act.arrayName ?? arrayNames[0] ?? ''}
+                  onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  {arrayNames.map((name) => (
+                    <option key={name} value={name}>
+                      arrays.{name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={act.itemField ?? ''}
+                  onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                  placeholder="Field (e.g. stamina)"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                />
+                <select
+                  aria-label="Loop operation"
+                  value={act.loopOp ?? 'add'}
+                  onChange={(e) => updateAction(act.id, { loopOp: e.target.value as 'add' | 'set' | 'multiply' })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  <option value="add">Add (+)</option>
+                  <option value="set">Set (=)</option>
+                  <option value="multiply">Multiply (×)</option>
+                </select>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.valueExpr ?? '2'}
+                    onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                    placeholder="Value (e.g. 5)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Loop value"
+                    testId="action-insert-value-expr"
+                    onInsert={(tok) => updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'copy_item_to_array' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Target array"
+                  value={act.arrayName ?? arrayNames[0] ?? ''}
+                  onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  {arrayNames.map((name) => (
+                    <option key={name} value={name}>
+                      Target Array: {name}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.sourceExpr ?? '@clickedItem'}
+                    onChange={(e) => updateAction(act.id, { sourceExpr: e.target.value })}
+                    placeholder="Source (@clickedItem)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    includeEventSyntax
+                    ariaLabel="Insert source syntax into Copy Item"
+                    testId="action-insert-source-expr"
+                    onInsert={(tok) => updateAction(act.id, { sourceExpr: tok })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'remove_item_from_array' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Array to remove from"
+                  value={act.arrayName ?? arrayNames[0] ?? ''}
+                  onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  {arrayNames.map((name) => (
+                    <option key={name} value={name}>
+                      Array: {name}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.itemIdExpr ?? '@clickedItem.id'}
+                    onChange={(e) => updateAction(act.id, { itemIdExpr: e.target.value })}
+                    placeholder="Item ID (@clickedItem.id)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    includeEventSyntax
+                    ariaLabel="Insert item ID syntax into Remove Item"
+                    testId="action-insert-item-id-expr"
+                    onInsert={(tok) => updateAction(act.id, { itemIdExpr: tok })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {(act.type === 'set_dict_entry' || act.type === 'delete_dict_entry') && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Target dictionary"
+                  value={act.dictName ?? dictNames[0] ?? ''}
+                  onChange={(e) => updateAction(act.id, { dictName: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  {dictNames.map((name) => (
+                    <option key={name} value={name}>
+                      Dictionary: {name}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.dictKeyExpr ?? '@clickedItem.id'}
+                    onChange={(e) => updateAction(act.id, { dictKeyExpr: e.target.value })}
+                    placeholder="Key (@clickedItem.id)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    includeEventSyntax
+                    ariaLabel="Insert key syntax into Dictionary Entry"
+                    testId="action-insert-dict-key-expr"
+                    onInsert={(tok) => updateAction(act.id, { dictKeyExpr: tok })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'append_record_to_array' && (
+              <div className="space-y-1.5">
+                <select
+                  aria-label="Target array for new record"
+                  value={act.arrayName ?? arrayNames[0] ?? ''}
+                  onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  {arrayNames.map((name) => (
+                    <option key={name} value={name}>
+                      Append to Array: {name}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.recordTemplate?.description ?? ''}
+                    onChange={(e) =>
+                      updateAction(act.id, {
+                        recordTemplate: {
+                          ...(act.recordTemplate ?? { date: '{{date}}', actor: 'Player', category: 'Event' }),
+                          description: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="Record description (supports {{date}}, {{money}}, {{@clickedItem.name}})"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Record Description"
+                    testId="action-insert-record-desc"
+                    onInsert={(tok) =>
+                      updateAction(act.id, {
+                        recordTemplate: {
+                          ...(act.recordTemplate ?? { date: '{{date}}', actor: 'Player', category: 'Event' }),
+                          description: `${act.recordTemplate?.description ?? ''}${tok}`,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'set_widget_prop' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <select
+                  aria-label="Target widget"
+                  value={act.targetWidgetId ?? ''}
+                  onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  <option value="">Pick widget...</option>
+                  {allWidgets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Property to change"
+                  value={act.propName ?? 'text'}
+                  onChange={(e) =>
+                    updateAction(act.id, {
+                      propName: e.target.value as
+                        | 'text'
+                        | 'imageUrl'
+                        | 'visible'
+                        | 'label'
+                        | 'bgColor'
+                        | 'textColor',
+                    })
+                  }
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  <option value="text">text</option>
+                  <option value="label">button label</option>
+                  <option value="imageUrl">imageUrl (photo)</option>
+                  <option value="visible">visible (true/false)</option>
+                  <option value="bgColor">base color (#hex)</option>
+                  <option value="textColor">text color (#hex)</option>
+                </select>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.propValueExpr ?? ''}
+                    onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                    placeholder="New value"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Widget Property value"
+                    testId="action-insert-prop-value"
+                    onInsert={(tok) => updateAction(act.id, { propValueExpr: `${act.propValueExpr ?? ''}${tok}` })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {(act.type === 'open_modal' || act.type === 'close_modal') && (
+              <select
+                aria-label="Target modal widget"
+                value={act.targetWidgetId ?? ''}
+                onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+              >
+                <option value="">Choose Modal / Popup Box...</option>
+                {(modalWidgets.length > 0 ? modalWidgets : allWidgets).map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.type})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {act.type === 'set_active_tab' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Target Tab Container"
+                  value={act.targetWidgetId ?? ''}
+                  onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Choose Tab Container...</option>
+                  {(tabWidgets.length > 0 ? tabWidgets : allWidgets).map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} ({w.type})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  aria-label="Tab index"
+                  value={act.tabIndex ?? 0}
+                  onChange={(e) => updateAction(act.id, { tabIndex: Math.max(0, Number(e.target.value) || 0) })}
+                  placeholder="Tab Index (0 = 1st tab)"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                />
+              </div>
+            )}
+
+            {act.type === 'wait' && (
+              <div className="flex items-center gap-2">
+                <Clock className="h-3.5 w-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                <input
+                  type="number"
+                  min={0.1}
+                  step={0.5}
+                  aria-label="Delay in seconds"
+                  value={act.delaySec ?? 1}
+                  onChange={(e) => updateAction(act.id, { delaySec: Math.max(0.1, Number(e.target.value) || 0.5) })}
+                  className="w-28 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                />
+                <span className="text-slate-600 dark:text-slate-400">seconds before running the remaining actions</span>
+              </div>
+            )}
+
+            {act.type === 'trigger_event' && (
+              <div className="flex items-center gap-2">
+                <Link2 className="h-3.5 w-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                <input
+                  type="text"
+                  list={`custom-events-${scope}-${scene?.id ?? 'global'}`}
+                  value={act.eventName ?? ''}
+                  onChange={(e) => updateAction(act.id, { eventName: e.target.value })}
+                  placeholder="Custom event name to trigger (e.g. LogMemberTransfer)"
+                  className="flex-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                />
+                <datalist id={`custom-events-${scope}-${scene?.id ?? 'global'}`}>
+                  {customEventNames.map((n) => (
+                    <option key={n} value={n} />
+                  ))}
+                </datalist>
+              </div>
+            )}
+
+            {act.type === 'advance_date' && (
+              <input
+                type="number"
+                min={1}
+                value={act.days ?? 1}
+                onChange={(e) => updateAction(act.id, { days: Number(e.target.value) || 1 })}
+                className="w-32 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+              />
+            )}
+
+            {act.type === 'play_audio' && (
+              <select
+                aria-label="Audio track"
+                value={act.trackId ?? ''}
+                onChange={(e) => updateAction(act.id, { trackId: e.target.value })}
+                className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+              >
+                {project.audioTracks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {act.type === 'play_sfx' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="SFX preset or track"
+                  value={act.sfxTrackId ? `track:${act.sfxTrackId}` : `preset:${act.sfxPreset ?? 'sfx_coin'}`}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.startsWith('track:')) {
+                      updateAction(act.id, { sfxTrackId: v.slice(6), sfxPreset: undefined });
+                    } else {
+                      updateAction(act.id, {
+                        sfxTrackId: undefined,
+                        sfxPreset: v.slice(7) as
+                          | 'sfx_click'
+                          | 'sfx_coin'
+                          | 'sfx_levelup'
+                          | 'sfx_alert'
+                          | 'sfx_whoosh',
+                      });
+                    }
+                  }}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <optgroup label="Built-In One-Shot SFX">
+                    <option value="preset:sfx_click">UI Click</option>
+                    <option value="preset:sfx_coin">Cash / Reward Chime</option>
+                    <option value="preset:sfx_levelup">Level-Up Fanfare</option>
+                    <option value="preset:sfx_whoosh">Scene Whoosh</option>
+                    <option value="preset:sfx_alert">Alert Buzzer</option>
+                  </optgroup>
+                  <optgroup label="Project Audio Library">
+                    {project.audioTracks.map((t) => (
+                      <option key={t.id} value={`track:${t.id}`}>
+                        {t.name} ({t.channel === 'sfx' ? 'SFX' : 'Audio'})
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 self-center">
+                  Plays over looping BGM using the player’s SFX volume slider.
+                </span>
+              </div>
+            )}
+
+            {act.type === 'screen_shake' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Shake intensity"
+                  value={act.shakeIntensity ?? 'medium'}
+                  onChange={(e) =>
+                    updateAction(act.id, {
+                      shakeIntensity: e.target.value as 'light' | 'medium' | 'heavy',
+                    })
+                  }
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="light">Light Shake (Subtle impact)</option>
+                  <option value="medium">Medium Shake (Standard)</option>
+                  <option value="heavy">Heavy Shake (Dramatic hit)</option>
+                </select>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 shrink-0">Duration (ms):</span>
+                  <input
+                    type="number"
+                    min={120}
+                    max={2000}
+                    step={40}
+                    value={act.durationMs ?? 360}
+                    onChange={(e) => updateAction(act.id, { durationMs: Number(e.target.value) || 360 })}
+                    className="w-24 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'screen_flash' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label="Flash color"
+                    value={act.flashColor ?? '#ffffff'}
+                    onChange={(e) => updateAction(act.id, { flashColor: e.target.value })}
+                    className="h-8 w-8 rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5 shrink-0"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Flash color hex"
+                    value={act.flashColor ?? '#ffffff'}
+                    onChange={(e) => updateAction(act.id, { flashColor: e.target.value })}
+                    className="flex-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 shrink-0">Duration (ms):</span>
+                  <input
+                    type="number"
+                    min={100}
+                    max={1500}
+                    step={40}
+                    value={act.durationMs ?? 320}
+                    onChange={(e) => updateAction(act.id, { durationMs: Number(e.target.value) || 320 })}
+                    className="w-24 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'screen_particles' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Particle effect"
+                  value={act.particleEffect ?? 'confetti'}
+                  onChange={(e) =>
+                    updateAction(act.id, {
+                      particleEffect: e.target.value as 'confetti' | 'rain' | 'snow' | 'sparkles' | 'petals',
+                    })
+                  }
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="confetti">Celebration Confetti Burst</option>
+                  <option value="sparkles">Golden Sparkles</option>
+                  <option value="petals">Falling Cherry Petals</option>
+                  <option value="snow">Gentle Snowflakes</option>
+                  <option value="rain">Rainfall</option>
+                </select>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 shrink-0">Duration (ms):</span>
+                  <input
+                    type="number"
+                    min={600}
+                    max={8000}
+                    step={200}
+                    value={act.durationMs ?? 2400}
+                    onChange={(e) => updateAction(act.id, { durationMs: Number(e.target.value) || 2400 })}
+                    className="w-24 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
+
+            {act.type === 'set_character_expression' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={act.targetWidgetId ?? ''}
+                  onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                  placeholder="Stage widget ID"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                />
+                <input
+                  type="text"
+                  value={act.slotIdStr ?? 'slot_left'}
+                  onChange={(e) => updateAction(act.id, { slotIdStr: e.target.value })}
+                  placeholder="Slot ID (e.g. slot_left)"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                />
+                <select
+                  value={act.expressionName ?? 'happy'}
+                  onChange={(e) => updateAction(act.id, { expressionName: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  <option value="neutral">Expression: neutral</option>
+                  <option value="happy">Expression: happy</option>
+                  <option value="surprised">Expression: surprised</option>
+                  <option value="serious">Expression: serious</option>
+                  <option value="sad">Expression: sad</option>
+                </select>
+              </div>
+            )}
+
+            {act.type === 'unlock_achievement' && (
+              <select
+                value={act.achievementId ?? ''}
+                onChange={(e) => updateAction(act.id, { achievementId: e.target.value })}
+                className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+              >
+                <option value="">Select achievement or quest…</option>
+                {(project.achievements ?? []).map((a) => (
+                  <option key={a.id} value={a.id}>
+                    [{a.category}] {a.title}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {act.type === 'start_dialogue' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={act.targetWidgetId ?? ''}
+                  onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                  placeholder="Dialogue Runner widget ID"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                />
+                <select
+                  value={act.scriptId ?? ''}
+                  onChange={(e) => updateAction(act.id, { scriptId: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  <option value="">Select Dialogue Script…</option>
+                  {(project.dialogueScripts ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {act.type === 'save_slot' && (
+              <input
+                type="number"
+                min={1}
+                max={6}
+                value={act.slotId ?? 1}
+                onChange={(e) => updateAction(act.id, { slotId: Math.max(1, Math.min(6, Number(e.target.value))) })}
+                className="w-28 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+              />
+            )}
+
+            {act.type === 'show_notice' && (
+              <div className="flex items-center gap-1 min-w-0">
+                <input
+                  type="text"
+                  value={act.messageExpr ?? ''}
+                  onChange={(e) => updateAction(act.id, { messageExpr: e.target.value })}
+                  placeholder="Message (supports {{money}}, {{date}}, {{@clickedItem.name}}, {{@hotspotLabel}})"
+                  className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                />
+                <InsertVariableButton
+                  project={project}
+                  compact
+                  mode="template"
+                  includeEventSyntax
+                  ariaLabel="Insert variable or syntax into Notice message"
+                  testId="action-insert-notice-msg"
+                  onInsert={(tok) => updateAction(act.id, { messageExpr: `${act.messageExpr ?? ''}${tok}` })}
+                />
+              </div>
+            )}
+
+            {act.type === 'show_toast' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.toastTitle ?? ''}
+                    onChange={(e) => updateAction(act.id, { toastTitle: e.target.value })}
+                    placeholder="Toast Title (e.g. Milestone!)"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Toast title"
+                    testId="action-insert-toast-title"
+                    onInsert={(tok) => updateAction(act.id, { toastTitle: `${act.toastTitle ?? ''}${tok}` })}
+                  />
+                </div>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    value={act.toastSubtitle ?? ''}
+                    onChange={(e) => updateAction(act.id, { toastSubtitle: e.target.value })}
+                    placeholder="Subtitle (supports {{money}})"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Toast subtitle"
+                    testId="action-insert-toast-subtitle"
+                    onInsert={(tok) => updateAction(act.id, { toastSubtitle: `${act.toastSubtitle ?? ''}${tok}` })}
+                  />
+                </div>
+                <select
+                  aria-label="Toast icon"
+                  value={act.toastIcon ?? 'trophy'}
+                  onChange={(e) =>
+                    updateAction(act.id, {
+                      toastIcon: e.target.value as 'trophy' | 'star' | 'sparkles' | 'coins' | 'check',
+                    })
+                  }
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  <option value="trophy">Trophy</option>
+                  <option value="star">Star</option>
+                  <option value="sparkles">Sparkles</option>
+                  <option value="coins">Coins</option>
+                  <option value="check">Checkmark</option>
+                </select>
+              </div>
+            )}
+
+            {act.type === 'auto_save' && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Silently saves the current game state to the dedicated offline Auto-Save slot.
+              </p>
+            )}
+
+            {act.type === 'reset_game' && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Resets all variables, arrays, dictionaries, and date back to initial values and returns to the start scene.
+              </p>
+            )}
+          </div>
+        ))}
+
+        <button
+          type="button"
+          onClick={addAction}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          {branch === 'actions' ? 'Add Action' : 'Add Else Action'}
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 bg-slate-50 dark:bg-slate-950">
+      <div className="max-w-5xl mx-auto space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              {scope === 'global' && <Globe className="h-5 w-5 text-blue-600" aria-hidden="true" />}
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {scope === 'global'
+                  ? 'Global Events (Shared Across All Scenes)'
+                  : `Event Sheet — ${scene?.name ?? 'Scene'}`}
+              </h2>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+              {scope === 'global'
+                ? 'Rules defined here stay active on every scene—ideal for keyboard shortcuts, periodic income timers, autosaves, and shared linked events.'
+                : 'Connect clicks, photo clicks, hovers, image map hotspots, keys, and timers to chained actions, math formulas, random rolls, loops, and linked events.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => addEvent(scope === 'global' ? 'on_key_press' : 'on_widget_click')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add Event Rule
+            </button>
+            <button
+              type="button"
+              onClick={() => addEvent('on_timer')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Clock className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+              Add Timer
+            </button>
+            <button
+              type="button"
+              onClick={() => addEvent('on_key_press')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Keyboard className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+              Add Key Event
+            </button>
+            <button
+              type="button"
+              onClick={() => addEvent('on_custom_event')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Link2 className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+              Add Linked Event
+            </button>
+          </div>
+        </div>
+
+        {/* Search, Filter & Collapse All Bar */}
+        {events.length > 0 && (() => {
+          const allCollapsed = events.every((ev) => Boolean(collapsedEvents[ev.id]));
+          const toggleAllEvents = () => {
+            if (allCollapsed) {
+              setCollapsedEvents({});
+            } else {
+              const next: Record<string, boolean> = {};
+              for (const ev of events) next[ev.id] = true;
+              setCollapsedEvents(next);
+            }
+          };
+          return (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <input
+                  type="text"
+                  aria-label="Search event sheet"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search events by title, folder, trigger, or action..."
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500"
+                />
+              </div>
+              <select
+                aria-label="Filter by folder"
+                value={folderFilter}
+                onChange={(e) => setFolderFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                <option value="__all__">All Folders ({events.length})</option>
+                {folderNames.map((fn) => (
+                  <option key={fn} value={fn}>
+                    Folder: {fn}
+                  </option>
+                ))}
+                {folderNames.length > 0 && <option value="__ungrouped__">Ungrouped</option>}
+              </select>
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                <option value="all">All Status</option>
+                <option value="active">Active Only</option>
+                <option value="disabled">Disabled Only</option>
+              </select>
+              <button
+                type="button"
+                data-testid="events-collapse-all"
+                onClick={toggleAllEvents}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {allCollapsed ? (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    Expand All
+                  </>
+                ) : (
+                  <>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    Collapse All
+                  </>
+                )}
+              </button>
+              {(searchQuery || folderFilter !== '__all__' || statusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setFolderFilter('__all__');
+                    setStatusFilter('all');
+                  }}
+                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline px-2 cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
+        {events.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
+            <Zap className="h-7 w-7 text-slate-400 mx-auto" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {scope === 'global' ? 'No global events yet' : 'No events on this scene yet'}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Click “Add Event Rule”, “Add Timer”, or “Add Key Event” to build visual no-code logic.
+            </p>
+          </div>
+        ) : (
+          (() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filtered = events
+              .map((ev, origIndex) => ({ ev, origIndex }))
+              .filter(({ ev }) => {
+                if (statusFilter === 'active' && !ev.enabled) return false;
+                if (statusFilter === 'disabled' && ev.enabled) return false;
+                const grp = (ev.group ?? '').trim();
+                if (folderFilter === '__ungrouped__' && grp !== '') return false;
+                if (folderFilter !== '__all__' && folderFilter !== '__ungrouped__' && grp !== folderFilter) {
+                  return false;
+                }
+                if (!q) return true;
+                const hay = [
+                  ev.name,
+                  grp,
+                  TRIGGER_LABELS[ev.trigger.type],
+                  ev.trigger.eventName ?? '',
+                  ev.trigger.key ?? '',
+                  ...ev.actions.map((a) => `${ACTION_LABELS[a.type]} ${a.targetPath ?? ''} ${a.messageExpr ?? ''} ${a.toastTitle ?? ''}`),
+                ]
+                  .join(' ')
+                  .toLowerCase();
+                return hay.includes(q);
+              });
+
+            if (filtered.length === 0) {
+              return (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No events match “{searchQuery}”.
+                </div>
+              );
+            }
+
+            const renderEventCard = (ev: GameEvent, index: number) => {
+              const selectedMapWidget = allWidgets.find((w) => w.id === ev.trigger.widgetId);
+              const condLogic = ev.conditionLogic ?? 'all';
+              const isEventCollapsed = Boolean(collapsedEvents[ev.id]);
+              const triggerSummary =
+                ev.trigger.type === 'on_custom_event'
+                  ? `Linked: ${ev.trigger.eventName || 'Event'}`
+                  : ev.trigger.type === 'on_key_press'
+                    ? `Key: ${ev.trigger.key || 'Space'}`
+                    : ev.trigger.type === 'on_timer'
+                      ? `Every ${ev.trigger.intervalSec ?? 5}s`
+                      : selectedMapWidget
+                        ? `${TRIGGER_LABELS[ev.trigger.type].replace(/^When /, '')} (${selectedMapWidget.name})`
+                        : TRIGGER_LABELS[ev.trigger.type].replace(/^When /, '');
+
+              return (
+                <div
+                  key={ev.id}
+                  data-testid={`event-card-${index + 1}`}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
+                >
+                  {/* Event Header */}
+                  <div
+                    className={`px-4 py-2.5 bg-slate-50 dark:bg-slate-950 flex flex-wrap items-center justify-between gap-2.5 ${
+                      isEventCollapsed ? '' : 'border-b border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                      <button
+                        type="button"
+                        data-testid={`event-collapse-btn-${index + 1}`}
+                        aria-expanded={!isEventCollapsed}
+                        aria-label={`${isEventCollapsed ? 'Expand' : 'Collapse'} event ${ev.name}`}
+                        title={isEventCollapsed ? 'Expand event' : 'Collapse event'}
+                        onClick={() =>
+                          setCollapsedEvents((prev) => ({ ...prev, [ev.id]: !prev[ev.id] }))
+                        }
+                        className="p-1 -ml-1 rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                      >
+                        {isEventCollapsed ? (
+                          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
+                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                        #{String(index + 1).padStart(2, '0')}
+                      </span>
+                      <input
+                        type="text"
+                        aria-label={`Event title ${index + 1}`}
+                        value={ev.name}
+                        onChange={(e) => updateEvent(ev.id, (cur) => ({ ...cur, name: e.target.value }))}
+                        className="flex-1 min-w-[140px] bg-transparent font-semibold text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-1 focus:ring-blue-500/70 focus:px-2 py-0.5 rounded transition-colors"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-0.5">
+                        <Folder className="h-3 w-3 text-slate-400 shrink-0" aria-hidden="true" />
+                        <input
+                          type="text"
+                          aria-label={`Folder for ${ev.name}`}
+                          value={ev.group ?? ''}
+                          onChange={(e) =>
+                            updateEvent(ev.id, (cur) => ({ ...cur, group: e.target.value || undefined }))
+                          }
+                          placeholder="Folder..."
+                          className="w-24 bg-transparent text-[11px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+                        />
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ev.enabled}
+                          onChange={(e) => updateEvent(ev.id, (cur) => ({ ...cur, enabled: e.target.checked }))}
+                          className="accent-blue-600"
+                        />
+                        Active
+                      </label>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          data-testid="event-move-up"
+                          aria-label={`Move event ${ev.name} up`}
+                          title="Move event up"
+                          disabled={index === 0}
+                          onClick={() => moveEvent(ev.id, 'up')}
+                          className="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="event-move-down"
+                          aria-label={`Move event ${ev.name} down`}
+                          title="Move event down"
+                          disabled={index === events.length - 1}
+                          onClick={() => moveEvent(ev.id, 'down')}
+                          className="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="event-duplicate"
+                          aria-label={`Duplicate event ${ev.name}`}
+                          title="Duplicate event"
+                          onClick={() => duplicateEvent(ev.id)}
+                          className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        {onCopyEventToTarget && (
+                          <select
+                            data-testid={`event-copy-target-${index + 1}`}
+                            aria-label={`Copy event ${ev.name} to another scene`}
+                            title="Copy event to another scene or Global Events"
+                            value=""
+                            onChange={(e) => {
+                              const dest = e.target.value;
+                              if (dest) onCopyEventToTarget(ev, dest);
+                            }}
+                            className="max-w-[116px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-blue-400 focus:outline-none focus:border-blue-500 cursor-pointer"
+                          >
+                            <option value="">Copy to…</option>
+                            {scope !== 'global' && (
+                              <option value="__global__">Global Events</option>
+                            )}
+                            {project.scenes
+                              .filter((s) => !(scope === 'scene' && s.id === scene?.id))
+                              .map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  Scene: {s.name}
+                                </option>
+                              ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          data-testid={`event-delete-${index + 1}`}
+                          aria-label={`Delete event ${ev.name}`}
+                          title="Delete event"
+                          onClick={() =>
+                            setConfirmDeleteEventId((cur) => (cur === ev.id ? null : ev.id))
+                          }
+                          className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {confirmDeleteEventId === ev.id && (
+                    <div
+                      data-testid="event-delete-confirm"
+                      className="px-4 py-2 bg-red-50/90 dark:bg-red-950/40 border-b border-red-200 dark:border-red-900/60 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-semibold text-red-700 dark:text-red-300">
+                        Delete event &ldquo;{ev.name}&rdquo;?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => deleteEvent(ev.id)}
+                          className="px-2.5 py-1 rounded bg-red-600 text-white font-semibold hover:bg-red-700 cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteEventId(null)}
+                          className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Compact Collapsed Summary Strip */}
+                  {isEventCollapsed ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedEvents((prev) => ({ ...prev, [ev.id]: false }))
+                      }
+                      className="w-full px-4 py-2 text-left bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer"
+                    >
+                      <span className="truncate">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">WHEN:</span>{' '}
+                        {triggerSummary}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                        {ev.conditions.length} condition{ev.conditions.length === 1 ? '' : 's'} ·{' '}
+                        {ev.actions.length} action{ev.actions.length === 1 ? '' : 's'}
+                        {(ev.elseActions?.length ?? 0) > 0 ? ` · ${ev.elseActions?.length} else` : ''}
+                      </span>
+                    </button>
+                  ) : (
+                    /* GDevelop Two-Column Row */
+                    <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
+                      {/* Left: WHEN + IF CONDITIONS */}
+                      <div className="lg:col-span-5 p-4 space-y-3">
+                        <div className="text-xs font-bold text-slate-700 dark:text-slate-300">WHEN (Trigger & Conditions)</div>
+
+                      <div className="space-y-2 text-xs">
+                        <select
+                          aria-label={`Trigger type for ${ev.name}`}
+                          value={ev.trigger.type}
+                          onChange={(e) =>
+                            updateEvent(ev.id, (cur) => ({
+                              ...cur,
+                              trigger: { ...cur.trigger, type: e.target.value as EventTriggerType },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                        >
+                          {(Object.keys(TRIGGER_LABELS) as EventTriggerType[]).map((k) => (
+                            <option key={k} value={k}>
+                              {TRIGGER_LABELS[k]}
+                            </option>
+                          ))}
+                        </select>
+
+                        {(ev.trigger.type === 'on_widget_click' ||
+                          ev.trigger.type === 'on_item_click' ||
+                          ev.trigger.type === 'on_choice_click' ||
+                          ev.trigger.type === 'on_countdown_end' ||
+                          ev.trigger.type === 'on_input_change' ||
+                          ev.trigger.type === 'on_widget_hover' ||
+                          ev.trigger.type === 'on_hotspot_click') && (
+                          <select
+                            aria-label={`Target widget for ${ev.name}`}
+                            value={ev.trigger.widgetId ?? ''}
+                            onChange={(e) =>
+                              updateEvent(ev.id, (cur) => ({
+                                ...cur,
+                                trigger: { ...cur.trigger, widgetId: e.target.value },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">Choose widget...</option>
+                            {(ev.trigger.type === 'on_hotspot_click' && mapWidgets.length > 0
+                              ? mapWidgets
+                              : ev.trigger.type === 'on_choice_click' && choiceWidgets.length > 0
+                                ? choiceWidgets
+                                : ev.trigger.type === 'on_countdown_end' && countdownWidgets.length > 0
+                                  ? countdownWidgets
+                                  : allWidgets
+                            ).map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.name} ({w.type})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {ev.trigger.type === 'on_choice_click' && (
+                          <select
+                            aria-label={`Target choice for ${ev.name}`}
+                            value={ev.trigger.choiceId ?? ''}
+                            onChange={(e) =>
+                              updateEvent(ev.id, (cur) => ({
+                                ...cur,
+                                trigger: { ...cur.trigger, choiceId: e.target.value || undefined },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs"
+                          >
+                            <option value="">Any Option on this Choice Menu</option>
+                            {(selectedMapWidget?.props.choiceOptions ?? []).map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                Option: {opt.label} ({opt.id})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {ev.trigger.type === 'on_hotspot_click' && (
+                          <select
+                            aria-label={`Target hotspot for ${ev.name}`}
+                            value={ev.trigger.hotspotId ?? ''}
+                            onChange={(e) =>
+                              updateEvent(ev.id, (cur) => ({
+                                ...cur,
+                                trigger: { ...cur.trigger, hotspotId: e.target.value },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs"
+                          >
+                            <option value="">Any Hotspot on this Image Map</option>
+                            {(selectedMapWidget?.props.hotspots ?? []).map((hs) => (
+                              <option key={hs.id} value={hs.id}>
+                                Hotspot: {hs.label} ({hs.id})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {ev.trigger.type === 'on_key_press' && (
+                          <div className="flex items-center gap-2">
+                            <select
+                              aria-label={`Key for ${ev.name}`}
+                              value={COMMON_KEYS.includes(ev.trigger.key ?? '') ? ev.trigger.key : '__custom__'}
+                              onChange={(e) => {
+                                if (e.target.value !== '__custom__') {
+                                  updateEvent(ev.id, (cur) => ({
+                                    ...cur,
+                                    trigger: { ...cur.trigger, key: e.target.value },
+                                  }));
+                                }
+                              }}
+                              className="flex-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                            >
+                              {COMMON_KEYS.map((k) => (
+                                <option key={k} value={k}>
+                                  Key: {k}
+                                </option>
+                              ))}
+                              <option value="__custom__">Custom Key...</option>
+                            </select>
+                            <input
+                              type="text"
+                              aria-label="Key code"
+                              value={ev.trigger.key ?? 'Space'}
+                              onChange={(e) =>
+                                updateEvent(ev.id, (cur) => ({
+                                  ...cur,
+                                  trigger: { ...cur.trigger, key: e.target.value },
+                                }))
+                              }
+                              className="w-28 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-xs font-mono"
+                            />
+                          </div>
+                        )}
+
+                        {ev.trigger.type === 'on_timer' && (
+                          <div className="flex items-center gap-2">
+                            <span className="text-slate-600 dark:text-slate-400">Run every</span>
+                            <input
+                              type="number"
+                              min={0.5}
+                              step={0.5}
+                              aria-label="Interval seconds"
+                              value={ev.trigger.intervalSec ?? 5}
+                              onChange={(e) =>
+                                updateEvent(ev.id, (cur) => ({
+                                  ...cur,
+                                  trigger: {
+                                    ...cur.trigger,
+                                    intervalSec: Math.max(0.5, Number(e.target.value) || 1),
+                                  },
+                                }))
+                              }
+                              className="w-24 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                            />
+                            <span className="text-slate-600 dark:text-slate-400">seconds</span>
+                          </div>
+                        )}
+
+                        {ev.trigger.type === 'on_custom_event' && (
+                          <input
+                            type="text"
+                            aria-label="Custom linked event name"
+                            value={ev.trigger.eventName ?? ''}
+                            onChange={(e) =>
+                              updateEvent(ev.id, (cur) => ({
+                                ...cur,
+                                trigger: { ...cur.trigger, eventName: e.target.value },
+                              }))
+                            }
+                            placeholder="Event name (e.g. LogMemberTransfer)"
+                            className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                          />
+                        )}
+                      </div>
+
+                      {/* Conditions List + AND/OR Selector */}
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                        {ev.conditions.length > 0 && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Condition Logic</span>
+                            <select
+                              aria-label={`Condition logic for ${ev.name}`}
+                              value={condLogic}
+                              onChange={(e) =>
+                                updateEvent(ev.id, (cur) => ({
+                                  ...cur,
+                                  conditionLogic: e.target.value as 'all' | 'any',
+                                }))
+                              }
+                              className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                            >
+                              <option value="all">Match ALL (AND)</option>
+                              <option value="any">Match ANY (OR)</option>
+                            </select>
+                          </div>
+                        )}
+
+                        {ev.conditions.map((cond, ci) => (
+                          <div key={cond.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold text-slate-600 dark:text-slate-400">
+                                {condLogic === 'any' ? 'OR' : 'AND'} Condition {ci + 1}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Remove condition ${ci + 1}`}
+                                onClick={() =>
+                                  updateEvent(ev.id, (cur) => ({
+                                    ...cur,
+                                    conditions: cur.conditions.filter((c) => c.id !== cond.id),
+                                  }))
+                                }
+                                className="text-slate-400 hover:text-red-600 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-1 min-w-0">
+                              <input
+                                type="text"
+                                aria-label={`Condition ${ci + 1} left path`}
+                                value={cond.leftPath}
+                                onChange={(e) =>
+                                  updateEvent(ev.id, (cur) => ({
+                                    ...cur,
+                                    conditions: cur.conditions.map((c) =>
+                                      c.id === cond.id ? { ...c, leftPath: e.target.value } : c,
+                                    ),
+                                  }))
+                                }
+                                placeholder="variables.money or arrays.playerGroup"
+                                className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                              />
+                              <InsertVariableButton
+                                project={project}
+                                compact
+                                mode="path"
+                                includeEventSyntax
+                                ariaLabel={`Pick variable or syntax for condition ${ci + 1} path`}
+                                testId="cond-insert-left"
+                                onInsert={(tok) =>
+                                  updateEvent(ev.id, (cur) => ({
+                                    ...cur,
+                                    conditions: cur.conditions.map((c) =>
+                                      c.id === cond.id ? { ...c, leftPath: tok } : c,
+                                    ),
+                                  }))
+                                }
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              <select
+                                value={cond.operator}
+                                onChange={(e) =>
+                                  updateEvent(ev.id, (cur) => ({
+                                    ...cur,
+                                    conditions: cur.conditions.map((c) =>
+                                      c.id === cond.id ? { ...c, operator: e.target.value as ConditionOperator } : c,
+                                    ),
+                                  }))
+                                }
+                                className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                              >
+                                {(Object.keys(OPERATOR_LABELS) as ConditionOperator[]).map((op) => (
+                                  <option key={op} value={op}>
+                                    {OPERATOR_LABELS[op]}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="flex items-center gap-1 min-w-0">
+                                <input
+                                  type="text"
+                                  aria-label={`Condition ${ci + 1} comparison value`}
+                                  value={cond.rightValue}
+                                  onChange={(e) =>
+                                    updateEvent(ev.id, (cur) => ({
+                                      ...cur,
+                                      conditions: cur.conditions.map((c) =>
+                                        c.id === cond.id ? { ...c, rightValue: e.target.value } : c,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="Value or @clickedItem.id"
+                                  className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                                />
+                                <InsertVariableButton
+                                  project={project}
+                                  compact
+                                  mode="path"
+                                  includeEventSyntax
+                                  ariaLabel={`Pick variable or syntax for condition ${ci + 1} value`}
+                                  testId="cond-insert-right"
+                                  onInsert={(tok) =>
+                                    updateEvent(ev.id, (cur) => ({
+                                      ...cur,
+                                      conditions: cur.conditions.map((c) =>
+                                        c.id === cond.id ? { ...c, rightValue: tok } : c,
+                                      ),
+                                    }))
+                                  }
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newCond: EventCondition = {
+                              id: uid('cond'),
+                              leftPath: 'variables.money',
+                              operator: 'gte',
+                              rightValue: '100',
+                            };
+                            updateEvent(ev.id, (cur) => ({ ...cur, conditions: [...cur.conditions, newCond] }));
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-blue-600 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Add Condition
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Right: THEN ACTIONS (+ Optional ELSE) */}
+                    <div className="lg:col-span-7 p-4 space-y-4">
+                      <div className="space-y-2">
+                        <div className="text-xs font-bold text-slate-700 dark:text-slate-300">THEN (Run Actions in Order)</div>
+                        {renderActionEditor(ev.id, ev.actions, 'actions')}
+                      </div>
+
+                      {(ev.conditions.length > 0 || (ev.elseActions && ev.elseActions.length > 0)) && (
+                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                          <div className="text-xs font-bold text-slate-500 dark:text-slate-400">ELSE (If Conditions Fail)</div>
+                          {renderActionEditor(ev.id, ev.elseActions ?? [], 'elseActions')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  )}
+                </div>
+              );
+            };
+
+            const hasAnyFolders = folderNames.length > 0;
+            if (!hasAnyFolders) {
+              return <div className="space-y-4">{filtered.map(({ ev, origIndex }) => renderEventCard(ev, origIndex))}</div>;
+            }
+
+            // Group by folder name
+            const grouped = new Map<string, Array<{ ev: GameEvent; origIndex: number }>>();
+            for (const item of filtered) {
+              const key = (item.ev.group ?? '').trim() || 'Ungrouped';
+              const list = grouped.get(key) ?? [];
+              list.push(item);
+              grouped.set(key, list);
+            }
+
+            return (
+              <div className="space-y-4">
+                {Array.from(grouped.entries()).map(([groupName, groupItems]) => {
+                  const isCollapsed = Boolean(collapsedFolders[groupName]);
+                  return (
+                    <div key={groupName} className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedFolders((prev) => ({ ...prev, [groupName]: !prev[groupName] }))
+                        }
+                        className="w-full flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-800/80 px-3.5 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          {isCollapsed ? (
+                            <ChevronRight className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                          )}
+                          <Folder className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                          {groupName}
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {groupItems.length} event{groupItems.length === 1 ? '' : 's'}
+                        </span>
+                      </button>
+                      {!isCollapsed && (
+                        <div className="space-y-3 pl-1">
+                          {groupItems.map(({ ev, origIndex }) => renderEventCard(ev, origIndex))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()
+        )}
+      </div>
+    </div>
+  );
+}

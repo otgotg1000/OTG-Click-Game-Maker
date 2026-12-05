@@ -1,0 +1,4390 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Bookmark,
+  BookOpen,
+  Braces,
+  Calendar,
+  CheckCircle2,
+  Coins,
+  Download,
+  FastForward,
+  Globe,
+  HardDrive,
+  Image as ImageIcon,
+  Lock,
+  Monitor,
+  Music,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Sliders,
+  Sparkles,
+  Square,
+  Star,
+  Timer,
+  Trash2,
+  Trophy,
+  Upload,
+  X,
+} from 'lucide-react';
+import { audioEngine } from '../engine/audioEngine';
+import {
+  advanceCalendarDay,
+  createInitialRuntimeState,
+  DEFAULT_LOCALIZATION,
+  DEFAULT_THEME_PRESETS,
+  evaluateAutoAchievements,
+  evaluateSingleCondition,
+  executeEventActions,
+  extractChartData,
+  formatMoney,
+  formatRealLifeDate,
+  getImageDisplayDimensions,
+  getImageObjectFitCss,
+  getImageObjectPositionCss,
+  getImageRadiusCss,
+  getTypewriterMsForSpeed,
+  isUnlockableItemUnlocked,
+  resolvePathValue,
+  resolveTemplateString,
+  setPathValue,
+  triggerAllEvents,
+} from '../engine/logic';
+import type { EventContext, EventExecutionResult, EventMatcher } from '../engine/logic';
+import {
+  createPlaytestCheckpoint,
+  deletePlaytestCheckpoint,
+  deleteSaveSlot,
+  exportSaveSlotsJson,
+  importSaveSlotsJson,
+  loadPlaytestCheckpoints,
+  loadSaveSlots,
+  savePlaytestCheckpoint,
+  writeAutoSaveSlot,
+  writeSaveSlot,
+} from '../engine/storage';
+import { resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
+import type {
+  DataRecord,
+  EventTraceEntry,
+  EventTriggerType,
+  GalleryItemDef,
+  GameProject,
+  GameRuntimeState,
+  GameScene,
+  HistoryLogEntry,
+  PlaytestCheckpoint,
+  SaveSlot,
+  SceneWidget,
+  ToastNotification,
+} from '../engine/types';
+import { type ActiveParticleBurst, ParticleOverlay } from './ParticleOverlay';
+import { SafeImage } from './SafeImage';
+
+interface GameRuntimeProps {
+  project: GameProject;
+  initialSceneId?: string;
+  onClose: () => void;
+}
+
+function getResolutionMaxWidth(res: GameRuntimeState['settings']['resolution']): string {
+  switch (res) {
+    case '1024x768':
+      return '1024px';
+    case '1280x720':
+      return '1280px';
+    case '1600x900':
+      return '1600px';
+    case '1920x1080':
+      return '1920px';
+    default:
+      return '1040px';
+  }
+}
+
+function getFontSizePx(size: GameRuntimeState['settings']['fontSize']): string {
+  if (size === 'small') return '13.5px';
+  if (size === 'large') return '17.5px';
+  if (size === 'xlarge') return '20px';
+  return '15px';
+}
+
+function getSurfaceClasses(surface?: string, isDarkTheme = false): string {
+  switch (surface) {
+    case 'white':
+      return isDarkTheme
+        ? 'bg-slate-900/95 border border-slate-700/80 rounded-xl shadow-xs text-slate-100'
+        : 'bg-white border border-slate-200 rounded-xl shadow-xs text-slate-900';
+    case 'subtle':
+      return isDarkTheme
+        ? 'bg-slate-800/80 border border-slate-700/70 rounded-xl text-slate-100'
+        : 'bg-slate-50 border border-slate-200 rounded-xl text-slate-900';
+    case 'dark':
+      return 'bg-slate-900 border border-slate-800 rounded-xl text-white';
+    default:
+      return '';
+  }
+}
+
+function getAlignItems(align?: string): string {
+  switch (align) {
+    case 'center':
+      return 'items-center';
+    case 'end':
+      return 'items-end';
+    case 'stretch':
+      return 'items-stretch';
+    default:
+      return 'items-start';
+  }
+}
+
+function getJustifyContent(justify?: string): string {
+  switch (justify) {
+    case 'center':
+      return 'justify-center';
+    case 'between':
+      return 'justify-between';
+    case 'end':
+      return 'justify-end';
+    default:
+      return 'justify-start';
+  }
+}
+
+function getRoundedClass(rounded?: string): string {
+  switch (rounded) {
+    case 'none':
+      return 'rounded-none';
+    case 'md':
+      return 'rounded-md';
+    case 'full':
+      return 'rounded-full';
+    default:
+      return 'rounded-xl';
+  }
+}
+
+function getSceneTransitionClass(transition?: GameScene['transition']): string {
+  switch (transition) {
+    case 'fade':
+      return 'sc-anim-fade';
+    case 'slide':
+      return 'sc-anim-slide';
+    case 'pop':
+      return 'sc-anim-pop';
+    default:
+      return '';
+  }
+}
+
+function getWidgetAnimClass(anim?: string): string {
+  switch (anim) {
+    case 'fade':
+      return 'sc-anim-fade';
+    case 'pop':
+      return 'sc-anim-pop';
+    case 'slide-up':
+      return 'sc-anim-slide-up';
+    default:
+      return '';
+  }
+}
+
+function getCustomWidgetStyle(p: SceneWidget['props']): React.CSSProperties {
+  const shadowMap: Record<string, string> = {
+    sm: '0 1px 3px rgba(15,23,42,0.14)',
+    md: '0 6px 18px -3px rgba(15,23,42,0.22)',
+    lg: '0 14px 32px -6px rgba(15,23,42,0.32)',
+  };
+  return {
+    ...(p.bgColor ? { backgroundColor: p.bgColor } : {}),
+    ...(p.textColor ? { color: p.textColor } : {}),
+    ...(p.fontFamily ? { fontFamily: `"${p.fontFamily}", sans-serif` } : {}),
+    ...(p.opacity != null && p.opacity < 100
+      ? { opacity: Math.max(0, Math.min(1, p.opacity / 100)) }
+      : {}),
+    ...(p.borderWidth != null && p.borderWidth > 0
+      ? {
+          borderWidth: `${p.borderWidth}px`,
+          borderStyle: 'solid',
+          borderColor: p.borderColor || '#cbd5e1',
+        }
+      : p.borderColor
+        ? { borderColor: p.borderColor }
+        : {}),
+    ...(p.borderRadiusPx != null ? { borderRadius: `${p.borderRadiusPx}px` } : {}),
+    ...(p.shadow && p.shadow !== 'none' ? { boxShadow: shadowMap[p.shadow] } : {}),
+    ...(p.textAlign ? { textAlign: p.textAlign } : {}),
+    ...(p.fontSizePx ? { fontSize: `${p.fontSizePx}px` } : {}),
+    ...(p.fontWeight ? { fontWeight: p.fontWeight } : {}),
+  };
+}
+
+function getThemeRadiusPx(radius?: string): string {
+  if (radius === 'sharp') return '4px';
+  if (radius === 'pill') return '18px';
+  return '12px';
+}
+
+interface CountdownTimerWidgetProps {
+  label: string;
+  durationSec: number;
+  autoStart: boolean;
+  showProgressBar: boolean;
+  accentColor: string;
+  surfaceColor: string;
+  customStyle: React.CSSProperties;
+  animClass: string;
+  timerScale?: 0 | 1 | 2;
+  onComplete: () => void;
+}
+
+function CountdownTimerWidget({
+  label,
+  durationSec,
+  autoStart,
+  showProgressBar,
+  accentColor,
+  surfaceColor,
+  customStyle,
+  animClass,
+  timerScale = 1,
+  onComplete,
+}: CountdownTimerWidgetProps) {
+  const total = Math.max(1, durationSec);
+  const [remaining, setRemaining] = useState<number>(total);
+  const [running, setRunning] = useState<boolean>(autoStart);
+  const firedRef = useRef<boolean>(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  useEffect(() => {
+    setRemaining(total);
+    setRunning(autoStart);
+    firedRef.current = false;
+  }, [total, autoStart]);
+
+  useEffect(() => {
+    if (!running || timerScale === 0) return;
+    if (remaining <= 0) {
+      if (!firedRef.current) {
+        firedRef.current = true;
+        onCompleteRef.current();
+      }
+      return;
+    }
+    const tickMs = timerScale === 2 ? 500 : 1000;
+    const id = window.setInterval(() => {
+      setRemaining((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, tickMs);
+    return () => window.clearInterval(id);
+  }, [running, remaining, timerScale]);
+
+  const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
+  const ss = String(remaining % 60).padStart(2, '0');
+  const pct = Math.max(0, Math.min(100, (remaining / total) * 100));
+
+  return (
+    <div
+      className={`w-full rounded-xl border border-slate-200 px-4 py-3 space-y-2 ${animClass}`}
+      style={{ backgroundColor: surfaceColor, ...customStyle }}
+    >
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="inline-flex items-center gap-1.5 font-semibold">
+          <Timer className="h-4 w-4 shrink-0" style={{ color: accentColor }} aria-hidden="true" />
+          {label}
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono font-bold tabular-nums text-base">
+            {mm}:{ss}
+          </span>
+          {!running && remaining > 0 && (
+            <button
+              type="button"
+              onClick={() => setRunning(true)}
+              className="px-2 py-0.5 rounded text-xs font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: accentColor }}
+            >
+              Start
+            </button>
+          )}
+        </div>
+      </div>
+      {showProgressBar && (
+        <div className="h-2 w-full rounded-full bg-slate-200/80 overflow-hidden">
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{ width: `${pct}%`, backgroundColor: accentColor }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface TypewriterDialogueProps {
+  speaker: string;
+  fullText: string;
+  speedMs: number;
+  clickable: boolean;
+  accentColor: string;
+  surfaceColor: string;
+  customStyle: React.CSSProperties;
+  onWidgetClick: () => void;
+  onHover?: () => void;
+}
+
+function TypewriterDialogueBox({
+  speaker,
+  fullText,
+  speedMs,
+  clickable,
+  accentColor,
+  surfaceColor,
+  customStyle,
+  onWidgetClick,
+  onHover,
+}: TypewriterDialogueProps) {
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  const [revealedCount, setRevealedCount] = useState<number>(() =>
+    prefersReduced || speedMs <= 0 ? fullText.length : 0,
+  );
+
+  useEffect(() => {
+    if (prefersReduced || speedMs <= 0) {
+      setRevealedCount(fullText.length);
+      return;
+    }
+    setRevealedCount(0);
+    let count = 0;
+    const step = Math.max(12, speedMs);
+    const id = window.setInterval(() => {
+      count += 1;
+      setRevealedCount(count);
+      if (count >= fullText.length) {
+        window.clearInterval(id);
+      }
+    }, step);
+    return () => window.clearInterval(id);
+  }, [fullText, speedMs, prefersReduced]);
+
+  const isTyping = revealedCount < fullText.length;
+  const visibleText = fullText.slice(0, revealedCount);
+
+  const handleClick = () => {
+    if (isTyping) {
+      setRevealedCount(fullText.length);
+      return;
+    }
+    if (clickable) {
+      onWidgetClick();
+    }
+  };
+
+  return (
+    <div
+      role={clickable || isTyping ? 'button' : undefined}
+      tabIndex={clickable || isTyping ? 0 : undefined}
+      onClick={handleClick}
+      onMouseEnter={onHover}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleClick();
+        }
+      }}
+      style={{ backgroundColor: surfaceColor, ...customStyle }}
+      className={`w-full rounded-xl border border-slate-200/80 p-4 shadow-xs text-left transition-colors ${
+        clickable || isTyping ? 'cursor-pointer hover:border-blue-400' : ''
+      }`}
+    >
+      {speaker && (
+        <div
+          className="text-xs font-bold uppercase tracking-wider mb-1.5"
+          style={{ color: customStyle.color || accentColor }}
+        >
+          {speaker}
+        </div>
+      )}
+      <p className="text-sm leading-relaxed min-h-[2.75rem]">
+        {visibleText}
+        {isTyping && (
+          <span
+            className="inline-block w-1.5 h-4 ml-0.5 align-middle"
+            style={{ backgroundColor: accentColor }}
+          />
+        )}
+      </p>
+      <div className="mt-2 flex items-center justify-end text-[11px] opacity-60">
+        {isTyping
+          ? 'Click to reveal full line'
+          : clickable
+            ? 'Click to continue'
+            : ''}
+      </div>
+    </div>
+  );
+}
+
+export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimeProps) {
+  const [state, setState] = useState<GameRuntimeState>(() => {
+    const base = createInitialRuntimeState(project);
+    if (initialSceneId && project.scenes.some((s) => s.id === initialSceneId)) {
+      base.currentSceneId = initialSceneId;
+    }
+    return base;
+  });
+  const [saveSlots, setSaveSlots] = useState<Array<SaveSlot | null>>(() => loadSaveSlots(project));
+  const [notice, setNotice] = useState<string>('');
+  const [toasts, setToasts] = useState<ToastNotification[]>([]);
+  const [previewFrame, setPreviewFrame] = useState<'full' | 'itch_1280' | 'itch_960' | 'mobile'>('full');
+  const [activeDrawer, setActiveDrawer] = useState<'none' | 'data' | 'debugger' | 'history' | 'accessibility'>('none');
+  const [dataInspectorTab, setDataInspectorTab] = useState<'editor' | 'checkpoints' | 'json'>('editor');
+  const [checkpoints, setCheckpoints] = useState<PlaytestCheckpoint[]>(() => loadPlaytestCheckpoints(project.id));
+  const [checkpointName, setCheckpointName] = useState<string>('');
+  const [newVarName, setNewVarName] = useState<string>('');
+  const [newVarValue, setNewVarValue] = useState<string>('');
+  const [timerScale, setTimerScale] = useState<0 | 1 | 2>(1);
+  const [autoPlayDialogue, setAutoPlayDialogue] = useState<boolean>(false);
+  const [skipDialogue, setSkipDialogue] = useState<boolean>(false);
+  const [lightboxCg, setLightboxCg] = useState<GalleryItemDef | null>(null);
+  const [traces, setTraces] = useState<EventTraceEntry[]>([]);
+  const [shakeClass, setShakeClass] = useState<string>('');
+  const [flashOverlay, setFlashOverlay] = useState<{ id: string; color: string; durationMs: number } | null>(null);
+  const [particleBursts, setParticleBursts] = useState<ActiveParticleBurst[]>([]);
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'dialogue' | 'events'>('all');
+  const [achFilterByWidget, setAchFilterByWidget] = useState<Record<string, 'all' | 'achievement' | 'quest'>>({});
+
+  const theme = project.theme ?? DEFAULT_THEME_PRESETS.dark;
+  const isDarkTheme = theme.preset === 'dark' || theme.preset === 'neon';
+  const themeRadius = getThemeRadiusPx(theme.borderRadius);
+  const localization = project.localization ?? DEFAULT_LOCALIZATION;
+
+  const stateRef = useRef<GameRuntimeState>(state);
+  stateRef.current = state;
+
+  const lastSceneEnteredRef = useRef<string | null>(null);
+  const lastDialogueBoxLineRef = useRef<Record<string, string>>({});
+  const pendingWaitTimersRef = useRef<number[]>([]);
+
+  const clearPendingWaitTimers = useCallback(() => {
+    for (const id of pendingWaitTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    pendingWaitTimersRef.current = [];
+  }, []);
+
+  const currentScene: GameScene | undefined = useMemo(
+    () => project.scenes.find((s) => s.id === state.currentSceneId) ?? project.scenes[0],
+    [project.scenes, state.currentSceneId],
+  );
+
+  const resolvedWidgets: SceneWidget[] = useMemo(() => {
+    if (!currentScene) return [];
+    return resolveSceneWidgetsWithPrefabs(currentScene.widgets, project.prefabs ?? []);
+  }, [currentScene, project.prefabs]);
+
+  // Automatically record spoken lines rendered in dialogue_box widgets into the Dialogue & Activity Log
+  useEffect(() => {
+    const entriesToAdd: HistoryLogEntry[] = [];
+    const tsStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const sceneTitle = currentScene?.name;
+
+    const visit = (nodes: SceneWidget[]) => {
+      for (const w of nodes) {
+        if (w.props.visible === false) continue;
+        if (w.props.visibleCondition?.leftPath) {
+          const ok = evaluateSingleCondition(w.props.visibleCondition, state, project);
+          if (!ok) continue;
+        }
+        if (w.type === 'dialogue_box') {
+          const spk = resolveTemplateString(w.props.speakerExpr, state, project).trim();
+          const txt = resolveTemplateString(w.props.text, state, project).trim();
+          const sig = `${spk}::${txt}`;
+          if (txt && lastDialogueBoxLineRef.current[w.id] !== sig) {
+            lastDialogueBoxLineRef.current[w.id] = sig;
+            entriesToAdd.push({
+              id: `h_db_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'dialogue',
+              speaker: spk || undefined,
+              text: txt,
+              sceneName: sceneTitle,
+              timestamp: tsStr,
+            });
+          }
+        }
+        if (w.children && w.children.length > 0) {
+          visit(w.children);
+        }
+      }
+    };
+
+    visit(resolvedWidgets);
+    if (entriesToAdd.length > 0) {
+      setState((prev) => ({
+        ...prev,
+        historyLog: [...(prev.historyLog ?? []), ...entriesToAdd].slice(-120),
+      }));
+    }
+  }, [resolvedWidgets, state, project, currentScene?.name]);
+
+  // Process execution results (state, audio, saves, toasts, autosave, reset, traces, and Wait delayed continuations)
+  const processExecutionResult = useCallback(
+    (res: EventExecutionResult, sceneEvents: GameScene['events']) => {
+      if (res.resetGame) {
+        clearPendingWaitTimers();
+        lastSceneEnteredRef.current = null;
+        lastDialogueBoxLineRef.current = {};
+      }
+
+      const nextLogEntries: HistoryLogEntry[] = [];
+      const tsStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const activeSceneTitle = project.scenes.find((s) => s.id === res.nextState.currentSceneId)?.name;
+
+      for (const n of res.notices) {
+        if (n.trim()) {
+          nextLogEntries.push({
+            id: `h_n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'notice',
+            text: n,
+            sceneName: activeSceneTitle,
+            timestamp: tsStr,
+          });
+        }
+      }
+      for (const t of res.toasts) {
+        nextLogEntries.push({
+          id: `h_t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'achievement',
+          speaker: t.title,
+          text: t.subtitle || t.title,
+          sceneName: activeSceneTitle,
+          timestamp: tsStr,
+        });
+      }
+
+      const finalState: GameRuntimeState =
+        nextLogEntries.length > 0
+          ? {
+              ...res.nextState,
+              historyLog: [...(res.nextState.historyLog ?? []), ...nextLogEntries].slice(-120),
+            }
+          : res.nextState;
+
+      stateRef.current = finalState;
+      setState(finalState);
+
+      if (res.traces.length > 0) {
+        setTraces((prev) => [...res.traces.slice().reverse(), ...prev].slice(0, 60));
+      }
+
+      if (res.notices.length > 0) {
+        setNotice(res.notices[res.notices.length - 1]);
+      }
+
+      if (res.toasts.length > 0) {
+        setToasts((prev) => [...prev, ...res.toasts].slice(-4));
+        for (const t of res.toasts) {
+          window.setTimeout(() => {
+            setToasts((prev) => prev.filter((item) => item.id !== t.id));
+          }, 4500);
+        }
+      }
+
+      const audioCmd = res.audioCommand;
+      if (audioCmd?.type === 'play') {
+        const track = project.audioTracks.find((t) => t.id === audioCmd.trackId);
+        if (track) audioEngine.playTrack(track);
+      } else if (audioCmd?.type === 'stop') {
+        audioEngine.stop();
+      }
+
+      if (res.sfxCommands && res.sfxCommands.length > 0) {
+        for (const sfx of res.sfxCommands) {
+          if (sfx.trackId) {
+            const track = project.audioTracks.find((t) => t.id === sfx.trackId);
+            if (track) {
+              audioEngine.playSfxTrack(track);
+              continue;
+            }
+          }
+          audioEngine.playSfx(sfx.preset ?? 'sfx_coin');
+        }
+      }
+
+      if (res.screenEffects && res.screenEffects.length > 0) {
+        for (const fx of res.screenEffects) {
+          if (fx.type === 'shake') {
+            const cls =
+              fx.intensity === 'heavy'
+                ? 'sc-shake-heavy'
+                : fx.intensity === 'light'
+                  ? 'sc-shake-light'
+                  : 'sc-shake-medium';
+            setShakeClass('');
+            window.requestAnimationFrame(() => setShakeClass(cls));
+            window.setTimeout(() => setShakeClass(''), fx.durationMs);
+          } else if (fx.type === 'flash') {
+            const fid = `fl_${Date.now().toString(36)}`;
+            setFlashOverlay({ id: fid, color: fx.color || '#ffffff', durationMs: fx.durationMs });
+            window.setTimeout(() => {
+              setFlashOverlay((cur) => (cur?.id === fid ? null : cur));
+            }, fx.durationMs + 40);
+          } else if (fx.type === 'particles' && fx.particleEffect) {
+            const bid = `pt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+            const endsAt = Date.now() + fx.durationMs;
+            setParticleBursts((prev) => [...prev, { id: bid, effect: fx.particleEffect!, endsAt }]);
+            window.setTimeout(() => {
+              setParticleBursts((prev) => prev.filter((b) => b.id !== bid));
+            }, fx.durationMs + 1400);
+          }
+        }
+      }
+
+      if (res.saveSlotId) {
+        const updated = writeSaveSlot(res.saveSlotId, res.nextState, project);
+        setSaveSlots(updated);
+      }
+
+      if (res.autoSave) {
+        writeAutoSaveSlot(res.nextState, project);
+      }
+
+      for (const cont of res.delayedContinuations) {
+        const tid = window.setTimeout(() => {
+          pendingWaitTimersRef.current = pendingWaitTimersRef.current.filter((x) => x !== tid);
+          const nextRes = executeEventActions(
+            cont.remainingActions,
+            stateRef.current,
+            project,
+            sceneEvents,
+            cont.ctx,
+            0,
+            Math.random,
+            { eventName: cont.eventName, scope: cont.scope },
+          );
+          processExecutionResult(nextRes, sceneEvents);
+        }, cont.delayMs);
+        pendingWaitTimersRef.current.push(tid);
+      }
+    },
+    [project, clearPendingWaitTimers],
+  );
+
+  const fireTrigger = useCallback(
+    (
+      triggerType: EventTriggerType,
+      matcher: EventMatcher,
+      baseState: GameRuntimeState,
+      ctx?: EventContext,
+    ) => {
+      const activeScene =
+        project.scenes.find((s) => s.id === baseState.currentSceneId) ?? project.scenes[0];
+      const sceneEvents = activeScene?.events ?? [];
+      const res = triggerAllEvents(
+        sceneEvents,
+        project.globalEvents ?? [],
+        triggerType,
+        matcher,
+        baseState,
+        project,
+        ctx,
+      );
+      processExecutionResult(res, sceneEvents);
+    },
+    [project, processExecutionResult],
+  );
+
+  // Sync volumes to Web Audio engine
+  useEffect(() => {
+    audioEngine.updateVolumes({
+      masterVolume: state.settings.masterVolume,
+      bgmVolume: state.settings.bgmVolume,
+      sfxVolume: state.settings.sfxVolume,
+    });
+  }, [state.settings.masterVolume, state.settings.bgmVolume, state.settings.sfxVolume]);
+
+  // Stop audio & clear wait timers on unmount
+  useEffect(() => {
+    return () => {
+      clearPendingWaitTimers();
+      audioEngine.stop();
+    };
+  }, [clearPendingWaitTimers]);
+
+  // Trigger on_scene_start events when scene changes
+  useEffect(() => {
+    if (!currentScene) return;
+    if (lastSceneEnteredRef.current === currentScene.id) return;
+    lastSceneEnteredRef.current = currentScene.id;
+
+    const res = triggerAllEvents(
+      currentScene.events,
+      project.globalEvents ?? [],
+      'on_scene_start',
+      {},
+      stateRef.current,
+      project,
+    );
+    if (
+      res.nextState !== stateRef.current ||
+      res.notices.length > 0 ||
+      res.traces.length > 0 ||
+      res.audioCommand ||
+      res.delayedContinuations.length > 0
+    ) {
+      processExecutionResult(res, currentScene.events);
+    }
+  }, [currentScene, project, processExecutionResult]);
+
+  // Periodic Timers (scene + global on_timer rules, honoring Pause / 1x / 2x timerScale)
+  useEffect(() => {
+    if (!currentScene || timerScale === 0) return;
+    const allTimerRules = [
+      ...currentScene.events,
+      ...(project.globalEvents ?? []),
+    ].filter((ev) => ev.enabled && ev.trigger.type === 'on_timer');
+
+    if (allTimerRules.length === 0) return;
+
+    const intervalIds: number[] = [];
+    for (const rule of allTimerRules) {
+      const sec = Math.max(1, Number(rule.trigger.intervalSec) || 5);
+      const id = window.setInterval(() => {
+        fireTrigger('on_timer', { eventId: rule.id }, stateRef.current);
+      }, (sec * 1000) / timerScale);
+      intervalIds.push(id);
+    }
+
+    return () => {
+      for (const id of intervalIds) {
+        window.clearInterval(id);
+      }
+    };
+  }, [currentScene, project.globalEvents, fireTrigger, timerScale]);
+
+  // Auto-Play & Skip timer for active dialogue_runner widgets
+  useEffect(() => {
+    if ((!autoPlayDialogue && !skipDialogue) || timerScale === 0) return;
+    const runners: SceneWidget[] = [];
+    const findRunners = (nodes: SceneWidget[]) => {
+      for (const n of nodes) {
+        if (n.type === 'dialogue_runner') runners.push(n);
+        if (n.children) findRunners(n.children);
+      }
+    };
+    findRunners(resolvedWidgets);
+    if (runners.length === 0) return;
+
+    const delayMs = skipDialogue
+      ? 150
+      : Math.max(400, ((state.settings.autoPlayDelaySec ?? 2.5) * 1000) / timerScale);
+
+    const tid = window.setTimeout(() => {
+      for (const runner of runners) {
+        const script = (project.dialogueScripts ?? []).find(
+          (s) => s.id === (stateRef.current.dialogueStates?.[runner.id]?.scriptId || runner.props.scriptId),
+        );
+        if (!script) continue;
+        const curNodeId =
+          stateRef.current.dialogueStates?.[runner.id]?.currentNodeId !== undefined
+            ? stateRef.current.dialogueStates?.[runner.id]?.currentNodeId
+            : script.startNodeId;
+        const curNode = curNodeId ? script.nodes.find((n) => n.id === curNodeId) : null;
+        if (!curNode) {
+          if (skipDialogue) setSkipDialogue(false);
+          continue;
+        }
+        const validChoices = (curNode.choices ?? []).filter(
+          (ch) => !ch.condition?.leftPath || evaluateSingleCondition(ch.condition, stateRef.current, project),
+        );
+        if (validChoices.length > 0) {
+          if (skipDialogue) setSkipDialogue(false);
+          continue;
+        }
+        const tsStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const spokenEntry: HistoryLogEntry = {
+          id: `h_da_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'dialogue',
+          speaker: resolveTemplateString(curNode.speaker, stateRef.current, project) || 'Narrator',
+          text: resolveTemplateString(curNode.text, stateRef.current, project),
+          sceneName: currentScene?.name,
+          timestamp: tsStr,
+        };
+        let nextState: GameRuntimeState = {
+          ...stateRef.current,
+          historyLog: [...(stateRef.current.historyLog ?? []), spokenEntry].slice(-120),
+          dialogueStates: {
+            ...(stateRef.current.dialogueStates ?? {}),
+            [runner.id]: { scriptId: script.id, currentNodeId: curNode.nextNodeId ?? null },
+          },
+        };
+        if (!curNode.nextNodeId && curNode.endSceneId) {
+          nextState = { ...nextState, currentSceneId: curNode.endSceneId };
+          setSkipDialogue(false);
+        }
+        const autoAch = evaluateAutoAchievements(nextState, project);
+        setState(autoAch.nextState);
+        if (autoAch.toasts.length > 0) {
+          setToasts((prev) => [...prev, ...autoAch.toasts].slice(-4));
+        }
+      }
+    }, delayMs);
+
+    return () => window.clearTimeout(tid);
+  }, [
+    autoPlayDialogue,
+    skipDialogue,
+    timerScale,
+    resolvedWidgets,
+    state.dialogueStates,
+    state.settings.autoPlayDelaySec,
+    project,
+    currentScene?.name,
+  ]);
+
+  // Keyboard shortcuts (scene + global on_key_press rules)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (isEditable && e.key !== 'Escape') return;
+
+      const activeScene =
+        project.scenes.find((s) => s.id === stateRef.current.currentSceneId) ?? project.scenes[0];
+      const allKeyRules = [
+        ...(activeScene?.events ?? []),
+        ...(project.globalEvents ?? []),
+      ].filter((ev) => ev.enabled && ev.trigger.type === 'on_key_press');
+
+      if (allKeyRules.length === 0) return;
+
+      const pressedCandidates = [e.key, e.code]
+        .filter(Boolean)
+        .map((k) => k.trim().toLowerCase());
+
+      const matchedRule = allKeyRules.find((ev) =>
+        pressedCandidates.includes((ev.trigger.key ?? '').trim().toLowerCase()),
+      );
+
+      if (matchedRule) {
+        if (e.key === ' ' || e.code === 'Space') e.preventDefault();
+        const canonicalKey = matchedRule.trigger.key || e.key;
+        fireTrigger(
+          'on_key_press',
+          { key: canonicalKey },
+          stateRef.current,
+          { pressedKey: canonicalKey },
+        );
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [project.scenes, project.globalEvents, fireTrigger]);
+
+  const handleWidgetClick = (widget: SceneWidget) => {
+    audioEngine.playSfx('click');
+    fireTrigger('on_widget_click', { widgetId: widget.id }, stateRef.current);
+  };
+
+  const handleWidgetHover = (widget: SceneWidget) => {
+    fireTrigger('on_widget_hover', { widgetId: widget.id }, stateRef.current);
+  };
+
+  const handleHotspotClick = (widget: SceneWidget, hotspotId: string, hotspotLabel: string) => {
+    audioEngine.playSfx('click');
+    fireTrigger(
+      'on_hotspot_click',
+      { widgetId: widget.id, hotspotId },
+      stateRef.current,
+      { hotspotId, hotspotLabel },
+    );
+  };
+
+  const handleItemClick = (widget: SceneWidget, item: DataRecord, index: number) => {
+    audioEngine.playSfx('click');
+    fireTrigger('on_item_click', { widgetId: widget.id }, stateRef.current, {
+      clickedItem: item,
+      clickedIndex: index,
+    });
+  };
+
+  const handleChoiceClick = (widget: SceneWidget, choiceId: string, choiceLabel: string) => {
+    audioEngine.playSfx('click');
+    const tsStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const entry: HistoryLogEntry = {
+      id: `h_ch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'choice',
+      speaker: 'You',
+      text: choiceLabel,
+      sceneName: currentScene?.name,
+      timestamp: tsStr,
+    };
+    const withChoice: GameRuntimeState = {
+      ...stateRef.current,
+      historyLog: [...(stateRef.current.historyLog ?? []), entry].slice(-120),
+    };
+    fireTrigger(
+      'on_choice_click',
+      { widgetId: widget.id, choiceId },
+      withChoice,
+      { choiceId, choiceLabel },
+    );
+  };
+
+  const handleCountdownEnd = useCallback(
+    (widgetId: string) => {
+      fireTrigger('on_countdown_end', { widgetId }, stateRef.current);
+    },
+    [fireTrigger],
+  );
+
+  const handleInputChange = (widget: SceneWidget, rawValue: string | number | boolean) => {
+    let nextState = stateRef.current;
+    if (widget.props.bindPath) {
+      nextState = setPathValue(nextState, widget.props.bindPath, rawValue);
+    }
+    fireTrigger('on_input_change', { widgetId: widget.id }, nextState, {
+      inputValue: rawValue,
+    });
+  };
+
+  const allActiveEvents = useMemo(
+    () => [...(currentScene?.events ?? []), ...(project.globalEvents ?? [])],
+    [currentScene?.events, project.globalEvents],
+  );
+
+  const hasWidgetClickEvent = (widgetId: string): boolean =>
+    allActiveEvents.some(
+      (ev) => ev.enabled && ev.trigger.type === 'on_widget_click' && ev.trigger.widgetId === widgetId,
+    );
+
+  const hasWidgetHoverEvent = (widgetId: string): boolean =>
+    allActiveEvents.some(
+      (ev) => ev.enabled && ev.trigger.type === 'on_widget_hover' && ev.trigger.widgetId === widgetId,
+    );
+
+  const handleResetPlaytest = () => {
+    clearPendingWaitTimers();
+    audioEngine.stop();
+    lastSceneEnteredRef.current = null;
+    const fresh = createInitialRuntimeState(project);
+    stateRef.current = fresh;
+    setState(fresh);
+    setTraces([]);
+    setNotice('Playtest state reset to initial project data.');
+  };
+
+  const handleQuickSave = () => {
+    const updated = writeSaveSlot(1, stateRef.current, project);
+    setSaveSlots(updated);
+    setNotice('Quick-saved current state to Save Slot 1.');
+  };
+
+  const renderWidget = (widget: SceneWidget): React.ReactNode => {
+    const override = state.widgetOverrides[widget.id] ?? {};
+    const p = { ...widget.props, ...override };
+    if (p.visible === false) return null;
+    if (p.visibleCondition?.leftPath) {
+      const condVisible = evaluateSingleCondition(p.visibleCondition, state, project);
+      if (!condVisible) return null;
+    }
+
+    const animClass = getWidgetAnimClass(p.enterAnimation);
+    const customStyle = getCustomWidgetStyle(p);
+    const hoverHandler = hasWidgetHoverEvent(widget.id)
+      ? () => handleWidgetHover(widget)
+      : undefined;
+
+    const childrenNodes = (widget.children ?? []).map((child) => (
+      <div key={child.id} className={widget.type === 'hbox' ? 'min-w-0' : 'w-full min-w-0'}>
+        {renderWidget(child)}
+      </div>
+    ));
+
+    // ---- CONTAINERS ----
+    if (widget.type === 'vbox') {
+      return (
+        <div
+          className={`flex flex-col w-full ${getAlignItems(p.align)} ${getJustifyContent(p.justify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          style={{
+            gap: `${p.gap ?? 12}px`,
+            padding: `${p.padding ?? 0}px`,
+            ...(p.surface === 'white' && !p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius } : {}),
+            ...customStyle,
+          }}
+        >
+          {childrenNodes}
+        </div>
+      );
+    }
+
+    if (widget.type === 'hbox') {
+      return (
+        <div
+          className={`flex flex-row w-full ${p.wrap !== false ? 'flex-wrap' : 'flex-nowrap'} ${getAlignItems(p.align)} ${getJustifyContent(p.justify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          style={{
+            gap: `${p.gap ?? 12}px`,
+            padding: `${p.padding ?? 0}px`,
+            ...(p.surface === 'white' && !p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius } : {}),
+            ...customStyle,
+          }}
+        >
+          {childrenNodes}
+        </div>
+      );
+    }
+
+    if (widget.type === 'grid') {
+      const cols = Math.max(1, Math.min(4, p.columns ?? 2));
+      const gridClass =
+        cols === 1
+          ? 'grid-cols-1'
+          : cols === 2
+            ? 'grid-cols-1 md:grid-cols-2'
+            : cols === 3
+              ? 'grid-cols-1 md:grid-cols-3'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+      return (
+        <div
+          className={`grid w-full ${gridClass} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          style={{
+            gap: `${p.gap ?? 16}px`,
+            padding: `${p.padding ?? 0}px`,
+            ...customStyle,
+          }}
+        >
+          {childrenNodes}
+        </div>
+      );
+    }
+
+    if (widget.type === 'panel') {
+      return (
+        <div
+          onMouseEnter={hoverHandler}
+          className={`flex flex-col w-full ${getSurfaceClasses(p.surface ?? 'white', isDarkTheme)} ${animClass}`}
+          style={{
+            gap: `${p.gap ?? 12}px`,
+            padding: `${p.padding ?? 20}px`,
+            ...(p.surface !== 'dark' && !p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor } : {}),
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          {childrenNodes}
+        </div>
+      );
+    }
+
+    if (widget.type === 'scroll_box') {
+      return (
+        <div
+          className={`flex flex-col w-full overflow-y-auto ${getSurfaceClasses(p.surface ?? 'white', isDarkTheme)} ${animClass}`}
+          style={{
+            gap: `${p.gap ?? 10}px`,
+            padding: `${p.padding ?? 12}px`,
+            maxHeight: `${p.maxHeight ?? 260}px`,
+            ...(!p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor } : {}),
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          {childrenNodes}
+        </div>
+      );
+    }
+
+    if (widget.type === 'tabs') {
+      const kids = widget.children ?? [];
+      const labels =
+        p.tabLabels && p.tabLabels.length > 0
+          ? p.tabLabels
+          : kids.map((c, idx) => c.name || `Tab ${idx + 1}`);
+      const tabCount = Math.max(labels.length, kids.length);
+      const activeIdx = Math.min(
+        Math.max(0, state.activeTabs[widget.id] ?? p.defaultTabIndex ?? 0),
+        Math.max(0, tabCount - 1),
+      );
+      const activeChild = kids[activeIdx];
+
+      return (
+        <div
+          className={`w-full rounded-xl border border-slate-200 overflow-hidden ${animClass}`}
+          style={{ backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius, ...customStyle }}
+        >
+          <div
+            role="tablist"
+            className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-3 pt-2"
+          >
+            {Array.from({ length: tabCount }, (_, idx) => {
+              const tabLabel = labels[idx] ?? kids[idx]?.name ?? `Tab ${idx + 1}`;
+              const isSelected = idx === activeIdx;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    audioEngine.playSfx('click');
+                    setState((prev) => ({
+                      ...prev,
+                      activeTabs: { ...prev.activeTabs, [widget.id]: idx },
+                    }));
+                  }}
+                  className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'border-blue-600 text-blue-700 bg-white rounded-t-md'
+                      : 'border-transparent text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tabLabel}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ padding: `${p.padding ?? 16}px` }}>
+            {activeChild ? (
+              renderWidget(activeChild)
+            ) : (
+              <div className="text-xs text-slate-400">Add child widgets to populate this tab.</div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (widget.type === 'modal') {
+      const isOpen =
+        widget.id in state.openModals ? state.openModals[widget.id] : Boolean(p.openByDefault);
+      if (!isOpen) return null;
+
+      return (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={p.modalTitle || widget.name}
+          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4"
+        >
+          <div className="sc-anim-pop w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+              <h3 className="text-sm font-bold text-slate-900">{p.modalTitle || widget.name}</h3>
+              <button
+                type="button"
+                aria-label="Close popup"
+                onClick={() =>
+                  setState((prev) => ({
+                    ...prev,
+                    openModals: { ...prev.openModals, [widget.id]: false },
+                  }))
+                }
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div
+              className="flex flex-col max-h-[75vh] overflow-y-auto"
+              style={{ gap: `${p.gap ?? 12}px`, padding: `${p.padding ?? 20}px` }}
+            >
+              {childrenNodes}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (widget.type === 'banner') {
+      const resolvedBg = resolveTemplateString(p.imageUrl, state, project);
+      return (
+        <div
+          className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 text-white ${animClass}`}
+          style={{ minHeight: `${p.minHeight ?? 180}px`, borderRadius: themeRadius, ...customStyle }}
+        >
+          {resolvedBg && (
+            <SafeImage
+              src={resolvedBg}
+              alt={widget.name}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          )}
+          <div
+            className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/50 to-slate-950/30"
+            aria-hidden="true"
+          />
+          <div
+            className={`relative z-10 flex flex-col justify-end h-full w-full ${getAlignItems(p.align)}`}
+            style={{
+              gap: `${p.gap ?? 10}px`,
+              padding: `${p.padding ?? 24}px`,
+              minHeight: `${p.minHeight ?? 180}px`,
+            }}
+          >
+            {childrenNodes}
+          </div>
+        </div>
+      );
+    }
+
+    // ---- BASIC WIDGETS ----
+    if (widget.type === 'spacer') {
+      return (
+        <div
+          className="w-full flex items-center"
+          style={{ height: `${p.spacerHeight ?? 20}px`, ...customStyle }}
+          aria-hidden="true"
+        >
+          {p.showDivider && <hr className="w-full border-t border-slate-200" />}
+        </div>
+      );
+    }
+
+    if (widget.type === 'text') {
+      const content = resolveTemplateString(p.text, state, project);
+      const clickable = hasWidgetClickEvent(widget.id);
+      const alignClass =
+        p.align === 'center' ? 'text-center' : p.align === 'end' ? 'text-right' : 'text-left';
+      const variantClass =
+        p.textVariant === 'h1'
+          ? 'text-3xl font-bold tracking-tight'
+          : p.textVariant === 'h2'
+            ? 'text-xl font-bold tracking-tight'
+            : p.textVariant === 'h3'
+              ? 'text-base font-bold'
+              : p.textVariant === 'caption'
+                ? 'text-xs opacity-75'
+                : 'text-sm leading-relaxed';
+
+      const textPadClass = p.bgColor ? 'px-2.5 py-1.5 rounded-lg' : '';
+
+      if (clickable) {
+        return (
+          <button
+            type="button"
+            onClick={() => handleWidgetClick(widget)}
+            onMouseEnter={hoverHandler}
+            style={customStyle}
+            className={`w-full ${alignClass} ${variantClass} ${textPadClass} hover:underline cursor-pointer ${animClass}`}
+          >
+            {content}
+          </button>
+        );
+      }
+
+      return (
+        <div
+          onMouseEnter={hoverHandler}
+          style={customStyle}
+          className={`w-full ${alignClass} ${variantClass} ${textPadClass} ${animClass}`}
+        >
+          {content}
+        </div>
+      );
+    }
+
+    if (widget.type === 'dialogue_box') {
+      const speaker = resolveTemplateString(p.speakerExpr, state, project);
+      const fullText = resolveTemplateString(p.text, state, project);
+      const clickable = hasWidgetClickEvent(widget.id);
+      const effectiveSpeedMs = state.settings.reducedMotion
+        ? 0
+        : getTypewriterMsForSpeed(state.settings.textSpeed, p.typeSpeedMs ?? 22);
+      return (
+        <div className={animClass}>
+          <TypewriterDialogueBox
+            speaker={speaker}
+            fullText={fullText}
+            speedMs={effectiveSpeedMs}
+            clickable={clickable}
+            accentColor={theme.accentColor}
+            surfaceColor={theme.surfaceColor}
+            customStyle={customStyle}
+            onWidgetClick={() => handleWidgetClick(widget)}
+            onHover={hoverHandler}
+          />
+        </div>
+      );
+    }
+
+    if (widget.type === 'choice_menu') {
+      const options = p.choiceOptions ?? [];
+      return (
+        <div className={`w-full flex flex-col gap-2 ${animClass}`} style={customStyle}>
+          {options.map((opt) => {
+            let unlocked = true;
+            if (opt.conditionPath) {
+              unlocked = evaluateSingleCondition(
+                {
+                  leftPath: opt.conditionPath,
+                  operator: opt.conditionOp ?? 'gte',
+                  rightValue: opt.conditionValue ?? '',
+                },
+                state,
+                project,
+              );
+            }
+            if (!unlocked && opt.lockMode === 'hide') return null;
+            const resolvedLabel = resolveTemplateString(opt.label, state, project);
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={!unlocked}
+                onClick={() => handleChoiceClick(widget, opt.id, resolvedLabel)}
+                style={{
+                  backgroundColor: p.bgColor || theme.surfaceColor,
+                  color: p.textColor || theme.textColor,
+                  borderRadius: themeRadius,
+                  ...(p.fontFamily ? { fontFamily: `"${p.fontFamily}", sans-serif` } : {}),
+                }}
+                className={`w-full text-left px-4 py-3 border text-sm font-semibold flex items-center justify-between gap-2 transition-colors ${
+                  unlocked
+                    ? 'border-slate-300 hover:border-blue-500 cursor-pointer'
+                    : 'border-slate-200 opacity-50 cursor-not-allowed'
+                }`}
+              >
+                <span>{resolvedLabel}</span>
+                {!unlocked && (
+                  <span className="inline-flex items-center gap-1 text-xs opacity-75">
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    Locked
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (widget.type === 'countdown_timer') {
+      return (
+        <CountdownTimerWidget
+          key={`${currentScene?.id ?? 'sc'}-${widget.id}`}
+          label={resolveTemplateString(p.fieldLabel || widget.name, state, project)}
+          durationSec={p.durationSec ?? 30}
+          autoStart={p.autoStart !== false}
+          showProgressBar={p.showProgressBar !== false}
+          accentColor={theme.accentColor}
+          surfaceColor={theme.surfaceColor}
+          customStyle={customStyle}
+          animClass={animClass}
+          timerScale={timerScale}
+          onComplete={() => handleCountdownEnd(widget.id)}
+        />
+      );
+    }
+
+    if (widget.type === 'stat_counter') {
+      const rawVal = resolveTemplateString(p.valueExpr ?? '0', state, project);
+      const numVal = Number(rawVal);
+      let displayVal = rawVal;
+      if (p.statFormat === 'money' && Number.isFinite(numVal)) {
+        displayVal = formatMoney(numVal, project.monetaryConfig);
+      } else if (p.statFormat === 'number' && Number.isFinite(numVal)) {
+        displayVal = numVal.toLocaleString('en-US');
+      }
+      const subtext = p.statSubtext ? resolveTemplateString(p.statSubtext, state, project) : '';
+
+      return (
+        <div
+          onMouseEnter={hoverHandler}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+          className={`w-full rounded-xl border border-slate-200/80 px-4 py-3.5 ${animClass}`}
+        >
+          <div className="text-xs font-semibold uppercase tracking-wide opacity-65">
+            {p.fieldLabel || widget.name}
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums tracking-tight">
+            {displayVal}
+          </div>
+          {subtext && <div className="mt-0.5 text-xs opacity-65">{subtext}</div>}
+        </div>
+      );
+    }
+
+    if (widget.type === 'button') {
+      const label = resolveTemplateString(p.label || widget.name, state, project);
+      const variantClass =
+        p.buttonVariant === 'danger'
+          ? 'bg-red-600 text-white hover:bg-red-700 border border-transparent'
+          : p.buttonVariant === 'secondary'
+            ? isDarkTheme
+              ? 'bg-slate-800 text-slate-100 border border-slate-600 hover:bg-slate-700'
+              : 'bg-white text-slate-900 border border-slate-300 hover:bg-slate-50'
+            : p.buttonVariant === 'ghost'
+              ? isDarkTheme
+                ? 'bg-transparent text-slate-200 hover:bg-slate-800 border border-transparent'
+                : 'bg-transparent text-slate-700 hover:bg-slate-100 border border-transparent'
+              : 'text-white border border-transparent hover:brightness-95';
+
+      const defaultPrimaryBg =
+        (!p.buttonVariant || p.buttonVariant === 'primary') && !p.bgColor
+          ? { backgroundColor: theme.accentColor }
+          : {};
+
+      return (
+        <button
+          type="button"
+          onClick={() => handleWidgetClick(widget)}
+          onMouseEnter={hoverHandler}
+          style={{ borderRadius: themeRadius, ...defaultPrimaryBg, ...customStyle }}
+          className={`inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold transition-all cursor-pointer ${
+            p.fullWidth ? 'w-full' : ''
+          } ${variantClass} ${animClass}`}
+        >
+          {label}
+        </button>
+      );
+    }
+
+    if (widget.type === 'image') {
+      const resolvedSrc = resolveTemplateString(p.imageUrl, state, project);
+      const clickable = Boolean(p.clickableHint || hasWidgetClickEvent(widget.id));
+      const dims = getImageDisplayDimensions(
+        p.imageOrientation,
+        'image',
+        p.imageHeight ?? 140,
+        p.aspectRatio,
+        p.imageWidth,
+        p.imageHeight,
+      );
+      const aspectStyle =
+        !p.imageWidth && dims.orientation === 'landscape'
+          ? { width: '100%', maxWidth: `${dims.widthPx}px`, height: `${dims.heightPx}px` }
+          : { width: `${dims.widthPx}px`, maxWidth: '100%', height: `${dims.heightPx}px` };
+      const radiusCss = getImageRadiusCss(p.rounded, 'xl');
+      const fitCss = getImageObjectFitCss(p.imageFit, 'cover');
+      const posCss = getImageObjectPositionCss(p.imagePosition, 'center');
+
+      const imgEl = (
+        <div
+          data-image-orientation={dims.orientation}
+          data-image-rounded={p.rounded ?? 'xl'}
+          data-image-fit={fitCss}
+          data-image-position={p.imagePosition ?? 'center'}
+          className="overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+          style={{ ...aspectStyle, borderRadius: radiusCss, ...customStyle }}
+        >
+          <SafeImage
+            src={resolvedSrc}
+            alt={p.alt || widget.name}
+            style={{ objectFit: fitCss, objectPosition: posCss }}
+            className="h-full w-full"
+          />
+        </div>
+      );
+
+      if (clickable) {
+        return (
+          <button
+            type="button"
+            aria-label={p.alt || widget.name}
+            onClick={() => handleWidgetClick(widget)}
+            onMouseEnter={hoverHandler}
+            className={`group relative inline-block text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${getRoundedClass(p.rounded)} hover:ring-2 hover:ring-blue-500 transition-all cursor-pointer ${animClass}`}
+          >
+            {imgEl}
+          </button>
+        );
+      }
+      return (
+        <div onMouseEnter={hoverHandler} className={animClass}>
+          {imgEl}
+        </div>
+      );
+    }
+
+    if (widget.type === 'image_map') {
+      const resolvedSrc = resolveTemplateString(p.imageUrl, state, project);
+      const hotspots = p.hotspots ?? [];
+      return (
+        <div
+          className={`relative w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900 ${animClass}`}
+          style={{ height: `${p.imageHeight ?? 280}px`, borderRadius: themeRadius, ...customStyle }}
+        >
+          {resolvedSrc && (
+            <SafeImage
+              src={resolvedSrc}
+              alt={p.alt || widget.name}
+              className="h-full w-full object-cover"
+            />
+          )}
+          {hotspots.map((hs) => (
+            <button
+              key={hs.id}
+              type="button"
+              title={hs.tooltip || hs.label}
+              onClick={() => handleHotspotClick(widget, hs.id, hs.label)}
+              style={{
+                left: `${hs.xPct}%`,
+                top: `${hs.yPct}%`,
+                width: `${hs.wPct}%`,
+                height: `${hs.hPct}%`,
+              }}
+              className="absolute rounded-lg border-2 border-white/80 bg-blue-600/30 hover:bg-blue-600/55 transition-colors flex items-center justify-center p-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white"
+            >
+              <span className="px-2 py-0.5 rounded bg-slate-950/80 text-[11px] font-semibold text-white truncate max-w-full">
+                {hs.label}
+              </span>
+            </button>
+          ))}
+        </div>
+      );
+    }
+
+    if (widget.type === 'progress_bar') {
+      const rawVal = resolveTemplateString(p.valueExpr ?? '0', state, project);
+      const numVal = Number.isFinite(Number(rawVal)) ? Number(rawVal) : 0;
+      const maxVal = p.maxValue && p.maxValue > 0 ? p.maxValue : 100;
+      const pct = Math.max(0, Math.min(100, (numVal / maxVal) * 100));
+
+      return (
+        <div className={`w-full space-y-1 rounded-lg ${p.bgColor ? 'p-2.5' : ''} ${animClass}`} style={customStyle}>
+          <div className="flex items-center justify-between text-xs font-medium">
+            <span>{p.fieldLabel || widget.name}</span>
+            {p.showValueLabel !== false && (
+              <span className="font-mono font-semibold tabular-nums">
+                {numVal} / {maxVal}
+              </span>
+            )}
+          </div>
+          <div className={`h-2.5 w-full rounded-full overflow-hidden ${isDarkTheme ? 'bg-slate-700' : 'bg-slate-200'}`}>
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${pct}%`, backgroundColor: theme.accentColor }}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    // ---- INPUTS & CONTROLS ----
+    if (widget.type === 'input' || widget.type === 'date_input') {
+      const currentVal = p.bindPath ? resolvePathValue(p.bindPath, state, project) : '';
+      const inputId = `rt-${widget.id}`;
+      return (
+        <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
+          {p.fieldLabel && (
+            <label htmlFor={inputId} className="block text-xs font-semibold opacity-80">
+              {p.fieldLabel}
+            </label>
+          )}
+          <input
+            id={inputId}
+            type={widget.type === 'date_input' ? 'date' : 'text'}
+            placeholder={p.placeholder}
+            value={String(currentVal ?? '')}
+            onChange={(e) => handleInputChange(widget, e.target.value)}
+            className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+              isDarkTheme
+                ? 'border-slate-600 bg-slate-900 text-slate-100 placeholder:text-slate-500'
+                : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
+            }`}
+          />
+        </div>
+      );
+    }
+
+    if (widget.type === 'checkbox') {
+      const raw = p.bindPath ? resolvePathValue(p.bindPath, state, project) : false;
+      const checked = raw === true || raw === 'true' || raw === 1;
+      const inputId = `rt-${widget.id}`;
+      return (
+        <label
+          htmlFor={inputId}
+          style={customStyle}
+          className={`flex items-center gap-2.5 text-sm font-medium cursor-pointer select-none ${animClass}`}
+        >
+          <input
+            id={inputId}
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => handleInputChange(widget, e.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 accent-blue-600 cursor-pointer"
+          />
+          <span>{p.fieldLabel || widget.name}</span>
+        </label>
+      );
+    }
+
+    if (widget.type === 'radio_group') {
+      const currentVal = p.bindPath ? String(resolvePathValue(p.bindPath, state, project) ?? '') : '';
+      const isHorizontal = p.radioDirection !== 'vertical';
+      return (
+        <fieldset className={`w-full space-y-1.5 ${animClass}`} style={customStyle}>
+          {p.fieldLabel && (
+            <legend className="text-xs font-semibold opacity-80">{p.fieldLabel}</legend>
+          )}
+          <div className={`flex ${isHorizontal ? 'flex-row flex-wrap gap-3' : 'flex-col gap-2'}`}>
+            {(p.options ?? []).map((opt) => {
+              const selected = currentVal === opt.value;
+              return (
+                <label
+                  key={opt.value}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
+                    selected
+                      ? isDarkTheme
+                        ? 'border-blue-500 bg-blue-950/60 text-blue-200'
+                        : 'border-blue-500 bg-blue-50 text-blue-800'
+                      : isDarkTheme
+                        ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name={`rt-radio-${widget.id}`}
+                    value={opt.value}
+                    checked={selected}
+                    onChange={() => handleInputChange(widget, opt.value)}
+                    className="accent-blue-600"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      );
+    }
+
+    if (widget.type === 'select') {
+      const currentVal = p.bindPath ? resolvePathValue(p.bindPath, state, project) : '';
+      const inputId = `rt-${widget.id}`;
+      return (
+        <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
+          {p.fieldLabel && (
+            <label htmlFor={inputId} className="block text-xs font-semibold opacity-80">
+              {p.fieldLabel}
+            </label>
+          )}
+          <select
+            id={inputId}
+            value={String(currentVal ?? '')}
+            onChange={(e) => handleInputChange(widget, e.target.value)}
+            className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+              isDarkTheme
+                ? 'border-slate-600 bg-slate-900 text-slate-100'
+                : 'border-slate-300 bg-white text-slate-900'
+            }`}
+          >
+            {(p.options ?? []).map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
+
+    if (widget.type === 'slider') {
+      const currentVal = p.bindPath ? Number(resolvePathValue(p.bindPath, state, project) ?? 0) : 50;
+      const inputId = `rt-${widget.id}`;
+      return (
+        <div className={`w-full space-y-1.5 ${animClass}`} style={customStyle}>
+          <div className="flex items-center justify-between text-xs font-semibold opacity-80">
+            <label htmlFor={inputId}>{p.fieldLabel || widget.name}</label>
+            <span className="font-mono tabular-nums" style={{ color: theme.accentColor }}>
+              {currentVal}
+            </span>
+          </div>
+          <input
+            id={inputId}
+            type="range"
+            min={p.min ?? 0}
+            max={p.max ?? 100}
+            step={p.step ?? 1}
+            value={currentVal}
+            onChange={(e) => handleInputChange(widget, Number(e.target.value))}
+            className="w-full accent-blue-600 cursor-pointer"
+          />
+        </div>
+      );
+    }
+
+    // ---- ITEM / INVENTORY GRID ----
+    if (widget.type === 'item_grid') {
+      const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
+      const items: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+      if (items.length === 0) {
+        return (
+          <div
+            className="w-full rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-xs opacity-70"
+            style={customStyle}
+          >
+            {p.emptyText || 'Inventory is empty.'}
+          </div>
+        );
+      }
+      const cols = Math.max(2, Math.min(6, p.itemColumns ?? 4));
+      const gridCols =
+        cols === 2
+          ? 'grid-cols-2'
+          : cols === 3
+            ? 'grid-cols-2 sm:grid-cols-3'
+            : cols === 5
+              ? 'grid-cols-2 sm:grid-cols-5'
+              : cols === 6
+                ? 'grid-cols-3 sm:grid-cols-6'
+                : 'grid-cols-2 sm:grid-cols-4';
+      return (
+        <div className={`grid w-full gap-2.5 ${gridCols} ${animClass}`} style={customStyle}>
+          {items.map((item, idx) => {
+            const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+            const imgRaw = p.itemImageKey ? String(item[p.itemImageKey] ?? '') : '';
+            const imgSrc = imgRaw ? resolveTemplateString(imgRaw, state, project) : '';
+            const qty = p.itemQtyKey ? item[p.itemQtyKey] : undefined;
+            return (
+              <button
+                key={String(item.id ?? idx)}
+                type="button"
+                onClick={() => handleItemClick(widget, item, idx)}
+                style={{
+                  backgroundColor: p.bgColor || theme.surfaceColor,
+                  color: p.textColor || theme.textColor,
+                  borderRadius: themeRadius,
+                }}
+                className="relative rounded-xl border border-slate-200/80 p-2.5 flex flex-col items-center gap-1.5 text-center hover:border-blue-500 transition-colors cursor-pointer"
+              >
+                {qty != null && (
+                  <span
+                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold text-white tabular-nums"
+                    style={{ backgroundColor: theme.accentColor }}
+                  >
+                    ×{String(qty)}
+                  </span>
+                )}
+                {(() => {
+                  const gDims = getImageDisplayDimensions(
+                    p.imageOrientation,
+                    'grid',
+                    undefined,
+                    undefined,
+                    p.imageWidth,
+                    p.imageHeight,
+                  );
+                  const gRadius = getImageRadiusCss(p.rounded, 'md');
+                  const gFit = getImageObjectFitCss(p.imageFit, 'cover');
+                  const gPos = getImageObjectPositionCss(p.imagePosition, 'center');
+                  return (
+                    <div
+                      data-image-orientation={gDims.orientation}
+                      data-image-rounded={p.rounded ?? 'md'}
+                      data-image-fit={gFit}
+                      data-image-position={p.imagePosition ?? 'center'}
+                      style={{
+                        width: `${gDims.widthPx}px`,
+                        height: `${gDims.heightPx}px`,
+                        maxWidth: '100%',
+                        borderRadius: gRadius,
+                      }}
+                      className="overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                    >
+                      {imgSrc ? (
+                        <SafeImage
+                          src={imgSrc}
+                          alt={title}
+                          style={{ objectFit: gFit, objectPosition: gPos }}
+                          className="h-full w-full"
+                        />
+                      ) : (
+                        <div className="h-full w-full flex items-center justify-center text-xs font-bold opacity-40">
+                          {title.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+                <span className="text-xs font-semibold truncate w-full">{title}</span>
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // ---- UNIVERSAL DATA LIST ----
+    if (widget.type === 'data_list') {
+      const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
+      let items: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+
+      if (p.filterKey && p.filterEqualsExpr) {
+        const expected = resolveTemplateString(p.filterEqualsExpr, state, project);
+        items = items.filter((it) => String(it[p.filterKey!] ?? '') === expected);
+      }
+
+      const highlightExpected =
+        p.highlightKey && p.highlightEqualsExpr
+          ? resolveTemplateString(p.highlightEqualsExpr, state, project)
+          : null;
+
+      if (items.length === 0) {
+        return (
+          <div
+            className={`w-full rounded-xl border border-dashed px-4 py-6 text-center text-xs ${
+              isDarkTheme
+                ? 'border-slate-700 bg-slate-900/50 text-slate-400'
+                : 'border-slate-300 bg-slate-50 text-slate-500'
+            }`}
+          >
+            {p.emptyText || 'No items to display yet.'}
+          </div>
+        );
+      }
+
+      const cols = Math.max(1, Math.min(3, p.itemColumns ?? 1));
+      const listGridClass =
+        cols === 1
+          ? 'grid-cols-1'
+          : cols === 2
+            ? 'grid-cols-1 sm:grid-cols-2'
+            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+
+      return (
+        <div className={`grid w-full gap-2.5 ${listGridClass} ${animClass}`} style={customStyle}>
+          {items.map((item, idx) => {
+            const titleKey = p.itemTitleKey?.trim();
+            const subtitleKey = p.itemSubtitleKey?.trim();
+            const metaKey = p.itemMetaKey?.trim();
+            const imageKey = p.itemImageKey?.trim();
+            const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+            const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+            const rawMeta = metaKey ? item[metaKey] : undefined;
+            const metaText =
+              rawMeta == null
+                ? ''
+                : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                  ? formatMoney(rawMeta, project.monetaryConfig)
+                  : String(rawMeta);
+            const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+            const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+            const isHighlighted =
+              highlightExpected !== null &&
+              p.highlightKey &&
+              String(item[p.highlightKey] ?? '') === highlightExpected;
+
+            return (
+              <div
+                key={String(item.id ?? idx)}
+                style={{
+                  ...(!isHighlighted && p.bgColor ? { backgroundColor: p.bgColor } : {}),
+                  ...(p.textColor ? { color: p.textColor } : {}),
+                }}
+                className={`rounded-xl border p-3 flex items-center justify-between gap-3 transition-colors ${
+                  isHighlighted
+                    ? isDarkTheme
+                      ? 'border-blue-500 bg-blue-950/60'
+                      : 'border-blue-500 bg-blue-50/70'
+                    : isDarkTheme
+                      ? 'border-slate-700 bg-slate-900/75 hover:border-slate-500'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  {imgSrc && (() => {
+                    const lDims = getImageDisplayDimensions(
+                      p.imageOrientation,
+                      'list',
+                      undefined,
+                      undefined,
+                      p.imageWidth,
+                      p.imageHeight,
+                    );
+                    const lRadius = getImageRadiusCss(p.rounded, 'md');
+                    const lFit = getImageObjectFitCss(p.imageFit, 'cover');
+                    const lPos = getImageObjectPositionCss(p.imagePosition, 'center');
+                    return (
+                      <div
+                        data-image-orientation={lDims.orientation}
+                        data-image-rounded={p.rounded ?? 'md'}
+                        data-image-fit={lFit}
+                        data-image-position={p.imagePosition ?? 'center'}
+                        style={{
+                          width: `${lDims.widthPx}px`,
+                          height: `${lDims.heightPx}px`,
+                          borderRadius: lRadius,
+                        }}
+                        className={`shrink-0 overflow-hidden border ${
+                          isDarkTheme ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-100'
+                        }`}
+                      >
+                        <SafeImage
+                          src={imgSrc}
+                          alt={title}
+                          style={{ objectFit: lFit, objectPosition: lPos }}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    );
+                  })()}
+                  <div className="min-w-0">
+                    <div className={`text-sm font-semibold truncate ${isDarkTheme ? 'text-slate-100' : 'text-slate-900'}`}>
+                      {title}
+                    </div>
+                    {subtitle && (
+                      <div className={`text-xs truncate ${isDarkTheme ? 'text-slate-400' : 'text-slate-600'}`}>
+                        {subtitle}
+                      </div>
+                    )}
+                    {metaText && (
+                      <div
+                        className={`text-xs font-medium tabular-nums mt-0.5 ${
+                          isDarkTheme ? 'text-blue-400' : 'text-blue-700'
+                        }`}
+                      >
+                        {metaText}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    isHighlighted
+                      ? 'bg-blue-600 text-white hover:bg-blue-700'
+                      : isDarkTheme
+                        ? 'border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                        : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  {p.itemActionLabel || 'Select'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // ---- UNIVERSAL DATA TABLE ----
+    if (widget.type === 'data_table') {
+      const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
+      let rows: DataRecord[] = Array.isArray(rawArr) ? [...(rawArr as DataRecord[])] : [];
+
+      if (p.sortByKey) {
+        const dir = p.sortDirection === 'asc' ? 1 : -1;
+        rows.sort((a, b) => {
+          const av = a[p.sortByKey!];
+          const bv = b[p.sortByKey!];
+          if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+          return String(av ?? '').localeCompare(String(bv ?? '')) * dir;
+        });
+      }
+
+      const cols = p.tableColumns ?? [];
+
+      return (
+        <div
+          className={`w-full overflow-x-auto rounded-xl border ${
+            isDarkTheme ? 'border-slate-700 bg-slate-900/75' : 'border-slate-200 bg-white'
+          } ${animClass}`}
+          style={{ borderRadius: themeRadius, ...customStyle }}
+        >
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr
+                className={`border-b text-xs font-semibold uppercase tracking-wide ${
+                  isDarkTheme
+                    ? 'border-slate-700 bg-slate-800/80 text-slate-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                }`}
+              >
+                {p.showRankColumn && <th className="py-2.5 px-4 w-16">Rank</th>}
+                {cols.map((col) => (
+                  <th
+                    key={col.key}
+                    className={`py-2.5 px-4 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                  >
+                    {col.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className={isDarkTheme ? 'divide-y divide-slate-800' : 'divide-y divide-slate-100'}>
+              {rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={cols.length + (p.showRankColumn ? 1 : 0)}
+                    className={`py-6 px-4 text-center text-xs ${isDarkTheme ? 'text-slate-400' : 'text-slate-500'}`}
+                  >
+                    No entries available.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row, idx) => {
+                  const isHighlighted =
+                    Boolean(p.highlightRowKey && p.highlightRowValue) &&
+                    String(row[p.highlightRowKey!] ?? '') === p.highlightRowValue;
+
+                  return (
+                    <tr
+                      key={String(row.id ?? idx)}
+                      className={
+                        isHighlighted
+                          ? isDarkTheme
+                            ? 'bg-blue-950/60 font-semibold'
+                            : 'bg-blue-50/70 font-semibold'
+                          : isDarkTheme
+                            ? 'hover:bg-slate-800/50'
+                            : 'hover:bg-slate-50/60'
+                      }
+                    >
+                      {p.showRankColumn && (
+                        <td
+                          className={`py-2.5 px-4 font-mono text-xs font-bold tabular-nums ${
+                            isDarkTheme ? 'text-slate-400' : 'text-slate-500'
+                          }`}
+                        >
+                          #{idx + 1}
+                        </td>
+                      )}
+                      {cols.map((col) => {
+                        const val = row[col.key];
+                        let display = val == null ? '—' : String(val);
+                        if (col.format === 'money') {
+                          display = formatMoney(Number(val ?? 0), project.monetaryConfig);
+                        } else if (col.format === 'number') {
+                          display = Number(val ?? 0).toLocaleString('en-US');
+                        } else if (col.format === 'date') {
+                          display = formatRealLifeDate(String(val ?? ''), project.dateConfig);
+                        }
+                        return (
+                          <td
+                            key={col.key}
+                            className={`py-2.5 px-4 ${
+                              col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
+                            } ${
+                              col.format === 'money'
+                                ? isDarkTheme
+                                  ? 'font-mono text-blue-400 font-semibold'
+                                  : 'font-mono text-blue-700 font-semibold'
+                                : isDarkTheme
+                                  ? 'text-slate-100'
+                                  : 'text-slate-800'
+                            }`}
+                          >
+                            {display}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    // ---- STAT BAR / RADAR CHART ----
+    if (widget.type === 'stat_chart') {
+      const points = extractChartData(p, state, project);
+      const chartTitle = p.chartTitle ? resolveTemplateString(p.chartTitle, state, project) : '';
+      const accent = p.chartColor || theme.accentColor;
+
+      if (p.chartType === 'bar') {
+        return (
+          <div
+            className={`w-full border border-slate-200 p-4 space-y-3 ${animClass}`}
+            style={{
+              backgroundColor: p.bgColor || theme.surfaceColor,
+              color: p.textColor || theme.textColor,
+              borderRadius: themeRadius,
+              ...customStyle,
+            }}
+          >
+            {chartTitle && <div className="text-sm font-bold">{chartTitle}</div>}
+            <div className="space-y-2.5">
+              {points.map((pt) => {
+                const pct = Math.max(0, Math.min(100, Math.round((pt.value / Math.max(1, pt.max)) * 100)));
+                return (
+                  <div key={pt.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold">{pt.label}</span>
+                      <span className="font-mono tabular-nums opacity-80">
+                        {pt.value} / {pt.max}
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-slate-200/70 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%`, backgroundColor: accent }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      }
+
+      // SVG Radar Polygon Chart
+      const count = Math.max(3, points.length);
+      const cx = 120;
+      const cy = 110;
+      const radius = 74;
+      const rings = [0.25, 0.5, 0.75, 1];
+      const angleFor = (idx: number) => (Math.PI * 2 * idx) / count - Math.PI / 2;
+
+      const dataPointsStr = points
+        .map((pt, idx) => {
+          const ratio = Math.max(0.05, Math.min(1, pt.value / Math.max(1, pt.max)));
+          const a = angleFor(idx);
+          return `${(cx + Math.cos(a) * radius * ratio).toFixed(1)},${(cy + Math.sin(a) * radius * ratio).toFixed(1)}`;
+        })
+        .join(' ');
+
+      return (
+        <div
+          className={`w-full border border-slate-200 p-4 flex flex-col items-center gap-2 ${animClass}`}
+          style={{
+            backgroundColor: p.bgColor || theme.surfaceColor,
+            color: p.textColor || theme.textColor,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          {chartTitle && <div className="text-sm font-bold self-start">{chartTitle}</div>}
+          <svg viewBox="0 0 240 220" className="w-full max-w-[260px] h-auto" role="img" aria-label={chartTitle || 'Stat Radar Chart'}>
+            {rings.map((r) => (
+              <polygon
+                key={r}
+                points={Array.from({ length: count }, (_, idx) => {
+                  const a = angleFor(idx);
+                  return `${(cx + Math.cos(a) * radius * r).toFixed(1)},${(cy + Math.sin(a) * radius * r).toFixed(1)}`;
+                }).join(' ')}
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity="0.14"
+                strokeWidth="1"
+              />
+            ))}
+            {points.map((pt, idx) => {
+              const a = angleFor(idx);
+              const x2 = cx + Math.cos(a) * radius;
+              const y2 = cy + Math.sin(a) * radius;
+              const lx = cx + Math.cos(a) * (radius + 18);
+              const ly = cy + Math.sin(a) * (radius + 16);
+              return (
+                <g key={pt.label}>
+                  <line x1={cx} y1={cy} x2={x2} y2={y2} stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" />
+                  <text
+                    x={lx}
+                    y={ly}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fill="currentColor"
+                    fontSize="10"
+                    fontWeight="600"
+                  >
+                    {pt.label} ({pt.value})
+                  </text>
+                </g>
+              );
+            })}
+            {points.length >= 3 && (
+              <polygon
+                points={dataPointsStr}
+                fill={accent}
+                fillOpacity="0.24"
+                stroke={accent}
+                strokeWidth="2.2"
+              />
+            )}
+          </svg>
+        </div>
+      );
+    }
+
+    // ---- MULTI-CHARACTER STAGE ----
+    if (widget.type === 'character_stage') {
+      const slots = p.stageSlots ?? [];
+      const stageState = state.stageStates?.[widget.id];
+      const activeSpeakerId = stageState?.activeSpeakerSlotId ?? p.activeSpeakerSlotId ?? '';
+      const bgSrc = p.stageBgUrl ? resolveTemplateString(p.stageBgUrl, state, project) : '';
+      const stageH = Math.max(180, p.stageHeight ?? 300);
+      const clickable = hasWidgetClickEvent(widget.id);
+
+      const orderedPositions: Array<'left' | 'center' | 'right'> = ['left', 'center', 'right'];
+      const slotByPos = (pos: 'left' | 'center' | 'right') => slots.find((s) => s.position === pos);
+
+      return (
+        <div
+          role={clickable ? 'button' : undefined}
+          tabIndex={clickable ? 0 : undefined}
+          onClick={clickable ? () => handleWidgetClick(widget) : undefined}
+          onMouseEnter={hoverHandler}
+          onKeyDown={
+            clickable
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleWidgetClick(widget);
+                  }
+                }
+              : undefined
+          }
+          className={`relative w-full overflow-hidden border border-slate-200 bg-slate-900 text-white ${
+            clickable ? 'cursor-pointer' : ''
+          } ${animClass}`}
+          style={{
+            height: `${stageH}px`,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          {bgSrc && (
+            <SafeImage
+              src={bgSrc}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover opacity-80"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
+          <div className="relative z-10 h-full grid grid-cols-3 items-end gap-2 px-4 pt-4 pb-3">
+            {orderedPositions.map((pos) => {
+              const slot = slotByPos(pos);
+              if (!slot) return <div key={pos} />;
+              const exprKey = stageState?.expressions?.[slot.id] || slot.activeExpression || 'neutral';
+              const rawImg =
+                slot.expressions?.[exprKey] ||
+                slot.expressions?.neutral ||
+                Object.values(slot.expressions ?? {})[0] ||
+                '';
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isSpeaking = !activeSpeakerId || activeSpeakerId === slot.id;
+              return (
+                <div
+                  key={slot.id}
+                  className={`flex flex-col items-center justify-end h-full transition-all duration-200 ${
+                    isSpeaking ? 'scale-105 opacity-100' : 'scale-95 opacity-60'
+                  }`}
+                >
+                  <div
+                    className={`w-28 sm:w-36 overflow-hidden rounded-xl border-2 bg-slate-800/80 shadow-lg ${
+                      isSpeaking ? 'border-blue-400' : 'border-white/15'
+                    }`}
+                    style={{ height: `${Math.max(110, stageH - 76)}px` }}
+                  >
+                    {imgSrc ? (
+                      <SafeImage
+                        src={imgSrc}
+                        alt={slot.name}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-xs text-slate-300 font-semibold">
+                        {slot.name}
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-slate-950/80 border border-white/15 text-[11px] font-semibold">
+                    <span className="truncate max-w-[110px]">{slot.name}</span>
+                    <span className="text-[10px] text-blue-300 font-mono uppercase">{exprKey}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // ---- VISUAL BRANCHING DIALOGUE RUNNER ----
+    if (widget.type === 'dialogue_runner') {
+      const scripts = project.dialogueScripts ?? [];
+      const dlgState = state.dialogueStates?.[widget.id];
+      const activeScriptId = dlgState?.scriptId || p.scriptId || scripts[0]?.id || '';
+      const script = scripts.find((s) => s.id === activeScriptId);
+      const currentNodeId = dlgState ? dlgState.currentNodeId : script?.startNodeId ?? null;
+      const node = script && currentNodeId ? script.nodes.find((n) => n.id === currentNodeId) : undefined;
+
+      const commitDialogueState = (nextStateBase: GameRuntimeState) => {
+        const autoRes = evaluateAutoAchievements(nextStateBase, project);
+        stateRef.current = autoRes.nextState;
+        setState(autoRes.nextState);
+        if (autoRes.toasts.length > 0) {
+          setToasts((prev) => [...prev, ...autoRes.toasts].slice(-4));
+          for (const t of autoRes.toasts) {
+            window.setTimeout(() => {
+              setToasts((prev) => prev.filter((item) => item.id !== t.id));
+            }, 4500);
+          }
+        }
+        for (const sfx of autoRes.sfxCommands) {
+          audioEngine.playSfx(sfx.preset ?? 'sfx_levelup');
+        }
+      };
+
+      const syncStageForNode = (base: GameRuntimeState, targetNodeId: string | null): GameRuntimeState => {
+        if (!script || !targetNodeId || !p.dialogueStageWidgetId) return base;
+        const targetNode = script.nodes.find((n) => n.id === targetNodeId);
+        if (!targetNode) return base;
+        const stageWidget = (() => {
+          const flat: SceneWidget[] = [];
+          const walk = (ws: SceneWidget[]) => {
+            for (const item of ws) {
+              flat.push(item);
+              if (item.children) walk(item.children);
+            }
+          };
+          walk(resolvedWidgets);
+          return flat.find((x) => x.id === p.dialogueStageWidgetId);
+        })();
+        if (!stageWidget || !stageWidget.props.stageSlots) return base;
+        const matchedSlot = stageWidget.props.stageSlots.find(
+          (sl) => sl.name.toLowerCase() === targetNode.speaker.toLowerCase(),
+        );
+        if (!matchedSlot) return base;
+        const prevStage = base.stageStates?.[p.dialogueStageWidgetId] ?? { expressions: {} };
+        return {
+          ...base,
+          stageStates: {
+            ...(base.stageStates ?? {}),
+            [p.dialogueStageWidgetId]: {
+              activeSpeakerSlotId: matchedSlot.id,
+              expressions: {
+                ...prevStage.expressions,
+                ...(targetNode.expression ? { [matchedSlot.id]: targetNode.expression } : {}),
+              },
+            },
+          },
+        };
+      };
+
+      const handlePickDialogueChoice = (choice: NonNullable<typeof node>['choices'] extends (infer U)[] | undefined ? U : never) => {
+        if (!script) return;
+        audioEngine.playSfx('click');
+        let next = { ...stateRef.current };
+        const tsNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const addedLogs: HistoryLogEntry[] = [];
+        if (node) {
+          addedLogs.push({
+            id: `h_d_${Date.now().toString(36)}_a`,
+            kind: 'dialogue',
+            speaker: resolveTemplateString(node.speaker, next, project) || 'Narrator',
+            text: resolveTemplateString(node.text, next, project),
+            sceneName: currentScene?.name,
+            timestamp: tsNow,
+          });
+        }
+        addedLogs.push({
+          id: `h_c_${Date.now().toString(36)}_b`,
+          kind: 'choice',
+          speaker: 'Player Choice',
+          text: resolveTemplateString(choice.label, next, project),
+          sceneName: currentScene?.name,
+          timestamp: tsNow,
+        });
+        if (choice.setPath) {
+          const resolvedVal = resolveTemplateString(choice.setValue ?? '', next, project);
+          const parsedVal = resolvedVal !== '' && !Number.isNaN(Number(resolvedVal)) ? Number(resolvedVal) : resolvedVal;
+          next = setPathValue(next, choice.setPath, parsedVal);
+        }
+        if (choice.addPath && typeof choice.addDelta === 'number') {
+          const curNum = Number(resolvePathValue(choice.addPath, next, project) ?? 0) || 0;
+          next = setPathValue(next, choice.addPath, curNum + choice.addDelta);
+        }
+        const nextNodeId = choice.nextNodeId || null;
+        next = {
+          ...next,
+          dialogueStates: {
+            ...(next.dialogueStates ?? {}),
+            [widget.id]: { scriptId: script.id, currentNodeId: nextNodeId },
+          },
+          historyLog: [...(next.historyLog ?? []), ...addedLogs].slice(-120),
+        };
+        next = syncStageForNode(next, nextNodeId);
+        commitDialogueState(next);
+      };
+
+      const handleAdvanceDialogue = () => {
+        if (!script || !node) return;
+        audioEngine.playSfx('click');
+        let next = { ...stateRef.current };
+        const tsNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const spokenEntry: HistoryLogEntry = {
+          id: `h_d_${Date.now().toString(36)}`,
+          kind: 'dialogue',
+          speaker: resolveTemplateString(node.speaker, next, project) || 'Narrator',
+          text: resolveTemplateString(node.text, next, project),
+          sceneName: currentScene?.name,
+          timestamp: tsNow,
+        };
+        if (node.nextNodeId) {
+          next = {
+            ...next,
+            dialogueStates: {
+              ...(next.dialogueStates ?? {}),
+              [widget.id]: { scriptId: script.id, currentNodeId: node.nextNodeId },
+            },
+            historyLog: [...(next.historyLog ?? []), spokenEntry].slice(-120),
+          };
+          next = syncStageForNode(next, node.nextNodeId);
+        } else if (node.endSceneId && project.scenes.some((s) => s.id === node.endSceneId)) {
+          next = {
+            ...next,
+            currentSceneId: node.endSceneId,
+            dialogueStates: {
+              ...(next.dialogueStates ?? {}),
+              [widget.id]: { scriptId: script.id, currentNodeId: null },
+            },
+            historyLog: [...(next.historyLog ?? []), spokenEntry].slice(-120),
+          };
+        } else {
+          next = {
+            ...next,
+            dialogueStates: {
+              ...(next.dialogueStates ?? {}),
+              [widget.id]: { scriptId: script.id, currentNodeId: null },
+            },
+            historyLog: [...(next.historyLog ?? []), spokenEntry].slice(-120),
+          };
+        }
+        commitDialogueState(next);
+      };
+
+      const handleRestartDialogue = () => {
+        if (!script) return;
+        audioEngine.playSfx('click');
+        let next: GameRuntimeState = {
+          ...stateRef.current,
+          dialogueStates: {
+            ...(stateRef.current.dialogueStates ?? {}),
+            [widget.id]: { scriptId: script.id, currentNodeId: script.startNodeId },
+          },
+        };
+        next = syncStageForNode(next, script.startNodeId);
+        commitDialogueState(next);
+      };
+
+      if (!script) {
+        return (
+          <div
+            className={`w-full rounded-xl border border-slate-200 p-4 text-xs opacity-70 ${animClass}`}
+            style={{ backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius, ...customStyle }}
+          >
+            No dialogue script selected. Create one in Scene Editor → Dialogue.
+          </div>
+        );
+      }
+
+      if (!node) {
+        return (
+          <div
+            className={`w-full rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3 ${animClass}`}
+            style={{ backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius, ...customStyle }}
+          >
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider opacity-60">{script.name}</div>
+              <div className="text-sm font-semibold mt-0.5">Conversation complete.</div>
+            </div>
+            <button
+              type="button"
+              onClick={handleRestartDialogue}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: theme.accentColor }}
+            >
+              Replay Conversation
+            </button>
+          </div>
+        );
+      }
+
+      const portraitSrc = node.portraitUrl ? resolveTemplateString(node.portraitUrl, state, project) : '';
+      const speakerResolved = resolveTemplateString(node.speaker, state, project);
+      const textResolved = resolveTemplateString(node.text, state, project);
+      const validChoices = (node.choices ?? []).filter(
+        (ch) => !ch.condition?.leftPath || evaluateSingleCondition(ch.condition, state, project),
+      );
+
+      return (
+        <div
+          className={`w-full rounded-xl border border-slate-200/90 p-4 shadow-xs space-y-3 ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          <div className="flex items-start gap-3.5">
+            {portraitSrc && (
+              <div className="w-16 h-16 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-slate-100">
+                <SafeImage src={portraitSrc} alt={speakerResolved} className="w-full h-full object-cover object-top" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <span
+                  className="text-xs font-bold uppercase tracking-wider"
+                  style={{ color: customStyle.color || theme.accentColor }}
+                >
+                  {speakerResolved || 'Narrator'}
+                </span>
+                {node.expression && (
+                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                    {node.expression}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm leading-relaxed">{textResolved}</p>
+            </div>
+          </div>
+
+          {validChoices.length > 0 ? (
+            <div className="flex flex-col gap-2 pt-1">
+              {validChoices.map((choice) => (
+                <button
+                  key={choice.id}
+                  type="button"
+                  onClick={() => handlePickDialogueChoice(choice)}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-sm font-semibold transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                    isDarkTheme
+                      ? 'border-slate-600 hover:border-blue-500 hover:bg-blue-950/50'
+                      : 'border-slate-300/80 hover:border-blue-500 hover:bg-blue-50/40'
+                  }`}
+                >
+                  <span>{resolveTemplateString(choice.label, state, project)}</span>
+                  <span className="text-xs opacity-60">→</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAutoPlayDialogue((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                    autoPlayDialogue
+                      ? 'border-blue-500 bg-blue-600 text-white'
+                      : 'border-slate-300/60 hover:border-blue-500 opacity-80'
+                  }`}
+                >
+                  <Play className="h-3 w-3" aria-hidden="true" />
+                  Auto{autoPlayDialogue ? ' On' : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSkipDialogue((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                    skipDialogue
+                      ? 'border-amber-500 bg-amber-600 text-white'
+                      : 'border-slate-300/60 hover:border-amber-500 opacity-80'
+                  }`}
+                >
+                  <FastForward className="h-3 w-3" aria-hidden="true" />
+                  Skip{skipDialogue ? ' On' : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('history')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300/60 hover:border-blue-500 text-[11px] font-semibold opacity-80 cursor-pointer"
+                >
+                  <BookOpen className="h-3 w-3" aria-hidden="true" />
+                  Log
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handleAdvanceDialogue}
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                style={{ backgroundColor: theme.accentColor }}
+              >
+                {node.nextNodeId ? 'Continue →' : node.endSceneId ? 'Continue to Scene →' : 'Finish'}
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ---- ACHIEVEMENTS & QUESTS GALLERY ----
+    if (widget.type === 'achievements_list') {
+      const allAchievements = project.achievements ?? [];
+      const unlockedMap = state.unlockedAchievements ?? {};
+      const activeFilter = achFilterByWidget[widget.id] ?? p.achievementFilter ?? 'all';
+      const filtered =
+        activeFilter === 'all'
+          ? allAchievements
+          : allAchievements.filter((a) => a.category === activeFilter);
+
+      const unlockedCount = allAchievements.filter((a) => Boolean(unlockedMap[a.id])).length;
+      const pct = allAchievements.length > 0 ? Math.round((unlockedCount / allAchievements.length) * 100) : 0;
+
+      return (
+        <div
+          className={`w-full rounded-xl border border-slate-200 p-4 space-y-3 ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Trophy className="h-4 w-4 text-amber-500" aria-hidden="true" />
+              <span className="text-sm font-bold">
+                {resolveTemplateString(p.fieldLabel || widget.name || 'Achievements & Quests', state, project)}
+              </span>
+            </div>
+            <div
+              className={`flex items-center gap-1 rounded-lg border p-0.5 text-xs ${
+                isDarkTheme
+                  ? 'border-slate-700 bg-slate-800/80'
+                  : 'border-slate-200 bg-slate-50/80'
+              }`}
+            >
+              {(['all', 'achievement', 'quest'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setAchFilterByWidget((prev) => ({ ...prev, [widget.id]: tab }))}
+                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                    activeFilter === tab
+                      ? 'bg-blue-600 text-white'
+                      : isDarkTheme
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab === 'all' ? 'All' : tab === 'achievement' ? 'Achievements' : 'Quests'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {p.showAchievementProgress !== false && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold tabular-nums">
+                <span>
+                  {unlockedCount} / {allAchievements.length} Unlocked
+                </span>
+                <span>{pct}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{ width: `${pct}%`, backgroundColor: theme.accentColor }}
+                />
+              </div>
+            </div>
+          )}
+
+          {filtered.length === 0 ? (
+            <p className="text-xs opacity-65 py-2">No milestones configured in this category yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {filtered.map((ach) => {
+                const unlockedAt = unlockedMap[ach.id];
+                const isUnlocked = Boolean(unlockedAt);
+                return (
+                  <div
+                    key={ach.id}
+                    className={`rounded-xl border p-3 flex items-start gap-2.5 ${
+                      isUnlocked
+                        ? isDarkTheme
+                          ? 'border-emerald-700 bg-emerald-950/55 text-emerald-100'
+                          : 'border-emerald-300 bg-emerald-50/70 text-slate-900'
+                        : isDarkTheme
+                          ? 'border-slate-700 bg-slate-800/70 text-slate-300 opacity-90'
+                          : 'border-slate-200 bg-slate-50/60 text-slate-600 opacity-85'
+                    }`}
+                  >
+                    <div
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        isUnlocked
+                          ? 'bg-emerald-600 text-white'
+                          : isDarkTheme
+                            ? 'bg-slate-700 text-slate-300'
+                            : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {isUnlocked ? (
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Lock className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold truncate">{ach.title}</span>
+                        <span className="text-[10px] uppercase font-mono opacity-70 shrink-0">
+                          {ach.category}
+                        </span>
+                      </div>
+                      <p className="text-[11px] mt-0.5 leading-snug opacity-80">
+                        {!isUnlocked && ach.secret
+                          ? 'Hidden milestone — keep playing to discover.'
+                          : ach.description}
+                      </p>
+                      {ach.rewardText && (
+                        <div className="mt-1 text-[10px] font-semibold text-amber-700">
+                          Reward: {ach.rewardText}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ---- UNLOCKABLE CG GALLERY ----
+    if (widget.type === 'cg_gallery') {
+      const items = p.galleryItems ?? [];
+      const unlockedCount = items.filter((it) => isUnlockableItemUnlocked(it, state, project)).length;
+      const cols = Math.max(2, Math.min(4, p.galleryColumns ?? 3));
+      const gridCls =
+        cols === 2 ? 'grid-cols-1 sm:grid-cols-2' : cols === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3';
+
+      return (
+        <div
+          className={`w-full rounded-xl border ${isDarkTheme ? 'border-slate-700/80' : 'border-slate-200'} p-4 space-y-3 ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-sm font-bold">
+              <ImageIcon className="h-4 w-4" style={{ color: theme.accentColor }} aria-hidden="true" />
+              {resolveTemplateString(p.galleryTitle || widget.name || 'CG Artwork Gallery', state, project)}
+            </span>
+            <span className="text-xs font-mono opacity-75 tabular-nums">
+              {unlockedCount} / {items.length} Unlocked
+            </span>
+          </div>
+          {items.length === 0 ? (
+            <p className="text-xs opacity-65">No CG artwork added to this gallery yet.</p>
+          ) : (
+            <div className={`grid ${gridCls} gap-3`}>
+              {items.map((item) => {
+                const unlocked = isUnlockableItemUnlocked(item, state, project);
+                return unlocked ? (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLightboxCg(item)}
+                    className={`group text-left rounded-xl border overflow-hidden transition-colors cursor-pointer ${
+                      isDarkTheme
+                        ? 'border-slate-700 hover:border-blue-400 bg-slate-900/70'
+                        : 'border-slate-200 hover:border-blue-500 bg-slate-50'
+                    }`}
+                  >
+                    <div className="h-36 overflow-hidden bg-slate-900">
+                      <SafeImage
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      />
+                    </div>
+                    <div className="p-2.5">
+                      <div className="text-xs font-bold truncate">{item.title}</div>
+                      {item.caption && <div className="text-[11px] opacity-70 truncate mt-0.5">{item.caption}</div>}
+                    </div>
+                  </button>
+                ) : (
+                  <div
+                    key={item.id}
+                    className={`rounded-xl border p-4 flex flex-col items-center justify-center text-center min-h-[188px] gap-2 ${
+                      isDarkTheme
+                        ? 'border-slate-800 bg-slate-950/70 text-slate-400'
+                        : 'border-slate-200 bg-slate-100/80 text-slate-500'
+                    }`}
+                  >
+                    <Lock className="h-5 w-5 opacity-70" aria-hidden="true" />
+                    <div className="text-xs font-semibold">Locked Artwork</div>
+                    <div className="text-[11px] opacity-80 leading-snug">
+                      {item.lockedHint || 'Keep playing to unlock this CG.'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ---- UNLOCKABLE MUSIC JUKEBOX ----
+    if (widget.type === 'music_jukebox') {
+      const tracks = p.jukeboxTracks ?? [];
+      const unlockedCount = tracks.filter((t) => isUnlockableItemUnlocked(t, state, project)).length;
+      return (
+        <div
+          className={`w-full rounded-xl border ${isDarkTheme ? 'border-slate-700/80' : 'border-slate-200'} p-4 space-y-3 ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-sm font-bold">
+              <Music className="h-4 w-4" style={{ color: theme.accentColor }} aria-hidden="true" />
+              {resolveTemplateString(p.jukeboxTitle || widget.name || 'Soundtrack Jukebox', state, project)}
+            </span>
+            <span className="text-xs font-mono opacity-75 tabular-nums">
+              {unlockedCount} / {tracks.length} Unlocked
+            </span>
+          </div>
+          <div className="space-y-2">
+            {tracks.map((tr) => {
+              const unlocked = isUnlockableItemUnlocked(tr, state, project);
+              const isPlaying = state.activeTrackId === tr.trackId;
+              const audioDef = project.audioTracks.find((a) => a.id === tr.trackId);
+              return (
+                <div
+                  key={tr.id}
+                  className={`rounded-lg border px-3 py-2.5 flex items-center justify-between gap-3 ${
+                    isDarkTheme
+                      ? 'border-slate-700/80 bg-slate-900/60'
+                      : 'border-slate-200 bg-slate-50/80'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold truncate">
+                      {unlocked ? tr.title : 'Locked Track'}
+                    </div>
+                    <div className="text-[11px] opacity-70 truncate">
+                      {unlocked
+                        ? tr.subtitle || audioDef?.durationLabel || 'Soundtrack'
+                        : tr.lockedHint || 'Keep playing to unlock this song.'}
+                    </div>
+                  </div>
+                  {unlocked ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isPlaying) {
+                          audioEngine.stop();
+                          setState((prev) => ({ ...prev, activeTrackId: null }));
+                        } else if (audioDef) {
+                          audioEngine.playTrack(audioDef);
+                          setState((prev) => ({ ...prev, activeTrackId: audioDef.id }));
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white shrink-0 cursor-pointer"
+                      style={{ backgroundColor: isPlaying ? '#dc2626' : theme.accentColor }}
+                    >
+                      {isPlaying ? (
+                        <>
+                          <Square className="h-3 w-3" aria-hidden="true" />
+                          Stop
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3 w-3" aria-hidden="true" />
+                          Play
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[11px] opacity-65 shrink-0">
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      Locked
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // ---- READING & ACCESSIBILITY CONTROLS ----
+    if (widget.type === 'reading_controls') {
+      return (
+        <div
+          className={`w-full rounded-xl border ${isDarkTheme ? 'border-slate-700/80' : 'border-slate-200'} p-4 space-y-3.5 ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
+        >
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <Sliders className="h-4 w-4" style={{ color: theme.accentColor }} aria-hidden="true" />
+            {resolveTemplateString(p.readingTitle || 'Reading, Auto-Play & Accessibility', state, project)}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block font-semibold opacity-80 mb-1">Text Size</label>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ['small', 'Small'],
+                    ['medium', 'Normal'],
+                    ['large', 'Large'],
+                    ['xlarge', 'XL'],
+                  ] as const
+                ).map(([sz, lbl]) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() =>
+                      setState((prev) => ({ ...prev, settings: { ...prev.settings, fontSize: sz } }))
+                    }
+                    className={`py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                      state.settings.fontSize === sz
+                        ? 'border-blue-500 bg-blue-600 text-white'
+                        : isDarkTheme
+                          ? 'border-slate-700 bg-slate-800/80 text-slate-200'
+                          : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {p.showReadingAutoPlay !== false && (
+              <div>
+                <label className="block font-semibold opacity-80 mb-1">Dialogue Text Speed</label>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      ['slow', 'Slow'],
+                      ['normal', 'Normal'],
+                      ['fast', 'Fast'],
+                      ['instant', 'Instant'],
+                    ] as const
+                  ).map(([sp, lbl]) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({ ...prev, settings: { ...prev.settings, textSpeed: sp } }))
+                      }
+                      className={`py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                        (state.settings.textSpeed ?? 'normal') === sp
+                          ? 'border-blue-500 bg-blue-600 text-white'
+                          : isDarkTheme
+                            ? 'border-slate-700 bg-slate-800/80 text-slate-200'
+                            : 'border-slate-300 bg-white text-slate-700'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {p.showReadingAutoPlay !== false && (
+            <div className="space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold opacity-80">Auto-Play Advance Delay</span>
+                <span className="font-mono tabular-nums opacity-75">
+                  {(state.settings.autoPlayDelaySec ?? 2.5).toFixed(1)}s
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.8}
+                max={6}
+                step={0.2}
+                value={state.settings.autoPlayDelaySec ?? 2.5}
+                onChange={(e) =>
+                  setState((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, autoPlayDelaySec: Number(e.target.value) },
+                  }))
+                }
+                className="w-full accent-blue-600 cursor-pointer"
+              />
+            </div>
+          )}
+
+          {p.showReadingContrast !== false && (
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
+              <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.settings.highContrast)}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, highContrast: e.target.checked },
+                    }))
+                  }
+                />
+                High-Contrast Mode
+              </label>
+              <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.settings.reducedMotion)}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, reducedMotion: e.target.checked },
+                    }))
+                  }
+                />
+                Reduce Motion & Particles
+              </label>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ---- SAVE SLOTS ----
+    if (widget.type === 'save_slots') {
+      const count = Math.max(1, Math.min(6, p.slotCount ?? 6));
+      return (
+        <div className={`w-full space-y-3 ${animClass}`} style={customStyle}>
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs ${
+              isDarkTheme
+                ? 'border-slate-700 bg-slate-900/75 text-slate-200'
+                : 'border-slate-200 bg-white/90 text-slate-700'
+            }`}
+          >
+            <span className="font-semibold">Offline Save Backup (Portable across devices)</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const json = exportSaveSlotsJson(saveSlots, project);
+                  const blob = new Blob([json], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-saves.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setNotice('Exported portable save backup file (.json).');
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                  isDarkTheme
+                    ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                    : 'border-slate-300 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <Download className="h-3 w-3" aria-hidden="true" />
+                Export Saves
+              </button>
+              <label
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                  isDarkTheme
+                    ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                    : 'border-slate-300 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <Upload className="h-3 w-3" aria-hidden="true" />
+                Import Saves
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const res = importSaveSlotsJson(String(reader.result || ''), project);
+                      if (!res.ok) {
+                        setNotice(res.error);
+                        return;
+                      }
+                      setSaveSlots(res.slots);
+                      setNotice('Restored offline save slots from backup file.');
+                    };
+                    reader.readAsText(file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full">
+            {Array.from({ length: count }, (_, idx) => {
+              const slotNum = idx + 1;
+              const slot = saveSlots[idx];
+              return (
+                <div
+                  key={slotNum}
+                  className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
+                    isDarkTheme ? 'border-slate-700 bg-slate-900/75' : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        Slot {slotNum}
+                      </div>
+                      {slot ? (
+                        <>
+                          <div className={`text-sm font-bold mt-0.5 ${isDarkTheme ? 'text-slate-100' : 'text-slate-900'}`}>
+                            {slot.title}
+                          </div>
+                          <div className={`text-xs mt-0.5 ${isDarkTheme ? 'text-slate-400' : 'text-slate-600'}`}>
+                            {slot.subtitle}
+                          </div>
+                          <div className="text-[11px] text-slate-400 tabular-nums mt-1">
+                            Date: {formatRealLifeDate(slot.inGameDateIso, project.dateConfig)}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-sm text-slate-400 mt-1">Empty Save Slot</div>
+                      )}
+                    </div>
+                    <HardDrive className="h-4 w-4 text-slate-400 shrink-0" aria-hidden="true" />
+                  </div>
+
+                  <div className={`flex items-center gap-2 pt-2 border-t ${isDarkTheme ? 'border-slate-800' : 'border-slate-100'}`}>
+                    {slot && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const loadedState = JSON.parse(JSON.stringify(slot.state)) as GameRuntimeState;
+                          loadedState.activeTabs = loadedState.activeTabs ?? {};
+                          loadedState.openModals = loadedState.openModals ?? {};
+                          if (p.afterLoadSceneId && project.scenes.some((s) => s.id === p.afterLoadSceneId)) {
+                            loadedState.currentSceneId = p.afterLoadSceneId;
+                          }
+                          lastSceneEnteredRef.current = null;
+                          stateRef.current = loadedState;
+                          setState(loadedState);
+                          setNotice(`Loaded Save Slot ${slotNum} (${slot.title}).`);
+                        }}
+                        className="flex-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                      >
+                        Load Slot {slotNum}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = writeSaveSlot(slotNum, stateRef.current, project);
+                        setSaveSlots(updated);
+                        setNotice(`Saved current game to Slot ${slotNum}.`);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                        isDarkTheme
+                          ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      Save Here
+                    </button>
+                    {slot && (
+                      <button
+                        type="button"
+                        aria-label={`Delete Slot ${slotNum}`}
+                        onClick={() => {
+                          const updated = deleteSaveSlot(slotNum, project);
+                          setSaveSlots(updated);
+                          setNotice(`Cleared Save Slot ${slotNum}.`);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-950/30 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // ---- AUDIO PLAYER ----
+    if (widget.type === 'audio_player') {
+      return (
+        <div
+          className={`w-full rounded-xl border divide-y ${
+            isDarkTheme
+              ? 'border-slate-700 bg-slate-900/75 divide-slate-800'
+              : 'border-slate-200 bg-white divide-slate-100'
+          } ${animClass}`}
+          style={{ borderRadius: themeRadius, ...customStyle }}
+        >
+          {project.audioTracks.map((track) => {
+            const isPlaying = state.activeTrackId === track.id;
+            return (
+              <div key={track.id} className="p-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Music className="h-4 w-4 text-blue-500 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className={`text-sm font-semibold truncate ${isDarkTheme ? 'text-slate-100' : 'text-slate-900'}`}>
+                      {track.name}
+                    </div>
+                    <div className={`text-xs ${isDarkTheme ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {track.artist} · {track.durationLabel}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isPlaying) {
+                      audioEngine.stop();
+                      setState((prev) => ({ ...prev, activeTrackId: null }));
+                    } else {
+                      audioEngine.playTrack(track);
+                      setState((prev) => ({ ...prev, activeTrackId: track.id }));
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    isPlaying
+                      ? 'bg-blue-600 text-white'
+                      : isDarkTheme
+                        ? 'border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                        : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <>
+                      <Square className="h-3 w-3" aria-hidden="true" /> Stop
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3 w-3" aria-hidden="true" /> Play
+                    </>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const formattedMoney = formatMoney(Number(state.data.variables.money ?? 0), project.monetaryConfig);
+  const formattedDate = formatRealLifeDate(state.currentDateIso, project.dateConfig);
+
+  return (
+    <div
+      data-testid="game-runtime-shell"
+      className="fixed inset-0 z-50 bg-slate-950/85 flex flex-col p-3 sm:p-5 overflow-hidden"
+    >
+      {/* Runtime Control Header */}
+      <div className="shrink-0 mx-auto w-full max-w-7xl rounded-t-xl bg-slate-900 text-white px-4 py-2 flex flex-col gap-2 border-b border-slate-800">
+        {/* Top Row: Title, Scene Jump, Language, HUD & Pinned Exit */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="font-display font-bold text-sm tracking-tight truncate">
+              {project.title}
+            </span>
+            <select
+              aria-label="Jump to scene"
+              value={currentScene?.id ?? ''}
+              onChange={(e) => {
+                lastSceneEnteredRef.current = null;
+                setState((prev) => ({ ...prev, currentSceneId: e.target.value }));
+              }}
+              className="rounded-md bg-slate-800 border border-slate-700 text-xs text-slate-100 px-2.5 py-1 max-w-[200px]"
+            >
+              {project.scenes.map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {sc.name}
+                </option>
+              ))}
+            </select>
+            {localization.languages.length > 1 && (
+              <label className="inline-flex items-center gap-1 rounded-md bg-slate-800 border border-slate-700 px-2 py-1 text-xs text-slate-200 shrink-0">
+                <Globe className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <select
+                  aria-label="Game language"
+                  value={state.settings.language ?? localization.defaultLang}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, language: e.target.value },
+                    }))
+                  }
+                  className="bg-transparent text-xs text-slate-100 focus:outline-none cursor-pointer"
+                >
+                  {localization.languages.map((l) => (
+                    <option key={l.code} value={l.code} className="text-slate-900">
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 text-xs shrink-0">
+            <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-slate-200 tabular-nums">
+              <Coins className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              {formattedMoney}
+            </span>
+            <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-slate-300 tabular-nums">
+              <Calendar className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
+              {formattedDate}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleQuickSave}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] bg-slate-800 text-slate-200 hover:bg-slate-700 font-medium cursor-pointer"
+            >
+              <HardDrive className="h-3 w-3" aria-hidden="true" />
+              Save
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetPlaytest}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] bg-slate-800 text-slate-200 hover:bg-slate-700 font-medium cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              Reset
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingWaitTimers();
+                audioEngine.stop();
+                onClose();
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] bg-white text-slate-900 font-semibold hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+              Exit
+            </button>
+          </div>
+        </div>
+
+        {/* Second Row: Viewport Presets, Speed & Inspector Drawers */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="hidden sm:inline-flex items-center gap-1 rounded-md bg-slate-800 p-0.5 border border-slate-700">
+              <Monitor className="h-3.5 w-3.5 text-slate-400 ml-1.5" aria-hidden="true" />
+              {(
+                [
+                  ['full', 'Full'],
+                  ['itch_1280', '1280×720'],
+                  ['itch_960', '960×640'],
+                  ['mobile', 'Mobile'],
+                ] as const
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPreviewFrame(id)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer ${
+                    previewFrame === id
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            <div
+              className="inline-flex items-center gap-0.5 rounded-md bg-slate-800 p-0.5 border border-slate-700"
+              title="Playtest Timer Speed (Pause / 1x / 2x)"
+            >
+              {(
+                [
+                  [0, 'Pause'],
+                  [1, '1×'],
+                  [2, '2×'],
+                ] as const
+              ).map(([sc, lbl]) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setTimerScale(sc)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 ${
+                    timerScale === sc
+                      ? sc === 0
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-blue-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {sc === 0 && <Pause className="h-3 w-3" aria-hidden="true" />}
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'accessibility' ? 'none' : 'accessibility'))}
+              title="Reading, Auto-Play & Accessibility Controls"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                activeDrawer === 'accessibility'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <Sliders className="h-3 w-3" aria-hidden="true" />
+              Aa
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'history' ? 'none' : 'history'))}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                activeDrawer === 'history'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <BookOpen className="h-3 w-3" aria-hidden="true" />
+              Log{(state.historyLog?.length ?? 0) > 0 ? ` (${state.historyLog?.length})` : ''}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'debugger' ? 'none' : 'debugger'))}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                activeDrawer === 'debugger'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <Activity className="h-3 w-3" aria-hidden="true" />
+              Events{traces.length > 0 ? ` (${traces.length})` : ''}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDrawer((d) => (d === 'data' ? 'none' : 'data'))}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                activeDrawer === 'data'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <Braces className="h-3 w-3" aria-hidden="true" />
+              State Editor
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Playable Game Viewport + Optional Right Drawer */}
+      <div
+        className="flex-1 min-h-0 mx-auto w-full max-w-7xl bg-slate-900/95 rounded-b-xl overflow-hidden flex relative"
+        style={{ maxHeight: 'calc(100vh - 116px)' }}
+      >
+        {/* Achievement / Reward Toasts */}
+        {toasts.length > 0 && (
+          <div
+            aria-live="polite"
+            className="absolute top-4 right-4 z-40 flex flex-col gap-2 w-72 pointer-events-none"
+          >
+            {toasts.map((t) => {
+              const Icon =
+                t.icon === 'star'
+                  ? Star
+                  : t.icon === 'sparkles'
+                    ? Sparkles
+                    : t.icon === 'coins'
+                      ? Coins
+                      : t.icon === 'check'
+                        ? CheckCircle2
+                        : Trophy;
+              return (
+                <div
+                  key={t.id}
+                  className="pointer-events-auto sc-anim-slide rounded-xl border border-amber-300/60 bg-slate-900 text-white px-3.5 py-3 shadow-lg flex items-start gap-2.5"
+                >
+                  <div className="h-8 w-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{t.title}</div>
+                    {t.subtitle && (
+                      <div className="text-[11px] text-slate-300 mt-0.5 leading-snug">
+                        {t.subtitle}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Dismiss toast"
+                    onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
+                    className="text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div
+          className={`flex-1 min-h-0 relative overflow-auto flex ${
+            previewFrame === 'full' ? '' : 'items-start justify-center p-4 bg-slate-950'
+          }`}
+        >
+        {/* Ambient Scene Weather & Event Particle Bursts */}
+        <ParticleOverlay
+          ambientEffect={currentScene?.weatherEffect}
+          bursts={particleBursts}
+          reducedMotion={Boolean(state.settings.reducedMotion)}
+        />
+
+        {/* Screen Flash Overlay */}
+        {flashOverlay && !state.settings.reducedMotion && (
+          <div
+            key={flashOverlay.id}
+            aria-hidden="true"
+            className="absolute inset-0 z-40 pointer-events-none sc-flash-overlay"
+            style={{
+              backgroundColor: flashOverlay.color,
+              animationDuration: `${flashOverlay.durationMs}ms`,
+            }}
+          />
+        )}
+
+          <div
+            className={`min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
+              state.settings.highContrast ? 'sc-high-contrast' : ''
+            } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${
+              previewFrame === 'full'
+                ? 'flex-1 w-full'
+                : 'rounded-xl border border-slate-700 shadow-2xl shrink-0'
+            }`}
+            style={{
+              backgroundColor: theme.backgroundColor,
+              color: theme.textColor,
+              fontFamily: `"${state.settings.fontFamily}", sans-serif`,
+              fontSize: getFontSizePx(state.settings.fontSize),
+              ...(previewFrame === 'itch_1280'
+                ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
+                : previewFrame === 'itch_960'
+                  ? { width: '960px', maxWidth: '100%', height: '640px', maxHeight: '100%' }
+                  : previewFrame === 'mobile'
+                    ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                    : {}),
+            }}
+          >
+            {notice && (
+              <div
+                role="status"
+                className="mb-4 mx-auto rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/80 px-4 py-2.5 text-xs font-medium text-blue-900 dark:text-blue-100 flex items-center justify-between gap-3"
+                style={{ maxWidth: getResolutionMaxWidth(state.settings.resolution) }}
+              >
+                <span>{notice}</span>
+                <button
+                  type="button"
+                  onClick={() => setNotice('')}
+                  className="text-blue-700 dark:text-blue-300 hover:underline shrink-0 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            <div
+              key={currentScene?.id ?? 'scene'}
+              className={`mx-auto w-full space-y-4 pb-8 ${
+                state.settings.reducedMotion ? '' : getSceneTransitionClass(currentScene?.transition)
+              }`}
+              style={{ maxWidth: getResolutionMaxWidth(state.settings.resolution) }}
+            >
+              {resolvedWidgets.map((w) => (
+                <div key={w.id} className="w-full">
+                  {renderWidget(w)}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* CG Gallery Full-Screen Lightbox */}
+        {lightboxCg && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={lightboxCg.title}
+            className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-6"
+            onClick={() => setLightboxCg(null)}
+          >
+            <div
+              className="max-w-4xl w-full rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 overflow-hidden shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold truncate">{lightboxCg.title}</div>
+                  {lightboxCg.caption && <div className="text-xs text-slate-400 truncate">{lightboxCg.caption}</div>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLightboxCg(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                  aria-label="Close CG lightbox"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="bg-black flex items-center justify-center max-h-[75vh] overflow-hidden">
+                <SafeImage
+                  src={lightboxCg.imageUrl}
+                  alt={lightboxCg.title}
+                  className="max-h-[75vh] w-auto object-contain"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Reading & Accessibility Quick Drawer */}
+        {activeDrawer === 'accessibility' && (
+          <aside
+            data-testid="accessibility-drawer"
+            className="w-80 lg:w-96 shrink-0 border-l border-slate-800 bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+                Reading & Accessibility
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('none')}
+                className="text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close accessibility drawer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+              <div>
+                <div className="font-semibold text-slate-300 mb-1.5">Text Size</div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      ['small', 'Small'],
+                      ['medium', 'Normal'],
+                      ['large', 'Large'],
+                      ['xlarge', 'XL'],
+                    ] as const
+                  ).map(([sz, lbl]) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({ ...prev, settings: { ...prev.settings, fontSize: sz } }))
+                      }
+                      className={`py-1.5 rounded-md font-semibold cursor-pointer ${
+                        state.settings.fontSize === sz
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="font-semibold text-slate-300 mb-1.5">Dialogue Text Speed</div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      ['slow', 'Slow'],
+                      ['normal', 'Normal'],
+                      ['fast', 'Fast'],
+                      ['instant', 'Instant'],
+                    ] as const
+                  ).map(([sp, lbl]) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({ ...prev, settings: { ...prev.settings, textSpeed: sp } }))
+                      }
+                      className={`py-1.5 rounded-md font-semibold cursor-pointer ${
+                        (state.settings.textSpeed ?? 'normal') === sp
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-300">Auto-Play Advance Delay</span>
+                  <span className="font-mono text-slate-400 tabular-nums">
+                    {(state.settings.autoPlayDelaySec ?? 2.5).toFixed(1)}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.8}
+                  max={6}
+                  step={0.2}
+                  value={state.settings.autoPlayDelaySec ?? 2.5}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, autoPlayDelaySec: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full accent-blue-500 cursor-pointer"
+                />
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAutoPlayDialogue((v) => !v)}
+                    className={`flex-1 py-1.5 rounded-md font-semibold cursor-pointer ${
+                      autoPlayDialogue ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Auto-Play: {autoPlayDialogue ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSkipDialogue((v) => !v)}
+                    className={`flex-1 py-1.5 rounded-md font-semibold cursor-pointer ${
+                      skipDialogue ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Skip: {skipDialogue ? 'On' : 'Off'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 space-y-2.5">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-slate-200 font-medium">High-Contrast Mode</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(state.settings.highContrast)}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, highContrast: e.target.checked },
+                      }))
+                    }
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-slate-200 font-medium">Reduce Motion & Particles</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(state.settings.reducedMotion)}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, reducedMotion: e.target.checked },
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+            </div>
+          </aside>
+        )}
+
+        {/* Interactive Playtest State Editor & JSON Inspector Drawer */}
+        {activeDrawer === 'data' && (
+          <aside
+            data-testid="state-editor-drawer"
+            className="w-80 lg:w-96 shrink-0 border-l border-slate-800 bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+                Playtest State Editor
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('none')}
+                className="text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close state editor"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="px-3 py-2 border-b border-slate-800 flex items-center gap-1 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setDataInspectorTab('editor')}
+                className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                  dataInspectorTab === 'editor' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Live Editor
+              </button>
+              <button
+                type="button"
+                data-testid="checkpoints-tab"
+                onClick={() => setDataInspectorTab('checkpoints')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                  dataInspectorTab === 'checkpoints' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Bookmark className="h-3 w-3" aria-hidden="true" />
+                Checkpoints ({checkpoints.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDataInspectorTab('json')}
+                className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                  dataInspectorTab === 'json' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Raw JSON
+              </button>
+            </div>
+
+            {dataInspectorTab === 'editor' ? (
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    <span>In-Game Date</span>
+                    <span className="font-mono text-slate-200 tabular-nums">{state.currentDateIso}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({ ...prev, currentDateIso: advanceCalendarDay(prev.currentDateIso, 1) }))
+                      }
+                      className="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer"
+                    >
+                      +1 Day
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({ ...prev, currentDateIso: advanceCalendarDay(prev.currentDateIso, 7) }))
+                      }
+                      className="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer"
+                    >
+                      +7 Days
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    Live Variables (Edit to test unlock rules)
+                  </div>
+                  {Object.entries(state.data.variables).map(([key, val]) => (
+                    <div key={key} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] text-blue-300 truncate">{key}</span>
+                        {typeof val === 'number' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = {
+                                ...state,
+                                data: {
+                                  ...state.data,
+                                  variables: { ...state.data.variables, [key]: val + 1000 },
+                                },
+                              };
+                              const autoAch = evaluateAutoAchievements(next, project);
+                              setState(autoAch.nextState);
+                              if (autoAch.toasts.length > 0) {
+                                setToasts((prev) => [...prev, ...autoAch.toasts].slice(-4));
+                              }
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-emerald-300 cursor-pointer"
+                          >
+                            +1000
+                          </button>
+                        )}
+                      </div>
+                      {typeof val === 'boolean' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = {
+                              ...state,
+                              data: {
+                                ...state.data,
+                                variables: { ...state.data.variables, [key]: !val },
+                              },
+                            };
+                            const autoAch = evaluateAutoAchievements(next, project);
+                            setState(autoAch.nextState);
+                          }}
+                          className={`px-2.5 py-1 rounded text-[11px] font-mono font-semibold cursor-pointer ${
+                            val ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {String(val)}
+                        </button>
+                      ) : (
+                        <input
+                          type={typeof val === 'number' ? 'number' : 'text'}
+                          value={String(val)}
+                          aria-label={`Edit variable ${key}`}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const parsed = typeof val === 'number' ? (raw === '' ? 0 : Number(raw)) : raw;
+                            const next = {
+                              ...state,
+                              data: {
+                                ...state.data,
+                                variables: { ...state.data.variables, [key]: parsed },
+                              },
+                            };
+                            const autoAch = evaluateAutoAchievements(next, project);
+                            setState(autoAch.nextState);
+                            if (autoAch.toasts.length > 0) {
+                              setToasts((prev) => [...prev, ...autoAch.toasts].slice(-4));
+                            }
+                          }}
+                          className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-mono text-slate-100"
+                        />
+                      )}
+                    </div>
+                  ))}
+
+                  <div className="pt-1 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={newVarName}
+                      onChange={(e) => setNewVarName(e.target.value)}
+                      placeholder="newVar"
+                      className="flex-1 min-w-0 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-mono text-slate-100"
+                    />
+                    <input
+                      type="text"
+                      value={newVarValue}
+                      onChange={(e) => setNewVarValue(e.target.value)}
+                      placeholder="value"
+                      className="w-20 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-mono text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleanKey = newVarName.trim().replace(/[^a-zA-Z0-9_]/g, '');
+                        if (!cleanKey) return;
+                        const num = Number(newVarValue);
+                        const castVal =
+                          newVarValue === 'true'
+                            ? true
+                            : newVarValue === 'false'
+                              ? false
+                              : newVarValue.trim() !== '' && Number.isFinite(num)
+                                ? num
+                                : newVarValue;
+                        setState((prev) => ({
+                          ...prev,
+                          data: {
+                            ...prev.data,
+                            variables: { ...prev.data.variables, [cleanKey]: castVal },
+                          },
+                        }));
+                        setNewVarName('');
+                        setNewVarValue('');
+                      }}
+                      className="p-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                      aria-label="Add live variable"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                {(project.achievements ?? []).length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      Achievements (Toggle Unlock)
+                    </div>
+                    {(project.achievements ?? []).map((ach) => {
+                      const unlocked = Boolean(state.unlockedAchievements?.[ach.id]);
+                      return (
+                        <div
+                          key={ach.id}
+                          className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-1.5"
+                        >
+                          <span className="text-[11px] text-slate-200 truncate">{ach.title}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setState((prev) => {
+                                const nextMap = { ...(prev.unlockedAchievements ?? {}) };
+                                if (unlocked) {
+                                  delete nextMap[ach.id];
+                                } else {
+                                  nextMap[ach.id] = new Date().toISOString();
+                                }
+                                return { ...prev, unlockedAchievements: nextMap };
+                              })
+                            }
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 cursor-pointer ${
+                              unlocked ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            }`}
+                          >
+                            {unlocked ? 'Unlocked' : 'Unlock'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : dataInspectorTab === 'checkpoints' ? (
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs" data-testid="checkpoints-panel">
+                <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3 space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-300">
+                    Pin Playtest Checkpoint
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Snapshot the exact scene, variables, dialogue node, inventory, and achievements so you can jump back here anytime while testing branches.
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      data-testid="checkpoint-name-input"
+                      value={checkpointName}
+                      onChange={(e) => setCheckpointName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const cp = createPlaytestCheckpoint(checkpointName, state, project);
+                          setCheckpoints(savePlaytestCheckpoint(project.id, cp));
+                          setCheckpointName('');
+                          setNotice(`Pinned checkpoint "${cp.name}".`);
+                        }
+                      }}
+                      placeholder={`e.g., Before ${currentScene?.name ?? 'Choice'}`}
+                      className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                    />
+                    <button
+                      type="button"
+                      data-testid="pin-checkpoint-btn"
+                      onClick={() => {
+                        const cp = createPlaytestCheckpoint(checkpointName, state, project);
+                        setCheckpoints(savePlaytestCheckpoint(project.id, cp));
+                        setCheckpointName('');
+                        setNotice(`Pinned checkpoint "${cp.name}".`);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                    >
+                      <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                      Pin
+                    </button>
+                  </div>
+                </div>
+
+                {checkpoints.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center text-[11px] text-slate-400">
+                    No playtest checkpoints pinned yet. Pin a state snapshot above to test alternate dialogue choices and endings in one click.
+                  </div>
+                ) : (
+                  <div className="space-y-2" data-testid="checkpoints-list">
+                    {checkpoints.map((cp) => (
+                      <div
+                        key={cp.id}
+                        data-testid={`checkpoint-item-${cp.id}`}
+                        className="rounded-xl border border-slate-800 bg-slate-900/80 p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-100 truncate">{cp.name}</div>
+                            <div className="text-[11px] text-blue-300 mt-0.5 truncate">
+                              Scene: {cp.sceneName}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Delete checkpoint ${cp.name}`}
+                            onClick={() => setCheckpoints(deletePlaytestCheckpoint(project.id, cp.id))}
+                            className="p-1 text-slate-500 hover:text-red-400 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+                          {cp.summary}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="restore-checkpoint-btn"
+                          onClick={() => {
+                            clearPendingWaitTimers();
+                            const restored = JSON.parse(JSON.stringify(cp.state)) as GameRuntimeState;
+                            lastSceneEnteredRef.current = restored.currentSceneId;
+                            setState(restored);
+                            setNotice(`Restored checkpoint "${cp.name}" (${cp.sceneName}).`);
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          Jump to Checkpoint
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <pre className="flex-1 overflow-auto p-4 text-[11px] font-mono leading-relaxed text-emerald-300">
+                {JSON.stringify(
+                  {
+                    currentSceneId: state.currentSceneId,
+                    currentDateIso: state.currentDateIso,
+                    variables: state.data.variables,
+                    arrays: Object.fromEntries(
+                      Object.entries(state.data.arrays).map(([k, v]) => [k, `${v.length} items`]),
+                    ),
+                    playerGroup: state.data.arrays.playerGroup ?? [],
+                    dictionaries: state.data.dictionaries,
+                    unlockedAchievements: state.unlockedAchievements ?? {},
+                    activeTabs: state.activeTabs,
+                    openModals: state.openModals,
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+            )}
+          </aside>
+        )}
+
+        {/* Live Visual Event Debugger Drawer */}
+        {activeDrawer === 'debugger' && (
+          <aside
+            data-testid="event-debugger-drawer"
+            className="w-80 lg:w-96 shrink-0 border-l border-slate-200 bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+                Visual Event Debugger
+              </span>
+              <div className="flex items-center gap-2">
+                {traces.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTraces([])}
+                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('none')}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Close event debugger"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-800/80">
+              {traces.length === 0 ? (
+                <div className="p-5 text-xs text-slate-400 leading-relaxed">
+                  Click buttons, images, list items, or press shortcut keys (like{' '}
+                  <span className="font-mono text-slate-200">Escape</span>) to watch scene and
+                  global Event Sheet rules fire in real time.
+                </div>
+              ) : (
+                traces.map((tr) => (
+                  <div key={tr.id} className="px-4 py-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span
+                        className={`font-semibold uppercase tracking-wide ${
+                          tr.scope === 'global' ? 'text-amber-400' : 'text-blue-400'
+                        }`}
+                      >
+                        {tr.scope}
+                      </span>
+                      <span className="font-mono text-slate-500 tabular-nums">{tr.timestamp}</span>
+                    </div>
+                    <div className="text-xs font-semibold text-white">{tr.eventName}</div>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-400 truncate">{tr.triggerLabel}</span>
+                      <span
+                        className={`font-mono font-semibold shrink-0 ${
+                          tr.outcome === 'ran_then'
+                            ? 'text-emerald-400'
+                            : tr.outcome === 'ran_else'
+                              ? 'text-amber-400'
+                              : 'text-slate-500'
+                        }`}
+                      >
+                        {tr.outcome === 'ran_then'
+                          ? 'PASS'
+                          : tr.outcome === 'ran_else'
+                            ? 'ELSE'
+                            : 'SKIP'}
+                      </span>
+                    </div>
+                    {tr.actionsSummary.length > 0 && (
+                      <div className="pt-1 text-[11px] font-mono text-slate-300 space-y-0.5">
+                        {tr.actionsSummary.map((act, idx) => (
+                          <div key={idx} className="truncate">
+                            → {act}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Player Dialogue Backlog & Activity History Drawer */}
+        {activeDrawer === 'history' && (
+          <aside
+            data-testid="history-log-drawer"
+            className="w-80 lg:w-96 shrink-0 border-l border-slate-200 bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+                Dialogue &amp; Activity Log
+              </span>
+              <div className="flex items-center gap-2">
+                {(state.historyLog?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setState((prev) => {
+                        const next = { ...prev, historyLog: [] };
+                        stateRef.current = next;
+                        return next;
+                      })
+                    }
+                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('none')}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Close history log"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="px-3 py-2 border-b border-slate-800 flex items-center gap-1 text-[11px]">
+              {(['all', 'dialogue', 'events'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setHistoryFilter(tab)}
+                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                    historyFilter === tab
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tab === 'all' ? 'All' : tab === 'dialogue' ? 'Dialogue' : 'Notices & Rewards'}
+                </button>
+              ))}
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-800/80">
+              {(() => {
+                const entries = (state.historyLog ?? [])
+                  .filter((e) =>
+                    historyFilter === 'all'
+                      ? true
+                      : historyFilter === 'dialogue'
+                        ? e.kind === 'dialogue' || e.kind === 'choice'
+                        : e.kind === 'notice' || e.kind === 'achievement',
+                  )
+                  .slice()
+                  .reverse();
+                if (entries.length === 0) {
+                  return (
+                    <div className="p-5 text-xs text-slate-400 leading-relaxed">
+                      Spoken dialogue lines, player choices, notifications, and unlocked achievements will appear here automatically.
+                    </div>
+                  );
+                }
+                return entries.map((entry) => (
+                  <div key={entry.id} className="px-4 py-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span
+                        className={`font-bold uppercase tracking-wide ${
+                          entry.kind === 'dialogue'
+                            ? 'text-blue-400'
+                            : entry.kind === 'choice'
+                              ? 'text-emerald-400'
+                              : entry.kind === 'achievement'
+                                ? 'text-amber-400'
+                                : 'text-slate-400'
+                        }`}
+                      >
+                        {entry.speaker || entry.kind}
+                      </span>
+                      <span className="font-mono text-slate-500 tabular-nums">{entry.timestamp}</span>
+                    </div>
+                    <p className="text-xs text-slate-200 leading-relaxed">{entry.text}</p>
+                    {entry.sceneName && (
+                      <div className="text-[10px] text-slate-500">{entry.sceneName}</div>
+                    )}
+                  </div>
+                ));
+              })()}
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

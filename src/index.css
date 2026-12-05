@@ -1,0 +1,215 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-serif: 'Lora', Georgia, serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  /* Curated Studio Color Themes via native Tailwind v4 color tokens (preserves WCAG AA contrast) */
+  html[data-studio-theme="cotton_candy"] {
+    --color-slate-50: #fdf2f8;
+    --color-slate-100: #fce7f3;
+    --color-slate-200: #f3d0e8;
+    --color-slate-300: #e5b3dc;
+    --color-slate-600: #6b3b7d;
+    --color-slate-700: #4c2360;
+    --color-slate-900: #2e1042;
+    --color-blue-50: #e0f2fe;
+    --color-blue-200: #bae6fd;
+    --color-blue-500: #ec4899;
+    --color-blue-600: #db2777;
+    --color-blue-700: #be185d;
+  }
+
+  html[data-studio-theme="velvet_gold"] {
+    --color-slate-950: #0a0908;
+    --color-slate-900: #141210;
+    --color-slate-800: #221e1a;
+    --color-slate-700: #383129;
+    --color-blue-400: #facc15;
+    --color-blue-500: #b47d17;
+    --color-blue-600: #9a6c0f;
+    --color-blue-700: #7c560b;
+    --color-blue-900: #422006;
+    --color-blue-950: #2b1806;
+  }
+
+  html[data-studio-theme="cyberpunk_volt"] {
+    --color-slate-950: #070812;
+    --color-slate-900: #101223;
+    --color-slate-800: #1b1f38;
+    --color-slate-700: #2e345c;
+    --color-blue-400: #d9ff00;
+    --color-blue-500: #c026d3;
+    --color-blue-600: #a21caf;
+    --color-blue-700: #86198f;
+    --color-blue-900: #3b0764;
+    --color-blue-950: #1f0a33;
+  }
+
+  html[data-studio-theme="paper"] {
+    --color-slate-50: #f7f3eb;
+    --color-slate-100: #eee7d8;
+    --color-slate-200: #ddd4c2;
+    --color-slate-300: #c8bca6;
+    --color-blue-600: #b45309;
+    --color-blue-500: #d97706;
+    --color-blue-700: #92400e;
+    --color-blue-50: #fef3c7;
+    --color-blue-200: #fde68a;
+  }
+
+  body {
+    font-family: var(--font-body);
+    color: var(--color-slate-900, #0f172a);
+    background-color: var(--color-slate-50, #f8fafc);
+  }
+
+  .dark body {
+    color: var(--color-slate-100, #f1f5f9);
+    background-color: var(--color-slate-950, #020617);
+    letter-spacing: 0.005em;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-code {
+  font-family: var(--font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes scFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes scSlideIn {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes scPopIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes scSlideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.sc-anim-fade {
+  animation: scFadeIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sc-anim-slide {
+  animation: scSlideIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sc-anim-pop {
+  animation: scPopIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sc-anim-slide-up {
+  animation: scSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes scShakeLight {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-3px, 2px, 0); }
+  50% { transform: translate3d(3px, -2px, 0); }
+  75% { transform: translate3d(-2px, 1px, 0); }
+}
+
+@keyframes scShakeMedium {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-6px, 4px, 0); }
+  40% { transform: translate3d(6px, -4px, 0); }
+  60% { transform: translate3d(-5px, -3px, 0); }
+  80% { transform: translate3d(4px, 3px, 0); }
+}
+
+@keyframes scShakeHeavy {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-10px, 6px, 0); }
+  30% { transform: translate3d(10px, -6px, 0); }
+  45% { transform: translate3d(-9px, -5px, 0); }
+  60% { transform: translate3d(8px, 6px, 0); }
+  75% { transform: translate3d(-5px, 3px, 0); }
+}
+
+@keyframes scScreenFlash {
+  0% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
+
+.sc-shake-light {
+  animation: scShakeLight 280ms ease-in-out both;
+}
+
+.sc-shake-medium {
+  animation: scShakeMedium 340ms ease-in-out both;
+}
+
+.sc-shake-heavy {
+  animation: scShakeHeavy 420ms ease-in-out both;
+}
+
+.sc-flash-overlay {
+  animation: scScreenFlash 320ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.sc-reduced-motion *,
+.sc-reduced-motion *::before,
+.sc-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+.sc-high-contrast {
+  filter: contrast(1.18);
+}
+
+.sc-high-contrast button,
+.sc-high-contrast input,
+.sc-high-contrast select,
+.sc-high-contrast textarea {
+  outline-offset: 2px;
+}

@@ -1,0 +1,1605 @@
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  Coins,
+  Copy,
+  Download,
+  FileCode,
+  FolderOpen,
+  Globe,
+  Palette,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  Trophy,
+  Upload,
+} from 'lucide-react';
+import { csvToLocalization, localizationToCsv } from '../engine/csvUtils';
+import { createDefaultProject } from '../engine/defaultProject';
+import {
+  exportItchIoZip,
+  exportProjectJsonFile,
+  exportStandaloneHtmlFile,
+} from '../engine/itchExporter';
+import {
+  DEFAULT_EXPORT_POLISH,
+  DEFAULT_LOCALIZATION,
+  DEFAULT_THEME_PRESETS,
+  calculateAgeFromDob,
+  formatMoney,
+  formatRealLifeDate,
+  getTodayIsoDate,
+} from '../engine/logic';
+import { type ProjectHealthReport, validateGameProject } from '../engine/projectHealth';
+import { PROJECT_TEMPLATES, createProjectFromTemplate } from '../engine/projectTemplates';
+import {
+  deleteProjectFromLibrary,
+  listSavedProjects,
+  loadProjectById,
+  parseImportedProjectJson,
+  persistProject,
+} from '../engine/storage';
+import { StorageUsageBar } from './StorageUsageBar';
+import type {
+  AchievementDef,
+  ConditionOperator,
+  ExportPolishConfig,
+  FontFamilyOption,
+  FontSizeOption,
+  GameProject,
+  GameThemeConfig,
+  ProjectSummary,
+  ProjectTemplateId,
+  ResolutionOption,
+  SfxPresetId,
+  ThemePresetId,
+} from '../engine/types';
+
+interface SystemsAndExportProps {
+  project: GameProject;
+  onUpdateProject: (updater: (prev: GameProject) => GameProject) => void;
+  onReplaceProject: (next: GameProject) => void;
+}
+
+export function SystemsAndExport({
+  project,
+  onUpdateProject,
+  onReplaceProject,
+}: SystemsAndExportProps) {
+  const [testAmount, setTestAmount] = useState<number>(1_250_000_000);
+  const [testDob, setTestDob] = useState<string>('1999-05-18');
+  const [exportStatus, setExportStatus] = useState<string>('');
+  const [busy, setBusy] = useState<boolean>(false);
+  const [savedProjects, setSavedProjects] = useState<ProjectSummary[]>(() => listSavedProjects());
+  const [newLangCode, setNewLangCode] = useState('');
+  const [newLangLabel, setNewLangLabel] = useState('');
+  const [newLocKey, setNewLocKey] = useState('');
+  const [healthReport, setHealthReport] = useState<ProjectHealthReport | null>(null);
+
+  const todayIso = getTodayIsoDate();
+  const sampleAge = calculateAgeFromDob(testDob, todayIso);
+  const theme: GameThemeConfig = project.theme ?? DEFAULT_THEME_PRESETS.light;
+  const localization = project.localization ?? DEFAULT_LOCALIZATION;
+  const exportPolish: ExportPolishConfig = {
+    ...DEFAULT_EXPORT_POLISH,
+    ...(project.exportPolish ?? {}),
+  };
+  const achievements = project.achievements ?? [];
+
+  const updateExportPolish = (patch: Partial<ExportPolishConfig>) => {
+    onUpdateProject((p) => ({
+      ...p,
+      exportPolish: {
+        ...DEFAULT_EXPORT_POLISH,
+        ...(p.exportPolish ?? {}),
+        ...patch,
+      },
+    }));
+  };
+
+  const handleUploadFavicon = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        updateExportPolish({ faviconUrl: reader.result });
+        setExportStatus(`Updated custom game favicon (${file.name}).`);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const refreshLibrary = () => setSavedProjects(listSavedProjects());
+
+  const handleDownloadZip = async () => {
+    setBusy(true);
+    setExportStatus('Bundling offline runtime and inlining artwork for itch.io...');
+    try {
+      const result = await exportItchIoZip(project);
+      setExportStatus(
+        `Downloaded ${result.filename} (${result.sizeKb} KB). Upload this ZIP directly to itch.io and check "This file will be played in the browser".`,
+      );
+    } catch {
+      setExportStatus('Export failed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadHtml = async () => {
+    setBusy(true);
+    setExportStatus('Building single-file offline HTML5 build...');
+    try {
+      const result = await exportStandaloneHtmlFile(project);
+      setExportStatus(`Downloaded ${result.filename} (${result.sizeKb} KB). Double-click to play offline in any browser.`);
+    } catch {
+      setExportStatus('Standalone HTML export failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportJson = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = parseImportedProjectJson(String(reader.result || ''));
+      if (!res.ok) {
+        setExportStatus(res.error);
+        return;
+      }
+      persistProject(res.project);
+      onReplaceProject(res.project);
+      refreshLibrary();
+      setExportStatus(`Imported project "${res.project.title}" (${res.project.scenes.length} scenes).`);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleCreateFromTemplate = (tplId: ProjectTemplateId) => {
+    const fresh = createProjectFromTemplate(tplId);
+    persistProject(fresh);
+    onReplaceProject(fresh);
+    refreshLibrary();
+    setExportStatus(`Created new offline project "${fresh.title}" from template.`);
+  };
+
+  const handleSwitchProject = (projectId: string) => {
+    if (projectId === project.id) return;
+    const loaded = loadProjectById(projectId);
+    if (loaded) {
+      onReplaceProject(loaded);
+      setExportStatus(`Switched active workspace to "${loaded.title}".`);
+    }
+  };
+
+  const handleDuplicateCurrent = () => {
+    const copy: GameProject = {
+      ...JSON.parse(JSON.stringify(project)),
+      id: `proj_copy_${Date.now().toString(36)}`,
+      title: `${project.title} (Copy)`,
+    };
+    persistProject(copy);
+    onReplaceProject(copy);
+    refreshLibrary();
+    setExportStatus(`Duplicated project as "${copy.title}".`);
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    if (projectId === project.id) return;
+    const updated = deleteProjectFromLibrary(projectId);
+    setSavedProjects(updated);
+    setExportStatus('Removed project from offline library.');
+  };
+
+  const applyThemePreset = (preset: ThemePresetId) => {
+    onUpdateProject((p) => ({
+      ...p,
+      theme: { ...DEFAULT_THEME_PRESETS[preset] },
+    }));
+  };
+
+  const updateThemeField = <K extends keyof GameThemeConfig>(key: K, value: GameThemeConfig[K]) => {
+    onUpdateProject((p) => ({
+      ...p,
+      theme: { ...(p.theme ?? DEFAULT_THEME_PRESETS.light), [key]: value },
+    }));
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Projects, Themes, Systems & itch.io Export</h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+            Switch between multiple offline games, customize your game’s visual theme, tune money & date systems, and export a standalone itch.io HTML5 package.
+          </p>
+        </div>
+
+        {exportStatus && (
+          <div role="status" className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 px-4 py-3 text-sm text-blue-900 dark:text-blue-100 flex items-center justify-between gap-3">
+            <span>{exportStatus}</span>
+            <button type="button" onClick={() => setExportStatus('')} className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline cursor-pointer">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <StorageUsageBar project={project} />
+
+        {/* Multi-Project Manager & Genre Templates */}
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <FolderOpen className="h-5 w-5 text-blue-600" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Offline Multi-Project Manager & Templates</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  All projects are stored offline in your browser. Switch projects or launch a new genre template anytime.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  exportProjectJsonFile(project);
+                  setExportStatus(`Exported editable backup "${project.title}.json" to your device.`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Backup .JSON
+              </button>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                Import .JSON
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleImportJson(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleDuplicateCurrent}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                Duplicate Project
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Saved Projects List */}
+            <div className="lg:col-span-5 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Your Saved Projects ({savedProjects.length})
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
+                {savedProjects.map((item) => {
+                  const isCurrent = item.id === project.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`px-3.5 py-2.5 flex items-center justify-between gap-2 ${
+                        isCurrent ? 'bg-blue-50/70 dark:bg-blue-950/50' : 'bg-white dark:bg-slate-900'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchProject(item.id)}
+                        className="text-left min-w-0 flex-1 cursor-pointer"
+                      >
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {item.title} {isCurrent && <span className="text-blue-700 dark:text-blue-300 font-semibold">(Active)</span>}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {item.sceneCount} scenes · {item.author}
+                        </div>
+                      </button>
+                      {!isCurrent && (
+                        <button
+                          type="button"
+                          aria-label={`Delete project ${item.title}`}
+                          onClick={() => handleDeleteProject(item.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Starter Genre Templates */}
+            <div className="lg:col-span-7 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Start New Game from Template
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {PROJECT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => handleCreateFromTemplate(tpl.id)}
+                    className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 hover:border-blue-400 p-3.5 transition-colors cursor-pointer space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{tpl.name}</span>
+                      <Plus className="h-3.5 w-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                    </div>
+                    <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">{tpl.genre}</div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">{tpl.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Per-Game Theme & Color Palette Customizer */}
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Palette className="h-5 w-5 text-blue-600" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Game Theme & Visual Palette Customizer</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Sets the base theme for Playtest and exported itch.io builds. Individual widgets can still override their own base color, text color, font, and transparency.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {(
+                [
+                  ['light', 'Clean Light'],
+                  ['dark', 'Midnight Dark'],
+                  ['warm', 'Warm Paper'],
+                  ['cotton_candy', 'Cotton Candy'],
+                  ['velvet_gold', 'Velvet Noir & Gold'],
+                  ['cyberpunk_volt', 'Cyberpunk Volt'],
+                  ['sakura', 'Sakura Bloom'],
+                  ['sunset', 'Amber Sunset'],
+                ] as const
+              ).map(([presetId, label]) => {
+                const preset = DEFAULT_THEME_PRESETS[presetId];
+                return (
+                  <button
+                    key={presetId}
+                    type="button"
+                    data-testid={`game-theme-${presetId}`}
+                    onClick={() => applyThemePreset(presetId)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer ${
+                      theme.preset === presetId
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span
+                      className="h-3 w-3 rounded-full border border-black/15 dark:border-white/25 shrink-0"
+                      style={{
+                        background: `linear-gradient(135deg, ${preset.backgroundColor} 50%, ${preset.accentColor} 50%)`,
+                      }}
+                      aria-hidden="true"
+                    />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Accent / Primary Color</span>
+                <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
+                  <input
+                    type="color"
+                    value={theme.accentColor}
+                    onChange={(e) => updateThemeField('accentColor', e.target.value)}
+                    className="h-6 w-8 rounded border-0 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">{theme.accentColor}</span>
+                </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Stage Background</span>
+                <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
+                  <input
+                    type="color"
+                    value={theme.backgroundColor}
+                    onChange={(e) => updateThemeField('backgroundColor', e.target.value)}
+                    className="h-6 w-8 rounded border-0 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">{theme.backgroundColor}</span>
+                </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Card / Panel Surface</span>
+                <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
+                  <input
+                    type="color"
+                    value={theme.surfaceColor}
+                    onChange={(e) => updateThemeField('surfaceColor', e.target.value)}
+                    className="h-6 w-8 rounded border-0 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">{theme.surfaceColor}</span>
+                </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Base Text Color</span>
+                <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
+                  <input
+                    type="color"
+                    value={theme.textColor}
+                    onChange={(e) => updateThemeField('textColor', e.target.value)}
+                    className="h-6 w-8 rounded border-0 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">{theme.textColor}</span>
+                </div>
+              </label>
+
+              <label className="space-y-1 sm:col-span-2">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Button & Card Corner Style</span>
+                <select
+                  value={theme.borderRadius}
+                  onChange={(e) => updateThemeField('borderRadius', e.target.value as GameThemeConfig['borderRadius'])}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <option value="sharp">Sharp Corners (4px)</option>
+                  <option value="rounded">Modern Rounded (12px)</option>
+                  <option value="pill">Soft Rounded (20px)</option>
+                </select>
+              </label>
+            </div>
+
+            {/* Live Mini Theme Preview */}
+            <div
+              className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3"
+              style={{
+                backgroundColor: theme.backgroundColor,
+                color: theme.textColor,
+                fontFamily: `"${project.defaultSettings.fontFamily}", sans-serif`,
+              }}
+            >
+              <div
+                className="p-4 border border-black/10 space-y-2.5"
+                style={{
+                  backgroundColor: theme.surfaceColor,
+                  borderRadius:
+                    theme.borderRadius === 'sharp'
+                      ? '4px'
+                      : theme.borderRadius === 'pill'
+                        ? '20px'
+                        : '12px',
+                }}
+              >
+                <div className="text-xs font-bold uppercase tracking-wide opacity-65">
+                  Theme Preview · {project.title}
+                </div>
+                <div className="text-sm font-bold">Welcome to your playable scene!</div>
+                <div className="flex items-center gap-2 pt-1">
+                  <span
+                    className="inline-block px-3.5 py-1.5 text-xs font-semibold text-white"
+                    style={{
+                      backgroundColor: theme.accentColor,
+                      borderRadius:
+                        theme.borderRadius === 'sharp'
+                          ? '4px'
+                          : theme.borderRadius === 'pill'
+                            ? '999px'
+                            : '8px',
+                    }}
+                  >
+                    Primary Action
+                  </span>
+                  <span className="text-xs opacity-75">Secondary Text</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* itch.io Export Studio */}
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Host on itch.io (Offline HTML5 Exporter)</h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+                Packages your entire game—all {project.scenes.length} scenes, custom widget colors/fonts/opacity, themes, assets, audio, global & scene event sheets, save slots, and settings—into a self-contained ZIP with zero external servers.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleDownloadZip}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {busy ? 'Packaging...' : 'Download itch.io ZIP'}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleDownloadHtml}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <FileCode className="h-4 w-4" aria-hidden="true" />
+                Download Offline HTML
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <div>
+              <label htmlFor="exp-title" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Game Title
+              </label>
+              <input
+                id="exp-title"
+                type="text"
+                value={project.title}
+                onChange={(e) => onUpdateProject((p) => ({ ...p, title: e.target.value }))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label htmlFor="exp-author" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Creator / Studio Name
+              </label>
+              <input
+                id="exp-author"
+                type="text"
+                value={project.author}
+                onChange={(e) => onUpdateProject((p) => ({ ...p, author: e.target.value }))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label htmlFor="exp-w" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                itch.io Viewport Width (px)
+              </label>
+              <input
+                id="exp-w"
+                type="number"
+                value={project.itchWidth}
+                onChange={(e) => onUpdateProject((p) => ({ ...p, itchWidth: Number(e.target.value) || 1280 }))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="exp-h" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                itch.io Viewport Height (px)
+              </label>
+              <input
+                id="exp-h"
+                type="number"
+                value={project.itchHeight}
+                onChange={(e) => onUpdateProject((p) => ({ ...p, itchHeight: Number(e.target.value) || 720 }))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm tabular-nums"
+              />
+            </div>
+          </div>
+
+          {/* itch.io Embed Polish: Custom Favicon, Splash Screen & Aspect-Ratio Fit */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  itch.io Embed Polish (Favicon, Launch Splash Screen &amp; Aspect-Ratio Fit)
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                  Customize browser tab branding, lock iframe aspect ratio, and add a click-to-start splash screen that cleanly unlocks Web Audio.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label htmlFor="exp-aspect" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Iframe Aspect-Ratio Scaling
+                </label>
+                <select
+                  id="exp-aspect"
+                  value={exportPolish.aspectRatioMode}
+                  onChange={(e) =>
+                    updateExportPolish({
+                      aspectRatioMode: e.target.value as ExportPolishConfig['aspectRatioMode'],
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2"
+                >
+                  <option value="responsive">Responsive (Fill Available Space)</option>
+                  <option value="16:9">Locked 16:9 Widescreen Letterbox</option>
+                  <option value="4:3">Locked 4:3 Classic Letterbox</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="exp-favicon" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Custom Game Favicon / Icon
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="exp-favicon"
+                    value={exportPolish.faviconUrl?.startsWith('asset:') ? exportPolish.faviconUrl : ''}
+                    onChange={(e) => {
+                      if (e.target.value) updateExportPolish({ faviconUrl: e.target.value });
+                    }}
+                    className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-xs"
+                  >
+                    <option value="">Default Icon</option>
+                    {(project.imageAssets ?? []).map((a) => (
+                      <option key={a.id} value={`asset:${a.id}`}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0">
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    Icon
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadFavicon(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-col justify-end">
+                <label className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={exportPolish.splashEnabled}
+                    onChange={(e) => updateExportPolish({ splashEnabled: e.target.checked })}
+                  />
+                  Enable Click-to-Start Splash Screen
+                </label>
+              </div>
+            </div>
+
+            {exportPolish.splashEnabled && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Splash Title</label>
+                  <input
+                    type="text"
+                    value={exportPolish.splashTitle ?? ''}
+                    onChange={(e) => updateExportPolish({ splashTitle: e.target.value })}
+                    placeholder={project.title}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Splash Subtitle</label>
+                  <input
+                    type="text"
+                    value={exportPolish.splashSubtitle ?? ''}
+                    onChange={(e) => updateExportPolish({ splashSubtitle: e.target.value })}
+                    placeholder="Click below to start with audio enabled."
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Start Button Label</label>
+                  <input
+                    type="text"
+                    value={exportPolish.splashButtonLabel ?? 'Start Game'}
+                    onChange={(e) => updateExportPolish({ splashButtonLabel: e.target.value })}
+                    placeholder="Start Game"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Pre-Export Project Health Checker */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">Pre-Export Project Health Checker</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Scans for broken scene links, missing audio/image assets, unreachable scenes, broken dialogue nodes, and missing localization keys.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHealthReport(validateGameProject(project))}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Check for Issues
+              </button>
+            </div>
+
+            {healthReport && (
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {healthReport.issues.length === 0 ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    All checks passed! Zero broken links, missing assets, or unreachable scenes—your project is ready for itch.io.
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                      <span className="text-red-700 dark:text-red-300">{healthReport.errorCount} Errors</span>
+                      <span className="text-amber-700 dark:text-amber-300">{healthReport.warningCount} Warnings</span>
+                      <span className="text-slate-600 dark:text-slate-400">{healthReport.infoCount} Info</span>
+                    </div>
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                      {healthReport.issues.map((issue) => (
+                        <div
+                          key={issue.id}
+                          className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
+                            issue.severity === 'error'
+                              ? 'border-red-200 dark:border-red-800 bg-red-50/80 text-red-900'
+                              : issue.severity === 'warning'
+                                ? 'border-amber-200 dark:border-amber-800 bg-amber-50/80 text-amber-900 dark:text-amber-100'
+                                : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <div className="font-semibold">
+                              [{issue.category}] {issue.title}
+                            </div>
+                            <div className="text-[11px] opacity-85">{issue.detail}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const name = exportProjectJsonFile(project);
+                setExportStatus(`Saved editable project backup: ${name}`);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Save Project JSON Backup
+            </button>
+
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              Import Project JSON
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleImportJson(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() => {
+                const starter = createDefaultProject();
+                persistProject(starter);
+                onReplaceProject(starter);
+                refreshLibrary();
+                setExportStatus('Restored the default 13-scene starter project.');
+              }}
+              className="ml-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 font-medium cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reset Starter Project
+            </button>
+          </div>
+        </section>
+
+        {/* Built-In Achievements & Quest Tracker */}
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Achievements &amp; Quest Tracker</h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Define milestones with an auto-unlock condition—they trigger a reward toast &amp; SFX automatically the first time a player reaches them, and appear in any <strong>Achievements &amp; Quests</strong> widget.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const newAch: AchievementDef = {
+                  id: `ach_${Date.now().toString(36)}`,
+                  title: `New Milestone ${achievements.length + 1}`,
+                  description: 'Describe how the player unlocks this reward.',
+                  category: 'achievement',
+                  icon: 'trophy',
+                  sfxPreset: 'sfx_levelup',
+                  condition: {
+                    id: `ac_${Date.now().toString(36)}`,
+                    leftPath: 'variables.money',
+                    operator: 'gte',
+                    rightValue: '1000',
+                  },
+                };
+                onUpdateProject((p) => ({
+                  ...p,
+                  achievements: [...(p.achievements ?? []), newAch],
+                }));
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add Achievement / Quest
+            </button>
+          </div>
+
+          {achievements.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              No achievements or quests defined yet. Click <strong>Add Achievement / Quest</strong> to create your first milestone.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {achievements.map((ach) => {
+                const updateAch = (patch: Partial<AchievementDef>) => {
+                  onUpdateProject((p) => ({
+                    ...p,
+                    achievements: (p.achievements ?? []).map((a) => (a.id === ach.id ? { ...a, ...patch } : a)),
+                  }));
+                };
+                return (
+                  <div
+                    key={ach.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/60 p-4 space-y-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="Category"
+                        value={ach.category}
+                        onChange={(e) => updateAch({ category: e.target.value as 'achievement' | 'quest' })}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 font-semibold"
+                      >
+                        <option value="achievement">Achievement</option>
+                        <option value="quest">Quest</option>
+                      </select>
+                      <input
+                        type="text"
+                        aria-label="Achievement title"
+                        value={ach.title}
+                        onChange={(e) => updateAch({ title: e.target.value })}
+                        placeholder="Title"
+                        className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-semibold"
+                      />
+                      <select
+                        aria-label="Unlock SFX"
+                        value={ach.sfxPreset ?? 'sfx_levelup'}
+                        onChange={(e) => updateAch({ sfxPreset: e.target.value as SfxPresetId })}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
+                      >
+                        <option value="sfx_levelup">SFX: Level-Up</option>
+                        <option value="sfx_coin">SFX: Coin Chime</option>
+                        <option value="sfx_click">SFX: Click</option>
+                        <option value="sfx_whoosh">SFX: Whoosh</option>
+                      </select>
+                      <label className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={!!ach.secret}
+                          onChange={(e) => updateAch({ secret: e.target.checked })}
+                        />
+                        Secret
+                      </label>
+                      <button
+                        type="button"
+                        aria-label={`Delete achievement ${ach.title}`}
+                        onClick={() =>
+                          onUpdateProject((p) => ({
+                            ...p,
+                            achievements: (p.achievements ?? []).filter((a) => a.id !== ach.id),
+                          }))
+                        }
+                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={ach.description}
+                        onChange={(e) => updateAch({ description: e.target.value })}
+                        placeholder="Description shown to players"
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                      />
+                      <input
+                        type="text"
+                        value={ach.rewardText ?? ''}
+                        onChange={(e) => updateAch({ rewardText: e.target.value })}
+                        placeholder="Reward subtitle (optional, e.g. Unlocks VIP Badge)"
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
+                      <span className="font-semibold text-slate-600 dark:text-slate-400">Auto-Unlock WHEN:</span>
+                      <input
+                        type="text"
+                        value={ach.condition?.leftPath ?? ''}
+                        onChange={(e) =>
+                          updateAch({
+                            condition: {
+                              id: ach.condition?.id ?? `ac_${ach.id}`,
+                              leftPath: e.target.value,
+                              operator: ach.condition?.operator ?? 'gte',
+                              rightValue: ach.condition?.rightValue ?? '1',
+                            },
+                          })
+                        }
+                        placeholder="variables.money or arrays.playerGroup"
+                        className="flex-1 min-w-[160px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                      <select
+                        value={ach.condition?.operator ?? 'gte'}
+                        onChange={(e) =>
+                          updateAch({
+                            condition: {
+                              id: ach.condition?.id ?? `ac_${ach.id}`,
+                              leftPath: ach.condition?.leftPath ?? '',
+                              operator: e.target.value as ConditionOperator,
+                              rightValue: ach.condition?.rightValue ?? '1',
+                            },
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
+                      >
+                        <option value="gte">&gt;= (at least)</option>
+                        <option value="equals">== (equals)</option>
+                        <option value="array_length_gte">array count &gt;=</option>
+                        <option value="not_empty">is not empty</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={ach.condition?.rightValue ?? ''}
+                        onChange={(e) =>
+                          updateAch({
+                            condition: {
+                              id: ach.condition?.id ?? `ac_${ach.id}`,
+                              leftPath: ach.condition?.leftPath ?? '',
+                              operator: ach.condition?.operator ?? 'gte',
+                              rightValue: e.target.value,
+                            },
+                          })
+                        }
+                        placeholder="Target value"
+                        className="w-32 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Monetary System & Real-Life Date System */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Monetary System */}
+          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Coins className="h-5 w-5 text-blue-600" aria-hidden="true" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Monetary Abbreviation System</h2>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Automatically abbreviates large amounts (such as 1 Billion → $1.00B) once they cross your chosen threshold.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs">
+              <div className="sm:col-span-3">
+                <label htmlFor="mon-sym" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Currency
+                </label>
+                <input
+                  id="mon-sym"
+                  type="text"
+                  maxLength={5}
+                  value={project.monetaryConfig.currencySymbol}
+                  onChange={(e) =>
+                    onUpdateProject((p) => ({
+                      ...p,
+                      monetaryConfig: { ...p.monetaryConfig, currencySymbol: e.target.value },
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-6">
+                <label htmlFor="mon-thresh" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Abbreviate Starting At
+                </label>
+                <select
+                  id="mon-thresh"
+                  value={project.monetaryConfig.abbreviationThreshold}
+                  onChange={(e) =>
+                    onUpdateProject((p) => ({
+                      ...p,
+                      monetaryConfig: { ...p.monetaryConfig, abbreviationThreshold: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                >
+                  <option value={1_000}>1,000 (1K)</option>
+                  <option value={1_000_000}>1,000,000 (1M)</option>
+                  <option value={1_000_000_000}>1,000,000,000 (1B)</option>
+                  <option value={1_000_000_000_000}>1,000,000,000,000 (1T)</option>
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <label htmlFor="mon-dec" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Decimals
+                </label>
+                <input
+                  id="mon-dec"
+                  type="number"
+                  min={0}
+                  max={3}
+                  value={project.monetaryConfig.decimals}
+                  onChange={(e) =>
+                    onUpdateProject((p) => ({
+                      ...p,
+                      monetaryConfig: {
+                        ...p.monetaryConfig,
+                        decimals: Math.min(3, Math.max(0, Number(e.target.value))),
+                      },
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={project.monetaryConfig.abbreviateEnabled}
+                onChange={(e) =>
+                  onUpdateProject((p) => ({
+                    ...p,
+                    monetaryConfig: { ...p.monetaryConfig, abbreviateEnabled: e.target.checked },
+                  }))
+                }
+                className="accent-blue-600 h-4 w-4"
+              />
+              Enable automatic abbreviation above threshold
+            </label>
+
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="mon-test" className="font-semibold text-slate-700 dark:text-slate-300">
+                  Live Formatter Tester
+                </label>
+                <span className="font-mono text-base font-bold text-blue-700 dark:text-blue-300 tabular-nums" data-testid="money-preview">
+                  {formatMoney(testAmount, project.monetaryConfig)}
+                </span>
+              </div>
+              <input
+                id="mon-test"
+                type="number"
+                value={testAmount}
+                onChange={(e) => setTestAmount(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm tabular-nums"
+              />
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                {[
+                  ['950M', 950_000_000],
+                  ['1.25B', 1_250_000_000],
+                  ['48.7B', 48_700_000_000],
+                  ['2.4T', 2_400_000_000_000],
+                ].map(([label, val]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setTestAmount(val as number)}
+                    className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Test {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Real-Life Date System */}
+          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-blue-600" aria-hidden="true" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Real-Life Date & Calendar System</h2>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Synchronizes your game calendar to the player’s real-world date, computes real ages from Date of Birth, and stamps every activity log.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label htmlFor="date-mode" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Calendar Mode
+                </label>
+                <select
+                  id="date-mode"
+                  value={project.dateConfig.mode}
+                  onChange={(e) =>
+                    onUpdateProject((p) => ({
+                      ...p,
+                      dateConfig: { ...p.dateConfig, mode: e.target.value as 'realtime' | 'calendar' },
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                >
+                  <option value="realtime">Sync to Real-World Clock</option>
+                  <option value="calendar">Real Calendar (Custom Start Date)</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="date-fmt" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Display Format
+                </label>
+                <select
+                  id="date-fmt"
+                  value={project.dateConfig.format}
+                  onChange={(e) =>
+                    onUpdateProject((p) => ({
+                      ...p,
+                      dateConfig: {
+                        ...p.dateConfig,
+                        format: e.target.value as 'MMM D, YYYY' | 'YYYY-MM-DD' | 'full',
+                      },
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                >
+                  <option value="MMM D, YYYY">Dec 4, 2026</option>
+                  <option value="YYYY-MM-DD">2026-12-04</option>
+                  <option value="full">Friday, December 4, 2026</option>
+                </select>
+              </div>
+            </div>
+
+            {project.dateConfig.mode === 'calendar' && (
+              <div className="text-xs">
+                <label htmlFor="date-start" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Starting Calendar Date
+                </label>
+                <input
+                  id="date-start"
+                  type="date"
+                  value={project.dateConfig.startDateIso}
+                  onChange={(e) =>
+                    onUpdateProject((p) => ({
+                      ...p,
+                      dateConfig: { ...p.dateConfig, startDateIso: e.target.value },
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
+            )}
+
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-400">Current Real-Life Date Preview</span>
+                <strong className="text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+                  {formatRealLifeDate(
+                    project.dateConfig.mode === 'realtime' ? todayIso : project.dateConfig.startDateIso,
+                    project.dateConfig,
+                  )}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <label htmlFor="dob-test" className="text-slate-600 dark:text-slate-400">
+                  Test Player DOB Age Calc
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="dob-test"
+                    type="date"
+                    value={testDob}
+                    onChange={(e) => setTestDob(e.target.value)}
+                    className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs tabular-nums"
+                  />
+                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                    {sampleAge !== null ? `${sampleAge} yrs` : '—'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Multi-Language & Localization Table */}
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Globe className="h-5 w-5 text-blue-600" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Multi-Language & Localization Table</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Use <code className="font-mono text-blue-700 dark:text-blue-300">{'{{t:key}}'}</code> inside any Text, Button, Dialogue, or Choice widget. Players can switch languages live in Playtest or Settings.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <input
+                type="text"
+                aria-label="New language code"
+                value={newLangCode}
+                onChange={(e) => setNewLangCode(e.target.value)}
+                placeholder="Code (es)"
+                className="w-28 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 font-mono"
+              />
+              <input
+                type="text"
+                aria-label="New language name"
+                value={newLangLabel}
+                onChange={(e) => setNewLangLabel(e.target.value)}
+                placeholder="Language name (e.g. Español)"
+                className="w-52 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const code = newLangCode.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+                  const label = newLangLabel.trim() || code.toUpperCase();
+                  if (!code || localization.languages.some((l) => l.code === code)) return;
+                  onUpdateProject((p) => {
+                    const loc = p.localization ?? DEFAULT_LOCALIZATION;
+                    return {
+                      ...p,
+                      localization: {
+                        ...loc,
+                        languages: [...loc.languages, { code, label }],
+                      },
+                    };
+                  });
+                  setNewLangCode('');
+                  setNewLangLabel('');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Add Language
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const csv = localizationToCsv(localization);
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${project.id || 'game'}-localization.csv`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+                  setExportStatus('Exported Localization Table to CSV (open in Excel or Google Sheets).');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Export CSV
+              </button>
+              <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                Import CSV
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const res = csvToLocalization(String(reader.result || ''), localization);
+                      if (!res.ok) {
+                        setExportStatus(`Localization CSV error: ${res.error}`);
+                        return;
+                      }
+                      onUpdateProject((p) => ({ ...p, localization: res.localization }));
+                      setExportStatus(`Imported ${res.importedRows} translation rows from CSV.`);
+                    };
+                    reader.readAsText(file);
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                  <th className="px-3 py-2.5 font-semibold w-44">Key / Token</th>
+                  {localization.languages.map((lang) => (
+                    <th key={lang.code} className="px-3 py-2.5 font-semibold min-w-[160px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>
+                          {lang.label} <span className="font-mono text-[10px] text-slate-400">({lang.code})</span>
+                        </span>
+                        {localization.languages.length > 1 && lang.code !== localization.defaultLang && (
+                          <button
+                            type="button"
+                            aria-label={`Remove language ${lang.label}`}
+                            onClick={() =>
+                              onUpdateProject((p) => {
+                                const loc = p.localization ?? DEFAULT_LOCALIZATION;
+                                return {
+                                  ...p,
+                                  localization: {
+                                    ...loc,
+                                    languages: loc.languages.filter((l) => l.code !== lang.code),
+                                  },
+                                };
+                              })
+                            }
+                            className="text-slate-400 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </th>
+                  ))}
+                  <th className="px-2 py-2.5 w-10" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {Object.entries(localization.entries).map(([key, row]) => (
+                  <tr key={key} className="bg-white dark:bg-slate-900">
+                    <td className="px-3 py-2 align-middle">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(`{{t:${key}}}`).catch(() => {});
+                          setExportStatus(`Copied "{{t:${key}}}" — paste into any Text, Button, or Dialogue widget.`);
+                        }}
+                        title="Click to copy template token"
+                        className="font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:underline cursor-pointer text-left"
+                      >
+                        {`{{t:${key}}}`}
+                      </button>
+                    </td>
+                    {localization.languages.map((lang) => (
+                      <td key={lang.code} className="px-2 py-1.5">
+                        <input
+                          type="text"
+                          aria-label={`${key} (${lang.code})`}
+                          value={row[lang.code] ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            onUpdateProject((p) => {
+                              const loc = p.localization ?? DEFAULT_LOCALIZATION;
+                              return {
+                                ...p,
+                                localization: {
+                                  ...loc,
+                                  entries: {
+                                    ...loc.entries,
+                                    [key]: { ...(loc.entries[key] ?? {}), [lang.code]: val },
+                                  },
+                                },
+                              };
+                            });
+                          }}
+                          className="w-full rounded border border-slate-200 dark:border-slate-800 focus:border-blue-500 px-2 py-1 text-xs"
+                        />
+                      </td>
+                    ))}
+                    <td className="px-2 py-1.5 text-right">
+                      <button
+                        type="button"
+                        aria-label={`Delete key ${key}`}
+                        onClick={() =>
+                          onUpdateProject((p) => {
+                            const loc = p.localization ?? DEFAULT_LOCALIZATION;
+                            const nextEntries = { ...loc.entries };
+                            delete nextEntries[key];
+                            return { ...p, localization: { ...loc, entries: nextEntries } };
+                          })
+                        }
+                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <input
+              type="text"
+              aria-label="New translation key"
+              value={newLocKey}
+              onChange={(e) => setNewLocKey(e.target.value)}
+              placeholder="New key (e.g. dlg_greeting)"
+              className="w-60 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const key = newLocKey.trim().replace(/[^a-zA-Z0-9_.-]/g, '');
+                if (!key || localization.entries[key]) return;
+                onUpdateProject((p) => {
+                  const loc = p.localization ?? DEFAULT_LOCALIZATION;
+                  const blankRow: Record<string, string> = {};
+                  loc.languages.forEach((l) => {
+                    blankRow[l.code] = '';
+                  });
+                  return {
+                    ...p,
+                    localization: {
+                      ...loc,
+                      entries: { ...loc.entries, [key]: blankRow },
+                    },
+                  };
+                });
+                setNewLocKey('');
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add Translation Key
+            </button>
+          </div>
+        </section>
+
+        {/* Default Game Settings */}
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Sliders className="h-5 w-5 text-blue-600" aria-hidden="true" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Default Player Settings</h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            <div>
+              <label htmlFor="def-res" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Default Screen Resolution
+              </label>
+              <select
+                id="def-res"
+                value={project.defaultSettings.resolution}
+                onChange={(e) =>
+                  onUpdateProject((p) => ({
+                    ...p,
+                    defaultSettings: { ...p.defaultSettings, resolution: e.target.value as ResolutionOption },
+                  }))
+                }
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+              >
+                <option value="fit">Fit Window</option>
+                <option value="1024x768">1024 × 768</option>
+                <option value="1280x720">1280 × 720</option>
+                <option value="1600x900">1600 × 900</option>
+                <option value="1920x1080">1920 × 1080</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="def-fsize" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Default Font Size
+              </label>
+              <select
+                id="def-fsize"
+                value={project.defaultSettings.fontSize}
+                onChange={(e) =>
+                  onUpdateProject((p) => ({
+                    ...p,
+                    defaultSettings: { ...p.defaultSettings, fontSize: e.target.value as FontSizeOption },
+                  }))
+                }
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+              >
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="def-ffam" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Default Font Type
+              </label>
+              <select
+                id="def-ffam"
+                value={project.defaultSettings.fontFamily}
+                onChange={(e) =>
+                  onUpdateProject((p) => ({
+                    ...p,
+                    defaultSettings: { ...p.defaultSettings, fontFamily: e.target.value as FontFamilyOption },
+                  }))
+                }
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+              >
+                <optgroup label="Built-In Fonts">
+                  <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                  <option value="DM Sans">DM Sans</option>
+                  <option value="Lora">Lora (Serif)</option>
+                  <option value="JetBrains Mono">JetBrains Mono</option>
+                </optgroup>
+                {(project.customFonts ?? []).length > 0 && (
+                  <optgroup label="Uploaded Custom Fonts">
+                    {(project.customFonts ?? []).map((f) => (
+                      <option key={f.id} value={f.fontFamily}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="def-lang" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Default Language
+              </label>
+              <select
+                id="def-lang"
+                value={project.defaultSettings.language ?? localization.defaultLang}
+                onChange={(e) =>
+                  onUpdateProject((p) => ({
+                    ...p,
+                    defaultSettings: { ...p.defaultSettings, language: e.target.value },
+                    localization: p.localization
+                      ? { ...p.localization, defaultLang: e.target.value }
+                      : { ...DEFAULT_LOCALIZATION, defaultLang: e.target.value },
+                  }))
+                }
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+              >
+                {localization.languages.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
