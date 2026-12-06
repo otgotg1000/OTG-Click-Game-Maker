@@ -106,6 +106,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   show_notice: 'Show Notification Message',
   show_toast: 'Show Achievement / Reward Toast',
   floating_text: 'Spawn Floating Click Text (+10 Gold!)',
+  set_game_theme: 'Switch Game Color Theme',
 };
 
 const COMMON_KEYS = [
@@ -310,6 +311,8 @@ export function EventSheetEditor({
                       defaults.floatingTextExpr = act.floatingTextExpr || '+10';
                       defaults.floatingColor = act.floatingColor || '#22c55e';
                       defaults.floatingSize = act.floatingSize || 'md';
+                    } else if (nextType === 'set_game_theme') {
+                      defaults.themeId = act.themeId || project.gameThemes?.[0]?.id || 'dark';
                     }
                     updateAction(act.id, defaults);
                   }}
@@ -1350,6 +1353,44 @@ export function EventSheetEditor({
                   <option value="sm">Small</option>
                   <option value="md">Medium</option>
                   <option value="lg">Large (Punchy)</option>
+                </select>
+              </div>
+            )}
+
+            {act.type === 'set_game_theme' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  Target Theme:
+                </label>
+                <select
+                  aria-label="Target Game Color Theme"
+                  value={act.themeId ?? ''}
+                  onChange={(e) => updateAction(act.id, { themeId: e.target.value })}
+                  className="flex-1 min-w-[200px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <option value="">Project Default Theme</option>
+                  {(project.gameThemes ?? []).length > 0 && (
+                    <optgroup label="Project Saved Themes">
+                      {(project.gameThemes ?? []).map((gt) => (
+                        <option key={gt.id} value={gt.id}>
+                          {gt.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Built-In Theme Presets">
+                    <option value="dark">Midnight Dark</option>
+                    <option value="light">Clean Light</option>
+                    <option value="warm">Warm Paper</option>
+                    <option value="cyberpunk_volt">Cyberpunk Volt</option>
+                    <option value="velvet_gold">Velvet Noir & Gold</option>
+                    <option value="cotton_candy">Cotton Candy</option>
+                    <option value="sakura">Sakura Bloom</option>
+                    <option value="sunset">Amber Sunset</option>
+                    <option value="neon">Neon Cyan</option>
+                    <option value="forest">Forest Emerald</option>
+                    <option value="ocean">Deep Ocean</option>
+                  </optgroup>
                 </select>
               </div>
             )}

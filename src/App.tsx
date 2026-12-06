@@ -131,6 +131,27 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Ensure built-in Google Fonts (including Inter & Space Grotesk) are loaded even after PWA updates
+  useEffect(() => {
+    const linkId = 'otg-builtin-google-fonts';
+    const hasSpaceGrotesk = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).some((el) =>
+      (el.getAttribute('href') || '').includes('Space+Grotesk'),
+    );
+    if (!hasSpaceGrotesk && !document.getElementById(linkId)) {
+      const link = document.createElement('link');
+      link.id = linkId;
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap';
+      document.head.appendChild(link);
+    }
+    if (typeof document !== 'undefined' && 'fonts' in document && project.defaultSettings?.fontFamily) {
+      const fam = project.defaultSettings.fontFamily;
+      void document.fonts.load(`400 16px "${fam}"`).catch(() => {});
+      void document.fonts.load(`700 16px "${fam}"`).catch(() => {});
+    }
+  }, [project.defaultSettings?.fontFamily]);
+
   // Inject uploaded offline Custom Fonts via @font-face so Editor & Playtest render them live
   useEffect(() => {
     const fonts = project.customFonts ?? [];

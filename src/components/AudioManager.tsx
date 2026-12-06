@@ -756,7 +756,7 @@ export function AudioManager({ project, onUpdateProject }: AudioManagerProps) {
 
               {customFonts.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No custom fonts uploaded yet. Built-in fonts (Plus Jakarta Sans, DM Sans, Lora, JetBrains Mono) are always available; upload a font file above to add your own typography.
+                  No custom fonts uploaded yet. Built-in fonts (Plus Jakarta Sans, DM Sans, Inter, Space Grotesk, Lora, JetBrains Mono) are always available; upload a font file above to add your own typography.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

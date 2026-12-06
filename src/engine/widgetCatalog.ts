@@ -622,7 +622,7 @@ export const WIDGET_CATALOG: WidgetTemplate[] = [
         chartSourcePath: 'arrays.scoutMembers.0',
         chartKeys: 'vocal,dance,charisma,teamwork,stamina',
         chartMax: 100,
-        chartColor: '#2563eb',
+        chartColor: '',
         opacity: 100,
         visible: true,
       },
@@ -706,9 +706,9 @@ export const WIDGET_CATALOG: WidgetTemplate[] = [
   },
   {
     type: 'reading_controls',
-    label: 'Reading & Accessibility',
+    label: 'Reading Controls & Accessibility',
     category: 'Inputs & Controls',
-    description: 'Player controls for text speed, font size, auto-play delay, high contrast, and reduced motion.',
+    description: 'All-in-one player controls for volume, resolution, font type, color theme, text size, text speed, auto-play, high contrast, and reduced motion.',
     isContainer: false,
     create: () => ({
       id: uid('reading'),
@@ -716,6 +716,8 @@ export const WIDGET_CATALOG: WidgetTemplate[] = [
       name: 'Reading & Accessibility',
       props: {
         readingTitle: 'Reading, Auto-Play & Accessibility',
+        showReadingAudio: true,
+        showReadingDisplay: true,
         showReadingAutoPlay: true,
         showReadingContrast: true,
         opacity: 100,

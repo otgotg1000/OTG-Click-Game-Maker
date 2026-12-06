@@ -1,6 +1,8 @@
 export type BuiltInFontFamily =
   | 'Plus Jakarta Sans'
   | 'DM Sans'
+  | 'Inter'
+  | 'Space Grotesk'
   | 'Lora'
   | 'JetBrains Mono';
 
@@ -39,6 +41,7 @@ export type ResolutionOption = 'fit' | '1024x768' | '1280x720' | '1600x900' | '1
 
 export type SceneTransitionType = 'none' | 'fade' | 'slide' | 'pop';
 export type WidgetAnimationType = 'none' | 'fade' | 'pop' | 'slide-up';
+export type HoverAnimationType = 'none' | 'lift_zoom' | 'zoom' | 'lift' | 'glow';
 
 export type ThemePresetId =
   | 'light'
@@ -76,6 +79,12 @@ export interface GameThemeConfig {
   surfaceColor: string;
   textColor: string;
   borderRadius: 'sharp' | 'rounded' | 'pill';
+}
+
+export interface NamedGameTheme {
+  id: string;
+  name: string;
+  theme: GameThemeConfig;
 }
 
 export interface ImageAsset {
@@ -334,6 +343,7 @@ export interface WidgetProps {
   maxHeight?: number;
   visible?: boolean;
   enterAnimation?: WidgetAnimationType;
+  hoverEffect?: HoverAnimationType;
 
   // Tabs & Modal & Spacer
   tabLabels?: string[];
@@ -402,10 +412,11 @@ export interface WidgetProps {
   dataSource?: string;
   filterKey?: string;
   filterEqualsExpr?: string;
-  itemLayout?: 'card' | 'row' | 'compact';
+  itemLayout?: 'card' | 'row' | 'compact' | 'portrait_card';
   itemColumns?: number;
   itemTitleKey?: string;
   itemSubtitleKey?: string;
+  itemBadgeKey?: string;
   itemMetaKey?: string;
   itemImageKey?: string;
   itemQtyKey?: string;
@@ -459,6 +470,8 @@ export interface WidgetProps {
 
   // Player Reading & Accessibility Controls
   readingTitle?: string;
+  showReadingAudio?: boolean;
+  showReadingDisplay?: boolean;
   showReadingAutoPlay?: boolean;
   showReadingContrast?: boolean;
 
@@ -564,7 +577,8 @@ export type EventActionType =
   | 'reset_game'
   | 'show_toast'
   | 'show_notice'
-  | 'floating_text';
+  | 'floating_text'
+  | 'set_game_theme';
 
 export interface EventAction {
   id: string;
@@ -625,6 +639,8 @@ export interface EventAction {
   setActiveSpeaker?: boolean;
   achievementId?: string;
   scriptId?: string;
+  // Multi-theme switching
+  themeId?: string;
   startNodeId?: string;
 }
 
@@ -697,6 +713,7 @@ export interface GameSettings {
   autoPlayDelaySec?: number;
   highContrast?: boolean;
   reducedMotion?: boolean;
+  activeThemeId?: string;
 }
 
 export interface EventTraceEntry {
@@ -774,6 +791,7 @@ export interface GameProject {
   exportPolish?: ExportPolishConfig;
   offlineProgress?: OfflineProgressConfig;
   theme: GameThemeConfig;
+  gameThemes?: NamedGameTheme[];
   data: UniversalDataStore;
   audioTracks: AudioTrack[];
   monetaryConfig: MonetaryConfig;

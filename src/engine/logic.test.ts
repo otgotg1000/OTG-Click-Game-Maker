@@ -4,6 +4,7 @@ import { createDefaultProject } from './defaultProject';
 import {
   advanceCalendarDay,
   applyOfflineProgressToState,
+  BUILT_IN_FONTS,
   calculateAgeFromDob,
   calculateOfflineProgress,
   clampHotspotRect,
@@ -24,17 +25,25 @@ import {
   formatMoney,
   formatRealLifeDate,
   getArrayFieldKeys,
+  getContrastTextColor,
+  getFontSizeScale,
   getGameScreenFrameConfig,
+  getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getProjectThemes,
   getTypewriterMsForSpeed,
+  HOVER_ANIMATION_OPTIONS,
+  isDarkGameTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
   moveItemInList,
   removeFieldFromArrayRecords,
+  resolveActiveGameTheme,
   resolveLocalizedText,
+  resolveSelectWidgetOptions,
   resolveTemplateString,
   triggerAllEvents,
   triggerSceneEvents,
@@ -1260,6 +1269,118 @@ test('Portrait RPG Clicker & Card Collector templates configure expected gamepla
   assert.equal(cardsHtml.includes('user-scalable=no'), false);
   assert.equal(cardsHtml.includes('touch-action: manipulation'), false);
   assert.ok(cardsHtml.includes('if (false) { try { if (navigator.vibrate) navigator.vibrate(14);'));
+});
+
+test('getHoverEffectClass maps all hover animation presets and standalone HTML embeds Portrait Photo Card + hover CSS parity', () => {
+  assert.equal(HOVER_ANIMATION_OPTIONS.length, 5);
+  assert.equal(getHoverEffectClass(undefined), '');
+  assert.equal(getHoverEffectClass('none'), '');
+  assert.equal(getHoverEffectClass('lift_zoom'), 'sc-hover-lift-zoom');
+  assert.equal(getHoverEffectClass('zoom'), 'sc-hover-zoom');
+  assert.equal(getHoverEffectClass('lift'), 'sc-hover-lift');
+  assert.equal(getHoverEffectClass('glow'), 'sc-hover-glow');
+
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push({
+    id: 'w_portrait_showcase',
+    type: 'data_list',
+    name: 'Portrait Photo Showcase',
+    props: {
+      dataSource: 'arrays.scoutMembers',
+      itemLayout: 'portrait_card',
+      itemColumns: 4,
+      itemImageKey: 'photo',
+      itemBadgeKey: 'role',
+      itemTitleKey: 'name',
+      itemSubtitleKey: 'bio',
+      itemMetaKey: 'agency',
+      itemActionLabel: 'Read profile',
+      hoverEffect: 'lift_zoom',
+    },
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('.portrait-card'));
+  assert.ok(html.includes('.sc-hover-lift-zoom'));
+  assert.ok(html.includes('.sc-hover-img'));
+  assert.ok(html.includes('.sc-hover-cta-arrow'));
+  assert.ok(html.includes('portrait_card'));
+  assert.ok(html.includes('itemBadgeKey'));
+});
+
+test('Inter & Space Grotesk built-in fonts, auto-contrast Cyberpunk Volt button ink, multi-theme switching, and slower hover export parity work cleanly', () => {
+  const fontValues = BUILT_IN_FONTS.map((f) => f.value);
+  assert.ok(fontValues.includes('Inter'));
+  assert.ok(fontValues.includes('Space Grotesk'));
+
+  // Bright accents like Cyberpunk Volt lime (#d9ff00) & Velvet Gold (#eab308) get crisp dark text
+  assert.equal(getContrastTextColor(DEFAULT_THEME_PRESETS.cyberpunk_volt.accentColor), '#0f172a');
+  assert.equal(getContrastTextColor(DEFAULT_THEME_PRESETS.velvet_gold.accentColor), '#0f172a');
+  assert.equal(getContrastTextColor(DEFAULT_THEME_PRESETS.light.accentColor), '#ffffff');
+  assert.equal(isDarkGameTheme(DEFAULT_THEME_PRESETS.cyberpunk_volt), true);
+  assert.equal(isDarkGameTheme(DEFAULT_THEME_PRESETS.light), false);
+
+  // Multi-theme storage, resolution, and set_game_theme event action
+  const project = createDefaultProject();
+  project.gameThemes = [
+    { id: 'thm_dark', name: 'Midnight Dark', theme: { ...DEFAULT_THEME_PRESETS.dark } },
+    { id: 'thm_volt', name: 'Cyberpunk Volt', theme: { ...DEFAULT_THEME_PRESETS.cyberpunk_volt } },
+    { id: 'thm_light', name: 'Clean Light', theme: { ...DEFAULT_THEME_PRESETS.light } },
+  ];
+  assert.equal(getProjectThemes(project).length, 3);
+  assert.equal(resolveActiveGameTheme(project, 'thm_volt').accentColor, '#d9ff00');
+  assert.equal(resolveActiveGameTheme(project, 'Clean Light').backgroundColor, '#f1f5f9');
+
+  const state = createInitialRuntimeState(project);
+  const events: GameEvent[] = [
+    {
+      id: 'ev_theme_switch',
+      name: 'Switch to Volt',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_volt' },
+      conditions: [],
+      actions: [{ id: 'at1', type: 'set_game_theme', themeId: 'thm_volt' }],
+    },
+  ];
+  const res = triggerAllEvents(events, [], 'on_widget_click', { widgetId: 'btn_volt' }, state, project);
+  assert.equal(res.nextState.settings.activeThemeId, 'thm_volt');
+  assert.equal(resolveActiveGameTheme(project, res.nextState.settings.activeThemeId).preset, 'cyberpunk_volt');
+
+  // Standalone HTML embeds Google Fonts (Inter + Space Grotesk), slower hover timings, auto-contrast ink, and dynamic theme switching
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('family=Inter'));
+  assert.ok(html.includes('Space+Grotesk'));
+  assert.ok(html.includes('520ms cubic-bezier(0.16,1,0.3,1)'));
+  assert.ok(html.includes('720ms cubic-bezier(0.16,1,0.3,1)'));
+  assert.ok(html.includes('getContrastInk('));
+  assert.ok(html.includes('syncActiveTheme()'));
+  assert.ok(html.includes('data-a11y-theme'));
+  assert.ok(html.includes('--sc-accent'));
+  assert.ok(html.includes('--sc-track'));
+  assert.ok(html.includes('var(--sc-accent'));
+  assert.ok(html.includes('--sc-font-scale'));
+  assert.ok(html.includes('data-a11y-font'));
+  assert.ok(html.includes('data-a11y-res'));
+  assert.ok(html.includes('data-a11y-vol'));
+  assert.equal(getFontSizeScale('small'), 0.875);
+  assert.equal(getFontSizeScale('medium'), 1);
+  assert.equal(getFontSizeScale('large'), 1.2);
+  assert.equal(getFontSizeScale('xlarge'), 1.38);
+
+  // Legacy saved settings.fontFamily dropdowns automatically include Inter, Space Grotesk, and custom fonts
+  const legacyOpts = [
+    { label: 'Plus Jakarta Sans', value: 'Plus Jakarta Sans' },
+    { label: 'DM Sans', value: 'DM Sans' },
+    { label: 'Lora (Serif)', value: 'Lora' },
+    { label: 'JetBrains Mono', value: 'JetBrains Mono' },
+  ];
+  project.customFonts = [{ id: 'cf1', name: 'PixelRetro', fontFamily: 'PixelRetro', format: 'woff2', dataUrl: 'data:font/woff2;base64,AA==' }];
+  const mergedFontOpts = resolveSelectWidgetOptions('settings.fontFamily', legacyOpts, project);
+  const mergedVals = mergedFontOpts.map((o) => o.value);
+  assert.ok(mergedVals.includes('Inter'));
+  assert.ok(mergedVals.includes('Space Grotesk'));
+  assert.ok(mergedVals.includes('PixelRetro'));
+  assert.equal(mergedFontOpts.find((o) => o.value === 'Lora')?.label, 'Lora (Serif)');
 });
 
 

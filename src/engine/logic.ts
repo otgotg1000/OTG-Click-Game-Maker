@@ -1,5 +1,6 @@
 import type {
   AchievementDef,
+  BuiltInFontFamily,
   ConditionOperator,
   DataRecord,
   DateConfig,
@@ -17,6 +18,7 @@ import type {
   GameThemeConfig,
   LocalizationConfig,
   MonetaryConfig,
+  NamedGameTheme,
   OfflineProgressConfig,
   PrimitiveValue,
   SceneWidget,
@@ -27,6 +29,15 @@ import type {
   WeightedChoiceDef,
   WidgetProps,
 } from './types';
+
+export const BUILT_IN_FONTS: Array<{ value: BuiltInFontFamily; label: string; styleHint: string }> = [
+  { value: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans', styleHint: 'Display' },
+  { value: 'DM Sans', label: 'DM Sans', styleHint: 'Clean UI' },
+  { value: 'Inter', label: 'Inter', styleHint: 'Modern UI' },
+  { value: 'Space Grotesk', label: 'Space Grotesk', styleHint: 'Geometric Tech' },
+  { value: 'Lora', label: 'Lora', styleHint: 'Editorial Serif' },
+  { value: 'JetBrains Mono', label: 'JetBrains Mono', styleHint: 'Monospace' },
+];
 
 export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   faviconUrl: '',
@@ -361,6 +372,148 @@ export const DEFAULT_THEME_PRESETS: Record<ThemePresetId, GameThemeConfig> = {
     borderRadius: 'sharp',
   },
 };
+
+export const THEME_PRESET_LABELS: Record<ThemePresetId, string> = {
+  light: 'Clean Light',
+  dark: 'Midnight Dark',
+  warm: 'Warm Paper',
+  neon: 'Neon Cyan',
+  forest: 'Forest Emerald',
+  ocean: 'Deep Ocean',
+  sakura: 'Sakura Bloom',
+  sunset: 'Amber Sunset',
+  cotton_candy: 'Cotton Candy',
+  velvet_gold: 'Velvet Noir & Gold',
+  cyberpunk_volt: 'Cyberpunk Volt',
+};
+
+function parseHexColorRgb(hex: string): [number, number, number] | null {
+  const clean = String(hex || '').trim().replace(/^#/, '');
+  if (clean.length === 3 && /^[0-9a-f]{3}$/i.test(clean)) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  if (clean.length === 6 && /^[0-9a-f]{6}$/i.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+function getRelativeLuminance(hex: string): number | null {
+  const rgb = parseHexColorRgb(hex);
+  if (!rgb) return null;
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(rgb[0]) + 0.7152 * toLinear(rgb[1]) + 0.0722 * toLinear(rgb[2]);
+}
+
+/**
+ * Returns WCAG-legible foreground ink ('#0f172a' or '#ffffff') for any solid background hex color.
+ * Fixes bright accents like Cyberpunk Volt lime (#d9ff00) or Velvet Gold (#eab308) automatically.
+ */
+export function getContrastTextColor(hexColor: string): '#0f172a' | '#ffffff' {
+  const lum = getRelativeLuminance(hexColor);
+  if (lum === null) return '#ffffff';
+  return lum > 0.42 ? '#0f172a' : '#ffffff';
+}
+
+export function isDarkGameTheme(theme: GameThemeConfig): boolean {
+  const lum = getRelativeLuminance(theme.backgroundColor);
+  if (lum !== null) return lum < 0.35;
+  return (
+    theme.preset === 'dark' ||
+    theme.preset === 'neon' ||
+    theme.preset === 'forest' ||
+    theme.preset === 'ocean' ||
+    theme.preset === 'sunset' ||
+    theme.preset === 'velvet_gold' ||
+    theme.preset === 'cyberpunk_volt'
+  );
+}
+
+export function getProjectThemes(project: GameProject): NamedGameTheme[] {
+  if (Array.isArray(project.gameThemes) && project.gameThemes.length > 0) {
+    return project.gameThemes;
+  }
+  const base = project.theme ?? DEFAULT_THEME_PRESETS.dark;
+  return [
+    {
+      id: base.preset || 'default',
+      name: THEME_PRESET_LABELS[base.preset] || 'Default Theme',
+      theme: base,
+    },
+  ];
+}
+
+export function resolveActiveGameTheme(
+  project: GameProject,
+  activeThemeId?: string,
+): GameThemeConfig {
+  const base = project.theme ?? DEFAULT_THEME_PRESETS.dark;
+  const key = (activeThemeId ?? '').trim();
+  if (!key) return base;
+  const saved = (project.gameThemes ?? []).find(
+    (t) => t.id === key || t.name.toLowerCase() === key.toLowerCase(),
+  );
+  if (saved) return saved.theme;
+  if (key in DEFAULT_THEME_PRESETS) {
+    return DEFAULT_THEME_PRESETS[key as ThemePresetId];
+  }
+  return base;
+}
+
+export function getFontSizeScale(size?: string): number {
+  if (size === 'small') return 0.875;
+  if (size === 'large') return 1.2;
+  if (size === 'xlarge') return 1.38;
+  return 1;
+}
+
+export function resolveSelectWidgetOptions(
+  bindPath: string | undefined,
+  configuredOptions: Array<{ label: string; value: string }> | undefined,
+  project: GameProject,
+): Array<{ label: string; value: string }> {
+  const base = configuredOptions ?? [];
+  if ((bindPath ?? '').trim() !== 'settings.fontFamily') {
+    return base;
+  }
+  const customLabelByValue = new Map<string, string>();
+  for (const opt of base) {
+    const key = opt.value.trim().toLowerCase();
+    if (key && opt.label) customLabelByValue.set(key, opt.label);
+  }
+  const seen = new Set<string>();
+  const merged: Array<{ label: string; value: string }> = [];
+  const pushUnique = (value: string, label: string) => {
+    const key = value.trim().toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    merged.push({ value, label });
+  };
+  for (const f of BUILT_IN_FONTS) {
+    const key = f.value.toLowerCase();
+    pushUnique(f.value, customLabelByValue.get(key) || `${f.label} (${f.styleHint})`);
+  }
+  for (const cf of project.customFonts ?? []) {
+    if (cf.fontFamily) {
+      pushUnique(cf.fontFamily, `${cf.name || cf.fontFamily} (Custom)`);
+    }
+  }
+  for (const opt of base) {
+    pushUnique(opt.value, opt.label || opt.value);
+  }
+  return merged;
+}
 
 // ============================================================
 // Monetary & Real-Life Date Pure Formatters
@@ -1094,6 +1247,8 @@ function summarizeAction(action: EventAction): string {
       return `Notice`;
     case 'floating_text':
       return `Floating Text: ${action.floatingTextExpr ?? '+1'}`;
+    case 'set_game_theme':
+      return `Switch Theme → ${action.themeId ?? 'default'}`;
     default:
       return action.type;
   }
@@ -1725,6 +1880,18 @@ export function executeEventActions(
             size: action.floatingSize ?? 'md',
           });
         }
+        break;
+      }
+
+      case 'set_game_theme': {
+        const targetId = resolveTemplateString(action.themeId ?? '', nextState, project, ctx).trim();
+        nextState = {
+          ...nextState,
+          settings: {
+            ...nextState.settings,
+            activeThemeId: targetId || undefined,
+          },
+        };
         break;
       }
     }
@@ -2794,6 +2961,33 @@ export function applyOfflineProgressToState(
     },
   };
 }
+
+export const HOVER_ANIMATION_OPTIONS: Array<{
+  id: import('./types').HoverAnimationType;
+  label: string;
+}> = [
+  { id: 'none', label: 'None' },
+  { id: 'lift_zoom', label: 'Lift + Photo Zoom + Glow (Showcase)' },
+  { id: 'zoom', label: 'Smooth Photo Zoom' },
+  { id: 'lift', label: 'Card Lift + Shadow' },
+  { id: 'glow', label: 'Accent Border Glow' },
+];
+
+export function getHoverEffectClass(effect?: import('./types').HoverAnimationType): string {
+  switch (effect) {
+    case 'lift_zoom':
+      return 'sc-hover-lift-zoom';
+    case 'zoom':
+      return 'sc-hover-zoom';
+    case 'lift':
+      return 'sc-hover-lift';
+    case 'glow':
+      return 'sc-hover-glow';
+    default:
+      return '';
+  }
+}
+
 
 
 

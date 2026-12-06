@@ -46,14 +46,21 @@ import {
   extractChartData,
   formatMoney,
   formatRealLifeDate,
+  getContrastTextColor,
+  getFontSizeScale,
+  getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getProjectThemes,
   getTypewriterMsForSpeed,
+  isDarkGameTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
+  resolveActiveGameTheme,
   resolvePathValue,
+  resolveSelectWidgetOptions,
   resolveTemplateString,
   setPathValue,
   triggerAllEvents,
@@ -116,12 +123,7 @@ function getResolutionMaxWidth(res: GameRuntimeState['settings']['resolution']):
   }
 }
 
-function getFontSizePx(size: GameRuntimeState['settings']['fontSize']): string {
-  if (size === 'small') return '13.5px';
-  if (size === 'large') return '17.5px';
-  if (size === 'xlarge') return '20px';
-  return '15px';
-}
+// Proportional font scale is applied via CSS custom property --sc-font-scale on .sc-stage-root.
 
 function getSurfaceClasses(surface?: string, isDarkTheme = false): string {
   switch (surface) {
@@ -230,7 +232,7 @@ function getCustomWidgetStyle(p: SceneWidget['props']): React.CSSProperties {
     ...(p.borderRadiusPx != null ? { borderRadius: `${p.borderRadiusPx}px` } : {}),
     ...(p.shadow && p.shadow !== 'none' ? { boxShadow: shadowMap[p.shadow] } : {}),
     ...(p.textAlign ? { textAlign: p.textAlign } : {}),
-    ...(p.fontSizePx ? { fontSize: `${p.fontSizePx}px` } : {}),
+    ...(p.fontSizePx ? { fontSize: `calc(${p.fontSizePx}px * var(--sc-font-scale, 1))` } : {}),
     ...(p.fontWeight ? { fontWeight: p.fontWeight } : {}),
   };
 }
@@ -323,8 +325,8 @@ function CountdownTimerWidget({
             <button
               type="button"
               onClick={() => setRunning(true)}
-              className="px-2 py-0.5 rounded text-xs font-semibold text-white cursor-pointer"
-              style={{ backgroundColor: accentColor }}
+              className="px-2 py-0.5 rounded text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: accentColor, color: getContrastTextColor(accentColor) }}
             >
               Start
             </button>
@@ -332,7 +334,10 @@ function CountdownTimerWidget({
         </div>
       </div>
       {showProgressBar && (
-        <div className="h-2 w-full rounded-full bg-slate-200/80 overflow-hidden">
+        <div
+          className="h-2 w-full rounded-full overflow-hidden"
+          style={{ backgroundColor: 'color-mix(in srgb, currentColor 16%, transparent)' }}
+        >
           <div
             className="h-full rounded-full transition-all duration-500"
             style={{ width: `${pct}%`, backgroundColor: accentColor }}
@@ -489,12 +494,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [achFilterByWidget, setAchFilterByWidget] = useState<Record<string, 'all' | 'achievement' | 'quest'>>({});
   const [offlineReward, setOfflineReward] = useState<OfflineProgressResult | null>(null);
 
-  const theme = project.theme ?? DEFAULT_THEME_PRESETS.dark;
-  const isDarkTheme =
-    theme.preset === 'dark' ||
-    theme.preset === 'neon' ||
-    theme.preset === 'velvet_gold' ||
-    theme.preset === 'cyberpunk_volt';
+  const theme = resolveActiveGameTheme(project, state.settings.activeThemeId);
+  const isDarkTheme = isDarkGameTheme(theme);
+  const accentInk = getContrastTextColor(theme.accentColor);
+  const themeBorder = `color-mix(in srgb, ${theme.textColor} ${isDarkTheme ? '18%' : '14%'}, transparent)`;
+  const themeTrack = `color-mix(in srgb, ${theme.textColor} 16%, transparent)`;
+  const themeAccentSoft = `color-mix(in srgb, ${theme.accentColor} 16%, transparent)`;
+  const availableThemes = useMemo(() => getProjectThemes(project), [project]);
   const themeRadius = getThemeRadiusPx(theme.borderRadius);
   const localization = project.localization ?? DEFAULT_LOCALIZATION;
 
@@ -1236,12 +1242,22 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       return (
         <div
-          className={`w-full rounded-xl border border-slate-200 overflow-hidden ${animClass}`}
-          style={{ backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius, ...customStyle }}
+          className={`w-full rounded-xl border overflow-hidden ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderColor: themeBorder,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
         >
           <div
             role="tablist"
-            className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-3 pt-2"
+            className="flex flex-wrap items-center gap-1 border-b px-3 pt-2"
+            style={{
+              borderColor: themeBorder,
+              backgroundColor: `color-mix(in srgb, ${theme.backgroundColor} 55%, ${theme.surfaceColor})`,
+            }}
           >
             {Array.from({ length: tabCount }, (_, idx) => {
               const tabLabel = labels[idx] ?? kids[idx]?.name ?? `Tab ${idx + 1}`;
@@ -1259,10 +1275,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       activeTabs: { ...prev.activeTabs, [widget.id]: idx },
                     }));
                   }}
-                  className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+                  style={
                     isSelected
-                      ? 'border-blue-600 text-blue-700 bg-white rounded-t-md'
-                      : 'border-transparent text-slate-600 hover:text-slate-900'
+                      ? {
+                          borderBottomColor: theme.accentColor,
+                          color: theme.accentColor,
+                          backgroundColor: theme.surfaceColor,
+                        }
+                      : {
+                          borderBottomColor: 'transparent',
+                          color: theme.textColor,
+                        }
+                  }
+                  className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+                    isSelected ? 'rounded-t-md' : 'opacity-70 hover:opacity-100'
                   }`}
                 >
                   {tabLabel}
@@ -1293,9 +1319,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           aria-label={p.modalTitle || widget.name}
           className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4"
         >
-          <div className="sc-anim-pop w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
-              <h3 className="text-sm font-bold text-slate-900">{p.modalTitle || widget.name}</h3>
+          <div
+            className="sc-anim-pop w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden"
+            style={{
+              backgroundColor: theme.surfaceColor,
+              color: theme.textColor,
+              borderColor: themeBorder,
+              borderRadius: themeRadius,
+            }}
+          >
+            <div
+              className="px-5 py-3.5 border-b flex items-center justify-between gap-3"
+              style={{ borderColor: themeBorder }}
+            >
+              <h3 className="text-sm font-bold">{p.modalTitle || widget.name}</h3>
               <button
                 type="button"
                 aria-label="Close popup"
@@ -1305,7 +1342,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     openModals: { ...prev.openModals, [widget.id]: false },
                   }))
                 }
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="p-1 rounded-md opacity-70 hover:opacity-100 cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1551,19 +1588,25 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         p.buttonVariant === 'danger'
           ? 'bg-red-600 text-white hover:bg-red-700 border border-transparent'
           : p.buttonVariant === 'secondary'
-            ? isDarkTheme
-              ? 'bg-slate-800 text-slate-100 border border-slate-600 hover:bg-slate-700'
-              : 'bg-white text-slate-900 border border-slate-300 hover:bg-slate-50'
+            ? 'border hover:brightness-95'
             : p.buttonVariant === 'ghost'
-              ? isDarkTheme
-                ? 'bg-transparent text-slate-200 hover:bg-slate-800 border border-transparent'
-                : 'bg-transparent text-slate-700 hover:bg-slate-100 border border-transparent'
-              : 'text-white border border-transparent hover:brightness-95';
+              ? 'bg-transparent hover:brightness-95 border border-transparent'
+              : 'border border-transparent hover:brightness-95';
 
-      const defaultPrimaryBg =
+      const defaultPrimaryBg: React.CSSProperties =
         (!p.buttonVariant || p.buttonVariant === 'primary') && !p.bgColor
-          ? { backgroundColor: theme.accentColor }
-          : {};
+          ? { backgroundColor: theme.accentColor, color: p.textColor || accentInk }
+          : !p.buttonVariant || p.buttonVariant === 'primary'
+            ? { color: p.textColor || getContrastTextColor(p.bgColor || theme.accentColor) }
+            : p.buttonVariant === 'secondary'
+              ? {
+                  backgroundColor: p.bgColor || theme.surfaceColor,
+                  color: p.textColor || theme.textColor,
+                  borderColor: p.borderColor || themeBorder,
+                }
+              : p.buttonVariant === 'ghost'
+                ? { color: p.textColor || theme.textColor }
+                : {};
 
       const handleBtnClick = () => {
         if (isDisabled) return;
@@ -1628,6 +1671,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const radiusCss = getImageRadiusCss(p.rounded, 'xl');
       const fitCss = getImageObjectFitCss(p.imageFit, 'cover');
       const posCss = getImageObjectPositionCss(p.imagePosition, 'center');
+      const hoverClass = getHoverEffectClass(p.hoverEffect);
 
       const imgEl = (
         <div
@@ -1635,14 +1679,22 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           data-image-rounded={p.rounded ?? 'xl'}
           data-image-fit={fitCss}
           data-image-position={p.imagePosition ?? 'center'}
-          className="overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
-          style={{ ...aspectStyle, borderRadius: radiusCss, ...customStyle }}
+          data-hover-effect={p.hoverEffect ?? 'none'}
+          className={`overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0 ${hoverClass}`}
+          style={
+            {
+              ...aspectStyle,
+              borderRadius: radiusCss,
+              '--sc-hover-accent': theme.accentColor,
+              ...customStyle,
+            } as React.CSSProperties
+          }
         >
           <SafeImage
             src={resolvedSrc}
             alt={p.alt || widget.name}
             style={{ objectFit: fitCss, objectPosition: posCss }}
-            className="h-full w-full"
+            className={`h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
           />
         </div>
       );
@@ -1654,7 +1706,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             aria-label={p.alt || widget.name}
             onClick={() => handleWidgetClick(widget)}
             onMouseEnter={hoverHandler}
-            className={`group relative inline-block text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${getRoundedClass(p.rounded)} hover:ring-2 hover:ring-blue-500 transition-all cursor-pointer ${animClass}`}
+            className={`group relative inline-block text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${getRoundedClass(p.rounded)} cursor-pointer ${animClass}`}
           >
             {imgEl}
           </button>
@@ -1721,8 +1773,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               </span>
             )}
           </div>
-          <div className={`h-2.5 w-full rounded-full overflow-hidden ${isDarkTheme ? 'bg-slate-700' : 'bg-slate-200'}`}>
+          <div
+            className="h-2.5 w-full rounded-full overflow-hidden"
+            style={{ backgroundColor: themeTrack }}
+          >
             <div
+              data-testid="progress-bar-fill"
               className="h-full rounded-full transition-all duration-300"
               style={{ width: `${pct}%`, backgroundColor: theme.accentColor }}
             />
@@ -1748,11 +1804,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             placeholder={p.placeholder}
             value={String(currentVal ?? '')}
             onChange={(e) => handleInputChange(widget, e.target.value)}
-            className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-              isDarkTheme
-                ? 'border-slate-600 bg-slate-900 text-slate-100 placeholder:text-slate-500'
-                : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
-            }`}
+            style={{
+              backgroundColor: theme.surfaceColor,
+              color: theme.textColor,
+              borderColor: themeBorder,
+            }}
+            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
           />
         </div>
       );
@@ -1773,7 +1830,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             type="checkbox"
             checked={checked}
             onChange={(e) => handleInputChange(widget, e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 accent-blue-600 cursor-pointer"
+            style={{ accentColor: theme.accentColor }}
+            className="h-4 w-4 rounded cursor-pointer"
           />
           <span>{p.fieldLabel || widget.name}</span>
         </label>
@@ -1794,15 +1852,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               return (
                 <label
                   key={opt.value}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
+                  style={
                     selected
-                      ? isDarkTheme
-                        ? 'border-blue-500 bg-blue-950/60 text-blue-200'
-                        : 'border-blue-500 bg-blue-50 text-blue-800'
-                      : isDarkTheme
-                        ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
+                      ? {
+                          borderColor: theme.accentColor,
+                          backgroundColor: themeAccentSoft,
+                          color: theme.textColor,
+                        }
+                      : {
+                          borderColor: themeBorder,
+                          backgroundColor: theme.surfaceColor,
+                          color: theme.textColor,
+                        }
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors"
                 >
                   <input
                     type="radio"
@@ -1810,7 +1873,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     value={opt.value}
                     checked={selected}
                     onChange={() => handleInputChange(widget, opt.value)}
-                    className="accent-blue-600"
+                    style={{ accentColor: theme.accentColor }}
                   />
                   <span>{opt.label}</span>
                 </label>
@@ -1824,6 +1887,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'select') {
       const currentVal = p.bindPath ? resolvePathValue(p.bindPath, state, project) : '';
       const inputId = `rt-${widget.id}`;
+      const resolvedOptions = resolveSelectWidgetOptions(p.bindPath, p.options, project);
       return (
         <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
           {p.fieldLabel && (
@@ -1835,13 +1899,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             id={inputId}
             value={String(currentVal ?? '')}
             onChange={(e) => handleInputChange(widget, e.target.value)}
-            className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-              isDarkTheme
-                ? 'border-slate-600 bg-slate-900 text-slate-100'
-                : 'border-slate-300 bg-white text-slate-900'
-            }`}
+            style={{
+              backgroundColor: theme.surfaceColor,
+              color: theme.textColor,
+              borderColor: themeBorder,
+            }}
+            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
           >
-            {(p.options ?? []).map((opt) => (
+            {resolvedOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
@@ -1870,7 +1935,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             step={p.step ?? 1}
             value={currentVal}
             onChange={(e) => handleInputChange(widget, Number(e.target.value))}
-            className="w-full accent-blue-600 cursor-pointer"
+            style={{ accentColor: theme.accentColor }}
+            className="w-full cursor-pointer"
           />
         </div>
       );
@@ -1893,14 +1959,124 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const cols = Math.max(2, Math.min(6, p.itemColumns ?? 4));
       const gridCols =
         cols === 2
-          ? 'grid-cols-2'
+          ? 'grid-cols-1 sm:grid-cols-2'
           : cols === 3
-            ? 'grid-cols-2 sm:grid-cols-3'
+            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
             : cols === 5
               ? 'grid-cols-2 sm:grid-cols-5'
               : cols === 6
                 ? 'grid-cols-3 sm:grid-cols-6'
-                : 'grid-cols-2 sm:grid-cols-4';
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+
+      const isPortraitCard = p.itemLayout === 'portrait_card';
+      const effectiveHover = p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none');
+      const hoverClass = getHoverEffectClass(effectiveHover);
+
+      if (isPortraitCard) {
+        const aspectClass =
+          p.imageOrientation === 'landscape'
+            ? 'aspect-video'
+            : p.imageOrientation === 'square'
+              ? 'aspect-square'
+              : 'aspect-[3/4]';
+        const gFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const gPos = getImageObjectPositionCss(
+          p.imagePosition ?? (p.imageOrientation === 'landscape' ? 'center' : 'top'),
+          'top',
+        );
+        return (
+          <div className={`grid w-full gap-4 ${gridCols} ${animClass}`} style={customStyle}>
+            {items.map((item, idx) => {
+              const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = p.itemSubtitleKey ? String(item[p.itemSubtitleKey] ?? '') : '';
+              const badge = p.itemBadgeKey ? String(item[p.itemBadgeKey] ?? '') : '';
+              const rawMeta = p.itemMetaKey ? item[p.itemMetaKey] : undefined;
+              const metaText = rawMeta != null && String(rawMeta).trim() !== '' ? String(rawMeta) : '';
+              const imgRaw = p.itemImageKey ? String(item[p.itemImageKey] ?? '') : '';
+              const imgSrc = imgRaw ? resolveTemplateString(imgRaw, state, project) : '';
+              const qty = p.itemQtyKey ? item[p.itemQtyKey] : undefined;
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid="runtime-portrait-card"
+                  data-hover-effect={effectiveHover}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={
+                    {
+                      backgroundColor: p.bgColor || theme.surfaceColor,
+                      color: p.textColor || theme.textColor,
+                      borderRadius: themeRadius,
+                      '--sc-hover-accent': theme.accentColor,
+                    } as React.CSSProperties
+                  }
+                  className={`group relative overflow-hidden rounded-2xl border text-left flex flex-col cursor-pointer ${
+                    isDarkTheme ? 'border-slate-800/90' : 'border-slate-200/90'
+                  } ${hoverClass}`}
+                >
+                  <div className={`relative w-full overflow-hidden bg-slate-900/40 shrink-0 ${aspectClass}`}>
+                    {imgSrc ? (
+                      <SafeImage
+                        src={imgSrc}
+                        alt={title}
+                        style={{ objectFit: gFit, objectPosition: gPos }}
+                        className="h-full w-full sc-hover-img"
+                      />
+                    ) : (
+                      <div className="h-full w-full flex items-center justify-center text-lg font-bold opacity-35">
+                        {title.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    {qty != null && (
+                      <span
+                        className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums shadow"
+                        style={{ backgroundColor: theme.accentColor, color: accentInk }}
+                      >
+                        ×{String(qty)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words">
+                    {(badge || metaText) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] min-w-0">
+                        {badge && (
+                          <span
+                            className="px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full truncate"
+                            style={{
+                              backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
+                              color: theme.accentColor,
+                            }}
+                          >
+                            {badge}
+                          </span>
+                        )}
+                        {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
+                      </div>
+                    )}
+                    <div className="text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
+                    {subtitle && (
+                      <p className="text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
+                    )}
+                    {p.itemActionLabel !== '' && (
+                      <div
+                        className="mt-auto pt-2.5 text-xs font-semibold inline-flex items-center gap-1 min-w-0"
+                        style={{ color: theme.accentColor }}
+                      >
+                        <span className="truncate">{p.itemActionLabel || 'View Details'}</span>
+                        <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
+                          →
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+
       return (
         <div className={`grid w-full gap-2.5 ${gridCols} ${animClass}`} style={customStyle}>
           {items.map((item, idx) => {
@@ -1913,17 +2089,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 key={String(item.id ?? idx)}
                 type="button"
                 onClick={() => handleItemClick(widget, item, idx)}
-                style={{
-                  backgroundColor: p.bgColor || theme.surfaceColor,
-                  color: p.textColor || theme.textColor,
-                  borderRadius: themeRadius,
-                }}
-                className="relative rounded-xl border border-slate-200/80 p-2.5 flex flex-col items-center gap-1.5 text-center hover:border-blue-500 transition-colors cursor-pointer"
+                style={
+                  {
+                    backgroundColor: p.bgColor || theme.surfaceColor,
+                    color: p.textColor || theme.textColor,
+                    borderRadius: themeRadius,
+                    '--sc-hover-accent': theme.accentColor,
+                  } as React.CSSProperties
+                }
+                className={`relative rounded-xl border border-slate-200/80 p-2.5 flex flex-col items-center gap-1.5 text-center hover:border-blue-500 transition-colors cursor-pointer ${hoverClass}`}
               >
                 {qty != null && (
                   <span
-                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold text-white tabular-nums"
-                    style={{ backgroundColor: theme.accentColor }}
+                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums"
+                    style={{ backgroundColor: theme.accentColor, color: accentInk }}
                   >
                     ×{String(qty)}
                   </span>
@@ -1959,7 +2138,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           src={imgSrc}
                           alt={title}
                           style={{ objectFit: gFit, objectPosition: gPos }}
-                          className="h-full w-full"
+                          className={`h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
                         />
                       ) : (
                         <div className="h-full w-full flex items-center justify-center text-xs font-bold opacity-40">
@@ -2006,13 +2185,127 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         );
       }
 
-      const cols = Math.max(1, Math.min(3, p.itemColumns ?? 1));
+      const isPortraitCard = p.itemLayout === 'portrait_card';
+      const defaultCols = isPortraitCard ? 4 : 1;
+      const cols = Math.max(1, Math.min(4, p.itemColumns ?? defaultCols));
       const listGridClass =
         cols === 1
           ? 'grid-cols-1'
           : cols === 2
             ? 'grid-cols-1 sm:grid-cols-2'
-            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+            : cols === 3
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+      const effectiveHover = p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none');
+      const hoverClass = getHoverEffectClass(effectiveHover);
+
+      if (isPortraitCard) {
+        const aspectClass =
+          p.imageOrientation === 'landscape'
+            ? 'aspect-video'
+            : p.imageOrientation === 'square'
+              ? 'aspect-square'
+              : 'aspect-[3/4]';
+        const lFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const lPos = getImageObjectPositionCss(
+          p.imagePosition ?? (p.imageOrientation === 'landscape' ? 'center' : 'top'),
+          'top',
+        );
+
+        return (
+          <div className={`grid w-full gap-4 ${listGridClass} ${animClass}`} style={customStyle}>
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid="runtime-portrait-card"
+                  data-hover-effect={effectiveHover}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={
+                    {
+                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
+                      color: p.textColor || theme.textColor,
+                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      borderRadius: themeRadius,
+                      '--sc-hover-accent': theme.accentColor,
+                    } as React.CSSProperties
+                  }
+                  className={`group relative overflow-hidden rounded-2xl border text-left flex flex-col cursor-pointer ${hoverClass}`}
+                >
+                  <div className={`relative w-full overflow-hidden bg-slate-900/40 shrink-0 ${aspectClass}`}>
+                    {imgSrc ? (
+                      <SafeImage
+                        src={imgSrc}
+                        alt={title}
+                        style={{ objectFit: lFit, objectPosition: lPos }}
+                        className="h-full w-full sc-hover-img"
+                      />
+                    ) : (
+                      <div className="h-full w-full flex items-center justify-center text-lg font-bold opacity-35">
+                        {title.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words">
+                    {(badgeText || metaText) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] min-w-0">
+                        {badgeText && (
+                          <span
+                            className="px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full truncate"
+                            style={{
+                              backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
+                              color: theme.accentColor,
+                            }}
+                          >
+                            {badgeText}
+                          </span>
+                        )}
+                        {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
+                      </div>
+                    )}
+                    <div className="text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
+                    {subtitle && (
+                      <p className="text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
+                    )}
+                    <div
+                      className="mt-auto pt-2.5 text-xs font-semibold inline-flex items-center gap-1 min-w-0"
+                      style={{ color: theme.accentColor }}
+                    >
+                      <span className="truncate">{p.itemActionLabel || 'Select'}</span>
+                      <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
+                        →
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
 
       return (
         <div className={`grid w-full gap-2.5 ${listGridClass} ${animClass}`} style={customStyle}>
@@ -2040,19 +2333,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             return (
               <div
                 key={String(item.id ?? idx)}
-                style={{
-                  ...(!isHighlighted && p.bgColor ? { backgroundColor: p.bgColor } : {}),
-                  ...(p.textColor ? { color: p.textColor } : {}),
-                }}
-                className={`rounded-xl border p-3 flex items-center justify-between gap-3 transition-colors ${
-                  isHighlighted
-                    ? isDarkTheme
-                      ? 'border-blue-500 bg-blue-950/60'
-                      : 'border-blue-500 bg-blue-50/70'
-                    : isDarkTheme
-                      ? 'border-slate-700 bg-slate-900/75 hover:border-slate-500'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
+                style={
+                  {
+                    backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
+                    color: p.textColor || theme.textColor,
+                    borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                    borderRadius: themeRadius,
+                    '--sc-hover-accent': theme.accentColor,
+                  } as React.CSSProperties
+                }
+                className={`rounded-xl border p-3 flex items-center justify-between gap-3 transition-colors ${hoverClass}`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   {imgSrc && (() => {
@@ -2077,34 +2367,32 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           width: `${lDims.widthPx}px`,
                           height: `${lDims.heightPx}px`,
                           borderRadius: lRadius,
+                          borderColor: themeBorder,
                         }}
-                        className={`shrink-0 overflow-hidden border ${
-                          isDarkTheme ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-100'
-                        }`}
+                        className="shrink-0 overflow-hidden border"
                       >
                         <SafeImage
                           src={imgSrc}
                           alt={title}
                           style={{ objectFit: lFit, objectPosition: lPos }}
-                          className="h-full w-full"
+                          className={`h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
                         />
                       </div>
                     );
                   })()}
                   <div className="min-w-0">
-                    <div className={`text-sm font-semibold truncate ${isDarkTheme ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <div className="text-sm font-semibold truncate">
                       {title}
                     </div>
                     {subtitle && (
-                      <div className={`text-xs truncate ${isDarkTheme ? 'text-slate-400' : 'text-slate-600'}`}>
+                      <div className="text-xs truncate opacity-70">
                         {subtitle}
                       </div>
                     )}
                     {metaText && (
                       <div
-                        className={`text-xs font-medium tabular-nums mt-0.5 ${
-                          isDarkTheme ? 'text-blue-400' : 'text-blue-700'
-                        }`}
+                        className="text-xs font-medium tabular-nums mt-0.5"
+                        style={{ color: theme.accentColor }}
                       >
                         {metaText}
                       </div>
@@ -2115,13 +2403,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 <button
                   type="button"
                   onClick={() => handleItemClick(widget, item, idx)}
-                  className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  style={
                     isHighlighted
-                      ? 'bg-blue-600 text-white hover:bg-blue-700'
-                      : isDarkTheme
-                        ? 'border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                        : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                  }`}
+                      ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                      : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
+                  }
+                  className="shrink-0 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors hover:brightness-95 cursor-pointer"
                 >
                   {p.itemActionLabel || 'Select'}
                 </button>
@@ -2151,19 +2438,23 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       return (
         <div
-          className={`w-full overflow-x-auto rounded-xl border ${
-            isDarkTheme ? 'border-slate-700 bg-slate-900/75' : 'border-slate-200 bg-white'
-          } ${animClass}`}
-          style={{ borderRadius: themeRadius, ...customStyle }}
+          className={`w-full overflow-x-auto rounded-xl border ${animClass}`}
+          style={{
+            backgroundColor: p.bgColor || theme.surfaceColor,
+            color: p.textColor || theme.textColor,
+            borderColor: themeBorder,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
         >
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr
-                className={`border-b text-xs font-semibold uppercase tracking-wide ${
-                  isDarkTheme
-                    ? 'border-slate-700 bg-slate-800/80 text-slate-300'
-                    : 'border-slate-200 bg-slate-50 text-slate-600'
-                }`}
+                className="border-b text-xs font-semibold uppercase tracking-wide opacity-75"
+                style={{
+                  borderColor: themeBorder,
+                  backgroundColor: `color-mix(in srgb, ${theme.backgroundColor} 50%, ${theme.surfaceColor})`,
+                }}
               >
                 {p.showRankColumn && <th className="py-2.5 px-4 w-16">Rank</th>}
                 {cols.map((col) => (
@@ -2176,12 +2467,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 ))}
               </tr>
             </thead>
-            <tbody className={isDarkTheme ? 'divide-y divide-slate-800' : 'divide-y divide-slate-100'}>
+            <tbody>
               {rows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={cols.length + (p.showRankColumn ? 1 : 0)}
-                    className={`py-6 px-4 text-center text-xs ${isDarkTheme ? 'text-slate-400' : 'text-slate-500'}`}
+                    className="py-6 px-4 text-center text-xs opacity-65"
                   >
                     No entries available.
                   </td>
@@ -2195,22 +2486,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   return (
                     <tr
                       key={String(row.id ?? idx)}
-                      className={
-                        isHighlighted
-                          ? isDarkTheme
-                            ? 'bg-blue-950/60 font-semibold'
-                            : 'bg-blue-50/70 font-semibold'
-                          : isDarkTheme
-                            ? 'hover:bg-slate-800/50'
-                            : 'hover:bg-slate-50/60'
-                      }
+                      style={{
+                        borderTop: idx > 0 ? `1px solid ${themeBorder}` : undefined,
+                        backgroundColor: isHighlighted ? themeAccentSoft : undefined,
+                      }}
+                      className={isHighlighted ? 'font-semibold' : undefined}
                     >
                       {p.showRankColumn && (
-                        <td
-                          className={`py-2.5 px-4 font-mono text-xs font-bold tabular-nums ${
-                            isDarkTheme ? 'text-slate-400' : 'text-slate-500'
-                          }`}
-                        >
+                        <td className="py-2.5 px-4 font-mono text-xs font-bold tabular-nums opacity-70">
                           #{idx + 1}
                         </td>
                       )}
@@ -2227,17 +2510,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         return (
                           <td
                             key={col.key}
+                            style={col.format === 'money' ? { color: theme.accentColor } : undefined}
                             className={`py-2.5 px-4 ${
                               col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
-                            } ${
-                              col.format === 'money'
-                                ? isDarkTheme
-                                  ? 'font-mono text-blue-400 font-semibold'
-                                  : 'font-mono text-blue-700 font-semibold'
-                                : isDarkTheme
-                                  ? 'text-slate-100'
-                                  : 'text-slate-800'
-                            }`}
+                            } ${col.format === 'money' ? 'font-mono font-semibold' : ''}`}
                           >
                             {display}
                           </td>
@@ -2257,15 +2533,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'stat_chart') {
       const points = extractChartData(p, state, project);
       const chartTitle = p.chartTitle ? resolveTemplateString(p.chartTitle, state, project) : '';
-      const accent = p.chartColor || theme.accentColor;
+      const isLegacyDefaultChartColor =
+        p.chartColor === '#2563eb' && theme.accentColor !== '#2563eb';
+      const accent = p.chartColor && !isLegacyDefaultChartColor ? p.chartColor : theme.accentColor;
 
       if (p.chartType === 'bar') {
         return (
           <div
-            className={`w-full border border-slate-200 p-4 space-y-3 ${animClass}`}
+            className={`w-full border p-4 space-y-3 ${animClass}`}
             style={{
               backgroundColor: p.bgColor || theme.surfaceColor,
               color: p.textColor || theme.textColor,
+              borderColor: themeBorder,
               borderRadius: themeRadius,
               ...customStyle,
             }}
@@ -2282,8 +2561,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {pt.value} / {pt.max}
                       </span>
                     </div>
-                    <div className="h-2.5 w-full rounded-full bg-slate-200/70 overflow-hidden">
+                    <div
+                      className="h-2.5 w-full rounded-full overflow-hidden"
+                      style={{ backgroundColor: themeTrack }}
+                    >
                       <div
+                        data-testid="stat-chart-bar-fill"
                         className="h-full rounded-full transition-all duration-300"
                         style={{ width: `${pct}%`, backgroundColor: accent }}
                       />
@@ -2660,8 +2943,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             <button
               type="button"
               onClick={handleRestartDialogue}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
-              style={{ backgroundColor: theme.accentColor }}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: theme.accentColor, color: accentInk }}
             >
               Replay Conversation
             </button>
@@ -2734,10 +3017,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 <button
                   type="button"
                   onClick={() => setAutoPlayDialogue((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                  style={
                     autoPlayDialogue
-                      ? 'border-blue-500 bg-blue-600 text-white'
-                      : 'border-slate-300/60 hover:border-blue-500 opacity-80'
+                      ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                      : { borderColor: themeBorder }
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                    autoPlayDialogue ? '' : 'opacity-80 hover:opacity-100'
                   }`}
                 >
                   <Play className="h-3 w-3" aria-hidden="true" />
@@ -2767,8 +3053,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               <button
                 type="button"
                 onClick={handleAdvanceDialogue}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
-                style={{ backgroundColor: theme.accentColor }}
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                style={{ backgroundColor: theme.accentColor, color: accentInk }}
               >
                 {node.nextNodeId ? 'Continue →' : node.endSceneId ? 'Continue to Scene →' : 'Finish'}
               </button>
@@ -2820,12 +3106,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   key={tab}
                   type="button"
                   onClick={() => setAchFilterByWidget((prev) => ({ ...prev, [widget.id]: tab }))}
-                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                  style={
                     activeFilter === tab
-                      ? 'bg-blue-600 text-white'
-                      : isDarkTheme
-                        ? 'text-slate-300 hover:text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                      ? { backgroundColor: theme.accentColor, color: accentInk }
+                      : undefined
+                  }
+                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                    activeFilter === tab ? '' : 'opacity-70 hover:opacity-100'
                   }`}
                 >
                   {tab === 'all' ? 'All' : tab === 'achievement' ? 'Achievements' : 'Quests'}
@@ -2842,7 +3129,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 </span>
                 <span>{pct}%</span>
               </div>
-              <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+              <div
+                className="w-full h-2 rounded-full overflow-hidden"
+                style={{ backgroundColor: themeTrack }}
+              >
                 <div
                   className="h-full rounded-full transition-all"
                   style={{ width: `${pct}%`, backgroundColor: theme.accentColor }}
@@ -3051,8 +3341,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           setState((prev) => ({ ...prev, activeTrackId: audioDef.id }));
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white shrink-0 cursor-pointer"
-                      style={{ backgroundColor: isPlaying ? '#dc2626' : theme.accentColor }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
+                      style={{
+                        backgroundColor: isPlaying ? '#dc2626' : theme.accentColor,
+                        color: isPlaying ? '#ffffff' : accentInk,
+                      }}
                     >
                       {isPlaying ? (
                         <>
@@ -3082,12 +3375,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     // ---- READING & ACCESSIBILITY CONTROLS ----
     if (widget.type === 'reading_controls') {
+      const fontOptions = resolveSelectWidgetOptions('settings.fontFamily', undefined, project);
       return (
         <div
-          className={`w-full rounded-xl border ${isDarkTheme ? 'border-slate-700/80' : 'border-slate-200'} p-4 space-y-3.5 ${animClass}`}
+          className={`w-full rounded-xl border p-4 space-y-3.5 ${animClass}`}
           style={{
             backgroundColor: theme.surfaceColor,
             color: theme.textColor,
+            borderColor: themeBorder,
             borderRadius: themeRadius,
             ...customStyle,
           }}
@@ -3096,6 +3391,155 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             <Sliders className="h-4 w-4" style={{ color: theme.accentColor }} aria-hidden="true" />
             {resolveTemplateString(p.readingTitle || 'Reading, Auto-Play & Accessibility', state, project)}
           </div>
+          {p.showReadingAudio !== false && (
+            <div className="space-y-2.5 text-xs">
+              {(
+                [
+                  ['masterVolume', 'Master Volume'],
+                  ['bgmVolume', 'Music Volume'],
+                  ['sfxVolume', 'Sound Effects Volume'],
+                ] as const
+              ).map(([volKey, volLabel]) => (
+                <div key={volKey} className="space-y-1">
+                  <div className="flex items-center justify-between font-semibold">
+                    <label htmlFor={`rc-${widget.id}-${volKey}`} className="opacity-80">
+                      {volLabel}
+                    </label>
+                    <span className="font-mono tabular-nums" style={{ color: theme.accentColor }}>
+                      {state.settings[volKey]}
+                    </span>
+                  </div>
+                  <input
+                    id={`rc-${widget.id}-${volKey}`}
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={state.settings[volKey]}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, [volKey]: Number(e.target.value) },
+                      }))
+                    }
+                    style={{ accentColor: theme.accentColor }}
+                    className="w-full cursor-pointer"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+          {p.showReadingDisplay !== false && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label htmlFor={`rc-${widget.id}-res`} className="block font-semibold opacity-80 mb-1">
+                  Screen Resolution
+                </label>
+                <select
+                  id={`rc-${widget.id}-res`}
+                  value={state.settings.resolution}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        resolution: e.target.value as GameRuntimeState['settings']['resolution'],
+                      },
+                    }))
+                  }
+                  style={{
+                    backgroundColor: theme.surfaceColor,
+                    color: theme.textColor,
+                    borderColor: themeBorder,
+                  }}
+                  className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
+                >
+                  <option value="fit">Fit Window</option>
+                  <option value="1024x768">1024 × 768</option>
+                  <option value="1280x720">1280 × 720</option>
+                  <option value="1600x900">1600 × 900</option>
+                  <option value="1920x1080">1920 × 1080</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor={`rc-${widget.id}-font`} className="block font-semibold opacity-80 mb-1">
+                  Font Type
+                </label>
+                <select
+                  id={`rc-${widget.id}-font`}
+                  value={state.settings.fontFamily}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        fontFamily: e.target.value as GameRuntimeState['settings']['fontFamily'],
+                      },
+                    }))
+                  }
+                  style={{
+                    backgroundColor: theme.surfaceColor,
+                    color: theme.textColor,
+                    borderColor: themeBorder,
+                  }}
+                  className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
+                >
+                  {fontOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+          {availableThemes.length > 1 && (
+            <div className="space-y-1.5 text-xs">
+              <div className="font-semibold opacity-80">Color Theme</div>
+              <div className="flex flex-wrap gap-1.5">
+                {availableThemes.map((gt) => {
+                  const isActive =
+                    state.settings.activeThemeId === gt.id ||
+                    (!state.settings.activeThemeId &&
+                      gt.theme.accentColor === theme.accentColor &&
+                      gt.theme.backgroundColor === theme.backgroundColor);
+                  return (
+                    <button
+                      key={gt.id}
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, activeThemeId: gt.id },
+                        }))
+                      }
+                      style={
+                        isActive
+                          ? { backgroundColor: gt.theme.accentColor, color: getContrastTextColor(gt.theme.accentColor), borderColor: gt.theme.accentColor }
+                          : undefined
+                      }
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        isActive
+                          ? ''
+                          : isDarkTheme
+                            ? 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full border border-black/20 shrink-0"
+                        style={{
+                          background: `linear-gradient(135deg, ${gt.theme.backgroundColor} 50%, ${gt.theme.accentColor} 50%)`,
+                        }}
+                        aria-hidden="true"
+                      />
+                      {gt.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <label className="block font-semibold opacity-80 mb-1">Text Size</label>
@@ -3114,13 +3558,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     onClick={() =>
                       setState((prev) => ({ ...prev, settings: { ...prev.settings, fontSize: sz } }))
                     }
-                    className={`py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                    style={
                       state.settings.fontSize === sz
-                        ? 'border-blue-500 bg-blue-600 text-white'
-                        : isDarkTheme
-                          ? 'border-slate-700 bg-slate-800/80 text-slate-200'
-                          : 'border-slate-300 bg-white text-slate-700'
-                    }`}
+                        ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                        : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
+                    }
+                    className="py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer"
                   >
                     {lbl}
                   </button>
@@ -3146,13 +3589,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       onClick={() =>
                         setState((prev) => ({ ...prev, settings: { ...prev.settings, textSpeed: sp } }))
                       }
-                      className={`py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                      style={
                         (state.settings.textSpeed ?? 'normal') === sp
-                          ? 'border-blue-500 bg-blue-600 text-white'
-                          : isDarkTheme
-                            ? 'border-slate-700 bg-slate-800/80 text-slate-200'
-                            : 'border-slate-300 bg-white text-slate-700'
-                      }`}
+                          ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                          : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
+                      }
+                      className="py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer"
                     >
                       {lbl}
                     </button>
@@ -3182,7 +3624,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     settings: { ...prev.settings, autoPlayDelaySec: Number(e.target.value) },
                   }))
                 }
-                className="w-full accent-blue-600 cursor-pointer"
+                style={{ accentColor: theme.accentColor }}
+                className="w-full cursor-pointer"
               />
             </div>
           )}
@@ -3193,6 +3636,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 <input
                   type="checkbox"
                   checked={Boolean(state.settings.highContrast)}
+                  style={{ accentColor: theme.accentColor }}
                   onChange={(e) =>
                     setState((prev) => ({
                       ...prev,
@@ -3206,6 +3650,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 <input
                   type="checkbox"
                   checked={Boolean(state.settings.reducedMotion)}
+                  style={{ accentColor: theme.accentColor }}
                   onChange={(e) =>
                     setState((prev) => ({
                       ...prev,
@@ -3298,9 +3743,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               return (
                 <div
                   key={slotNum}
-                  className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
-                    isDarkTheme ? 'border-slate-700 bg-slate-900/75' : 'border-slate-200 bg-white'
-                  }`}
+                  style={{
+                    backgroundColor: theme.surfaceColor,
+                    color: theme.textColor,
+                    borderColor: themeBorder,
+                    borderRadius: themeRadius,
+                  }}
+                  className="rounded-xl border p-4 flex flex-col justify-between gap-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -3342,7 +3791,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           setState(loadedState);
                           setNotice(`Loaded Save Slot ${slotNum} (${slot.title}).`);
                         }}
-                        className="flex-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                        style={{ backgroundColor: theme.accentColor, color: accentInk }}
+                        className="flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold hover:brightness-95 cursor-pointer"
                       >
                         Load Slot {slotNum}
                       </button>
@@ -3389,24 +3839,30 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'audio_player') {
       return (
         <div
-          className={`w-full rounded-xl border divide-y ${
-            isDarkTheme
-              ? 'border-slate-700 bg-slate-900/75 divide-slate-800'
-              : 'border-slate-200 bg-white divide-slate-100'
-          } ${animClass}`}
-          style={{ borderRadius: themeRadius, ...customStyle }}
+          className={`w-full rounded-xl border ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderColor: themeBorder,
+            borderRadius: themeRadius,
+            ...customStyle,
+          }}
         >
-          {project.audioTracks.map((track) => {
+          {project.audioTracks.map((track, idx) => {
             const isPlaying = state.activeTrackId === track.id;
             return (
-              <div key={track.id} className="p-3 flex items-center justify-between gap-3">
+              <div
+                key={track.id}
+                style={{ borderTop: idx > 0 ? `1px solid ${themeBorder}` : undefined }}
+                className="p-3 flex items-center justify-between gap-3"
+              >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Music className="h-4 w-4 text-blue-500 shrink-0" aria-hidden="true" />
+                  <Music className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} aria-hidden="true" />
                   <div className="min-w-0">
-                    <div className={`text-sm font-semibold truncate ${isDarkTheme ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <div className="text-sm font-semibold truncate">
                       {track.name}
                     </div>
-                    <div className={`text-xs ${isDarkTheme ? 'text-slate-400' : 'text-slate-500'}`}>
+                    <div className="text-xs opacity-70">
                       {track.artist} · {track.durationLabel}
                     </div>
                   </div>
@@ -3422,13 +3878,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       setState((prev) => ({ ...prev, activeTrackId: track.id }));
                     }
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  style={
                     isPlaying
-                      ? 'bg-blue-600 text-white'
-                      : isDarkTheme
-                        ? 'border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                        : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                  }`}
+                      ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                      : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold hover:brightness-95 cursor-pointer"
                 >
                   {isPlaying ? (
                     <>
@@ -3779,40 +4234,58 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         )}
 
           <div
-            className={`min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
+            data-testid="game-runtime-stage"
+            className={`sc-stage-root min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
               state.settings.highContrast ? 'sc-high-contrast' : ''
             } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${
               previewFrame === 'full'
                 ? 'flex-1 w-full'
                 : 'rounded-xl border border-slate-700 shadow-2xl shrink-0'
             }`}
-            style={{
-              backgroundColor: theme.backgroundColor,
-              color: theme.textColor,
-              fontFamily: `"${state.settings.fontFamily}", sans-serif`,
-              fontSize: getFontSizePx(state.settings.fontSize),
-              ...(previewFrame === 'itch_1280'
-                ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
-                : previewFrame === 'tablet'
-                  ? { width: '768px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                  : previewFrame === 'portrait'
-                    ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
-                    : previewFrame === 'mobile'
-                      ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                      : {}),
-            }}
+            style={
+              {
+                backgroundColor: theme.backgroundColor,
+                color: theme.textColor,
+                colorScheme: isDarkTheme ? 'dark' : 'light',
+                fontFamily: `"${state.settings.fontFamily}", sans-serif`,
+                '--sc-font-scale': String(getFontSizeScale(state.settings.fontSize)),
+                '--sc-accent': theme.accentColor,
+                '--sc-accent-ink': accentInk,
+                '--sc-bg': theme.backgroundColor,
+                '--sc-surface': theme.surfaceColor,
+                '--sc-text': theme.textColor,
+                '--sc-border': themeBorder,
+                '--sc-track': themeTrack,
+                '--sc-radius': themeRadius,
+                ...(previewFrame === 'itch_1280'
+                  ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
+                  : previewFrame === 'tablet'
+                    ? { width: '768px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                    : previewFrame === 'portrait'
+                      ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
+                      : previewFrame === 'mobile'
+                        ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                        : {}),
+              } as React.CSSProperties
+            }
           >
             {notice && (
               <div
                 role="status"
-                className="mb-4 mx-auto rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/80 px-4 py-2.5 text-xs font-medium text-blue-900 dark:text-blue-100 flex items-center justify-between gap-3"
-                style={{ maxWidth: getResolutionMaxWidth(state.settings.resolution) }}
+                className="mb-4 mx-auto rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3"
+                style={{
+                  maxWidth: getResolutionMaxWidth(state.settings.resolution),
+                  borderColor: theme.accentColor,
+                  backgroundColor: themeAccentSoft,
+                  color: theme.textColor,
+                }}
               >
                 <span>{notice}</span>
                 <button
                   type="button"
                   onClick={() => setNotice('')}
-                  className="text-blue-700 dark:text-blue-300 hover:underline shrink-0 cursor-pointer"
+                  style={{ color: theme.accentColor }}
+                  className="font-semibold hover:underline shrink-0 cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -3893,6 +4366,145 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+              {availableThemes.length > 1 && (
+                <div data-testid="runtime-theme-switcher">
+                  <div className="font-semibold text-slate-300 mb-1.5">Color Theme</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {availableThemes.map((gt) => {
+                      const isActive =
+                        state.settings.activeThemeId === gt.id ||
+                        (!state.settings.activeThemeId &&
+                          gt.theme.accentColor === theme.accentColor &&
+                          gt.theme.backgroundColor === theme.backgroundColor);
+                      return (
+                        <button
+                          key={gt.id}
+                          type="button"
+                          data-testid={`runtime-theme-opt-${gt.id}`}
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              settings: { ...prev.settings, activeThemeId: gt.id },
+                            }))
+                          }
+                          style={
+                            isActive
+                              ? {
+                                  backgroundColor: gt.theme.accentColor,
+                                  color: getContrastTextColor(gt.theme.accentColor),
+                                  borderColor: gt.theme.accentColor,
+                                }
+                              : undefined
+                          }
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer truncate ${
+                            isActive
+                              ? ''
+                              : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className="h-3 w-3 rounded-full border border-white/25 shrink-0"
+                            style={{
+                              background: `linear-gradient(135deg, ${gt.theme.backgroundColor} 50%, ${gt.theme.accentColor} 50%)`,
+                            }}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{gt.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5">
+                <div>
+                  <label htmlFor="a11y-drawer-font" className="block font-semibold text-slate-300 mb-1">
+                    Font Type
+                  </label>
+                  <select
+                    id="a11y-drawer-font"
+                    value={state.settings.fontFamily}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          fontFamily: e.target.value as GameRuntimeState['settings']['fontFamily'],
+                        },
+                      }))
+                    }
+                    className="w-full rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    {resolveSelectWidgetOptions('settings.fontFamily', undefined, project).map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="a11y-drawer-res" className="block font-semibold text-slate-300 mb-1">
+                    Screen Resolution
+                  </label>
+                  <select
+                    id="a11y-drawer-res"
+                    value={state.settings.resolution}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          resolution: e.target.value as GameRuntimeState['settings']['resolution'],
+                        },
+                      }))
+                    }
+                    className="w-full rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="fit">Fit Window</option>
+                    <option value="1024x768">1024 × 768</option>
+                    <option value="1280x720">1280 × 720</option>
+                    <option value="1600x900">1600 × 900</option>
+                    <option value="1920x1080">1920 × 1080</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-800">
+                {(
+                  [
+                    ['masterVolume', 'Master Volume'],
+                    ['bgmVolume', 'Music Volume'],
+                    ['sfxVolume', 'Sound Effects Volume'],
+                  ] as const
+                ).map(([volKey, volLabel]) => (
+                  <div key={volKey} className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label htmlFor={`a11y-drawer-${volKey}`} className="font-semibold text-slate-300">
+                        {volLabel}
+                      </label>
+                      <span className="font-mono text-slate-400 tabular-nums">{state.settings[volKey]}</span>
+                    </div>
+                    <input
+                      id={`a11y-drawer-${volKey}`}
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={state.settings[volKey]}
+                      onChange={(e) =>
+                        setState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, [volKey]: Number(e.target.value) },
+                        }))
+                      }
+                      style={{ accentColor: theme.accentColor }}
+                      className="w-full cursor-pointer"
+                    />
+                  </div>
+                ))}
+              </div>
+
               <div>
                 <div className="font-semibold text-slate-300 mb-1.5">Text Size</div>
                 <div className="grid grid-cols-4 gap-1">
@@ -3910,9 +4522,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       onClick={() =>
                         setState((prev) => ({ ...prev, settings: { ...prev.settings, fontSize: sz } }))
                       }
+                      style={
+                        state.settings.fontSize === sz
+                          ? { backgroundColor: theme.accentColor, color: accentInk }
+                          : undefined
+                      }
                       className={`py-1.5 rounded-md font-semibold cursor-pointer ${
                         state.settings.fontSize === sz
-                          ? 'bg-blue-600 text-white'
+                          ? ''
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
@@ -3939,9 +4556,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       onClick={() =>
                         setState((prev) => ({ ...prev, settings: { ...prev.settings, textSpeed: sp } }))
                       }
+                      style={
+                        (state.settings.textSpeed ?? 'normal') === sp
+                          ? { backgroundColor: theme.accentColor, color: accentInk }
+                          : undefined
+                      }
                       className={`py-1.5 rounded-md font-semibold cursor-pointer ${
                         (state.settings.textSpeed ?? 'normal') === sp
-                          ? 'bg-blue-600 text-white'
+                          ? ''
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
@@ -3970,14 +4592,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       settings: { ...prev.settings, autoPlayDelaySec: Number(e.target.value) },
                     }))
                   }
-                  className="w-full accent-blue-500 cursor-pointer"
+                  style={{ accentColor: theme.accentColor }}
+                  className="w-full cursor-pointer"
                 />
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setAutoPlayDialogue((v) => !v)}
+                    style={
+                      autoPlayDialogue
+                        ? { backgroundColor: theme.accentColor, color: accentInk }
+                        : undefined
+                    }
                     className={`flex-1 py-1.5 rounded-md font-semibold cursor-pointer ${
-                      autoPlayDialogue ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'
+                      autoPlayDialogue ? '' : 'bg-slate-800 text-slate-300'
                     }`}
                   >
                     Auto-Play: {autoPlayDialogue ? 'On' : 'Off'}
@@ -4000,6 +4628,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   <input
                     type="checkbox"
                     checked={Boolean(state.settings.highContrast)}
+                    style={{ accentColor: theme.accentColor }}
                     onChange={(e) =>
                       setState((prev) => ({
                         ...prev,
@@ -4013,6 +4642,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   <input
                     type="checkbox"
                     checked={Boolean(state.settings.reducedMotion)}
+                    style={{ accentColor: theme.accentColor }}
                     onChange={(e) =>
                       setState((prev) => ({
                         ...prev,

@@ -563,7 +563,7 @@ export function createStarterScenes(): GameScene[] {
     {
       id: 'scene_settings',
       name: 'Settings',
-      description: 'Volume Sliders, Resolution, Font Size, and Font Type Dropdowns inside a Panel.',
+      description: 'Volume Sliders, Resolution, Font Type, and Reading & Accessibility controls inside a Panel.',
       bgmTrackId: 'bgm_menu',
       widgets: [
         {
@@ -573,72 +573,14 @@ export function createStarterScenes(): GameScene[] {
           props: { gap: 16, padding: 24, surface: 'white', visible: true },
           children: [
             { id: 'w_set_h', type: 'text', name: 'Settings Title', props: { text: 'Game Settings', textVariant: 'h2', visible: true } },
-            { id: 'sld_master', type: 'slider', name: 'Master Volume Slider', props: { fieldLabel: 'Master Volume', bindPath: 'settings.masterVolume', min: 0, max: 100, step: 1, visible: true } },
-            { id: 'sld_bgm', type: 'slider', name: 'Music Volume Slider', props: { fieldLabel: 'Music Volume', bindPath: 'settings.bgmVolume', min: 0, max: 100, step: 1, visible: true } },
-            { id: 'sld_sfx', type: 'slider', name: 'SFX Volume Slider', props: { fieldLabel: 'Sound Effects Volume', bindPath: 'settings.sfxVolume', min: 0, max: 100, step: 1, visible: true } },
-            {
-              id: 'w_set_grid',
-              type: 'grid',
-              name: 'Display Controls Grid',
-              props: { columns: 3, gap: 14, padding: 0, surface: 'transparent', visible: true },
-              children: [
-                {
-                  id: 'sel_res',
-                  type: 'select',
-                  name: 'Resolution Select',
-                  props: {
-                    fieldLabel: 'Screen Resolution',
-                    bindPath: 'settings.resolution',
-                    options: [
-                      { label: 'Fit Window', value: 'fit' },
-                      { label: '1024 × 768', value: '1024x768' },
-                      { label: '1280 × 720', value: '1280x720' },
-                      { label: '1600 × 900', value: '1600x900' },
-                      { label: '1920 × 1080', value: '1920x1080' },
-                    ],
-                    visible: true,
-                  },
-                },
-                {
-                  id: 'sel_fsize',
-                  type: 'select',
-                  name: 'Font Size Select',
-                  props: {
-                    fieldLabel: 'Font Size',
-                    bindPath: 'settings.fontSize',
-                    options: [
-                      { label: 'Small', value: 'small' },
-                      { label: 'Medium', value: 'medium' },
-                      { label: 'Large', value: 'large' },
-                      { label: 'Extra Large', value: 'xlarge' },
-                    ],
-                    visible: true,
-                  },
-                },
-                {
-                  id: 'sel_ffam',
-                  type: 'select',
-                  name: 'Font Type Select',
-                  props: {
-                    fieldLabel: 'Font Type',
-                    bindPath: 'settings.fontFamily',
-                    options: [
-                      { label: 'Plus Jakarta Sans', value: 'Plus Jakarta Sans' },
-                      { label: 'DM Sans', value: 'DM Sans' },
-                      { label: 'Lora (Serif)', value: 'Lora' },
-                      { label: 'JetBrains Mono', value: 'JetBrains Mono' },
-                    ],
-                    visible: true,
-                  },
-                },
-              ],
-            },
             {
               id: 'w_set_reading',
               type: 'reading_controls',
               name: 'Reading & Accessibility Controls',
               props: {
                 readingTitle: 'Reading, Auto-Play & Accessibility',
+                showReadingAudio: true,
+                showReadingDisplay: true,
                 showReadingAutoPlay: true,
                 showReadingContrast: true,
                 visible: true,

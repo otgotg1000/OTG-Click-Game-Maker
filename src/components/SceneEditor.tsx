@@ -48,11 +48,14 @@ import {
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
   getArrayFieldKeys,
+  getFontSizeScale,
   getGameScreenFrameConfig,
+  getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  HOVER_ANIMATION_OPTIONS,
   moveItemInList,
 } from '../engine/logic';
 import type { ImageOrientation } from '../engine/logic';
@@ -78,6 +81,7 @@ import type {
   GameEvent,
   GameProject,
   GameScene,
+  HoverAnimationType,
   ImageHotspot,
   JukeboxTrackDef,
   ParticleEffectType,
@@ -766,7 +770,8 @@ export function SceneEditor({
 
       if (w.type === 'item_grid') {
         const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
-        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, 3);
+        const isPortraitCard = p.itemLayout === 'portrait_card';
+        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, isPortraitCard ? 4 : 3);
         const gDims = getImageDisplayDimensions(
           p.imageOrientation,
           'grid',
@@ -780,10 +785,14 @@ export function SceneEditor({
         const thumbH = Math.max(24, Math.round(gDims.heightPx * scale));
         const gRadius = getImageRadiusCss(p.rounded, 'md');
         const gFit = getImageObjectFitCss(p.imageFit, 'cover');
-        const gPos = getImageObjectPositionCss(p.imagePosition, 'center');
+        const gPos = getImageObjectPositionCss(p.imagePosition ?? (isPortraitCard ? 'top' : 'center'), isPortraitCard ? 'top' : 'center');
         const titleKey = p.itemTitleKey || 'name';
+        const subKey = p.itemSubtitleKey || '';
+        const badgeKey = p.itemBadgeKey || '';
+        const metaKey = p.itemMetaKey || '';
         const imgKey = p.itemImageKey || 'photo';
         const qtyKey = p.itemQtyKey || 'qty';
+        const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none'));
         return (
           <div
             data-testid="canvas-item-grid-preview"
@@ -791,12 +800,66 @@ export function SceneEditor({
             style={customStyle}
           >
             <div>
-              <div className="font-semibold">Item / Inventory Grid → {p.dataSource || 'arrays.items'}</div>
+              <div className="font-semibold">
+                Item / Photo Grid → {p.dataSource || 'arrays.items'}
+              </div>
               <div className="mt-0.5 opacity-80">
-                {p.itemColumns ?? 4}-col icon grid · {gDims.orientation} ({gDims.widthPx}×{gDims.heightPx}px) · Qty: {qtyKey}
+                {p.itemColumns ?? 4}-col {isPortraitCard ? 'portrait photo cards' : 'icon grid'}
+                {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard ? ' · Hover: lift_zoom' : ''}
               </div>
             </div>
-            {sampleRows.length > 0 && (
+            {sampleRows.length > 0 && isPortraitCard ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const label = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-portrait-card"
+                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${hoverClass}`}
+                    >
+                      <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
+                        {imgSrc && (
+                          <SafeImage
+                            src={imgSrc}
+                            alt={label}
+                            style={{ objectFit: gFit, objectPosition: gPos }}
+                            className="h-full w-full sc-hover-img"
+                          />
+                        )}
+                      </div>
+                      <div className="p-2 flex flex-col gap-1 flex-1">
+                        {(badge || meta) && (
+                          <div className="flex items-center gap-1 text-[9px]">
+                            {badge && (
+                              <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase truncate">
+                                {badge}
+                              </span>
+                            )}
+                            {meta && <span className="opacity-60 truncate">{meta}</span>}
+                          </div>
+                        )}
+                        <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {label}
+                        </div>
+                        {subtitle && (
+                          <div className="text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
+                        )}
+                        <div className="mt-auto pt-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                          {p.itemActionLabel || 'View Details'}{' '}
+                          <span className="sc-hover-cta-arrow">→</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {sampleRows.map((row, idx) => {
                   const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
@@ -806,7 +869,7 @@ export function SceneEditor({
                   return (
                     <div
                       key={String(row.id ?? idx)}
-                      className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5 flex flex-col items-center gap-1 min-w-[68px] max-w-[96px]"
+                      className={`rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5 flex flex-col items-center gap-1 min-w-[68px] max-w-[96px] ${hoverClass}`}
                     >
                       {imgSrc && (
                         <SafeImage
@@ -832,7 +895,7 @@ export function SceneEditor({
                   );
                 })}
               </div>
-            )}
+            ) : null}
           </div>
         );
       }
@@ -1007,6 +1070,7 @@ export function SceneEditor({
       }
 
       if (w.type === 'data_list') {
+        const isPortraitCard = p.itemLayout === 'portrait_card';
         const lDims = getImageDisplayDimensions(
           p.imageOrientation,
           'list',
@@ -1022,16 +1086,19 @@ export function SceneEditor({
             : '';
         const fitNote = p.imageFit === 'contain' ? ', contain' : '';
         const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
-        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, 2);
+        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, isPortraitCard ? 4 : 2);
         const scale = Math.min(1, 56 / Math.max(lDims.widthPx, lDims.heightPx, 1));
         const thumbW = Math.max(24, Math.round(lDims.widthPx * scale));
         const thumbH = Math.max(24, Math.round(lDims.heightPx * scale));
         const lRadius = getImageRadiusCss(p.rounded, 'md');
         const lFit = getImageObjectFitCss(p.imageFit, 'cover');
-        const lPos = getImageObjectPositionCss(p.imagePosition, 'center');
+        const lPos = getImageObjectPositionCss(p.imagePosition ?? (isPortraitCard ? 'top' : 'center'), isPortraitCard ? 'top' : 'center');
         const titleKey = p.itemTitleKey || 'name';
         const subKey = p.itemSubtitleKey || '';
+        const badgeKey = p.itemBadgeKey || '';
+        const metaKey = p.itemMetaKey || '';
         const imgKey = p.itemImageKey || '';
+        const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none'));
 
         return (
           <div
@@ -1042,12 +1109,64 @@ export function SceneEditor({
             <div>
               <div className="font-semibold">Data List → {p.dataSource || 'arrays.items'}</div>
               <div className="mt-0.5 opacity-80">
-                Renders each item ({p.itemLayout || 'row'})
+                Renders each item ({isPortraitCard ? 'Portrait Photo Card' : p.itemLayout || 'row'})
                 {imgKey ? ` · Image: ${imgKey} (${lDims.orientation}${sizeNote}${roundNote}${fitNote})` : ''}
-                {' · Supports “When Item Clicked” events'}
+                {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard ? ' · Hover: lift_zoom' : ''}
               </div>
             </div>
-            {sampleRows.length > 0 && (
+            {sampleRows.length > 0 && isPortraitCard ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-portrait-card"
+                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${hoverClass}`}
+                    >
+                      <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
+                        {imgSrc && (
+                          <SafeImage
+                            src={imgSrc}
+                            alt={title}
+                            data-testid="canvas-list-thumb"
+                            style={{ objectFit: lFit, objectPosition: lPos }}
+                            className="h-full w-full sc-hover-img"
+                          />
+                        )}
+                      </div>
+                      <div className="p-2 flex flex-col gap-1 flex-1">
+                        {(badge || meta) && (
+                          <div className="flex items-center gap-1 text-[9px]">
+                            {badge && (
+                              <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase truncate">
+                                {badge}
+                              </span>
+                            )}
+                            {meta && <span className="opacity-60 truncate">{meta}</span>}
+                          </div>
+                        )}
+                        <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {title}
+                        </div>
+                        {subtitle && (
+                          <div className="text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
+                        )}
+                        <div className="mt-auto pt-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                          {p.itemActionLabel || 'Select'}{' '}
+                          <span className="sc-hover-cta-arrow">→</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 ? (
               <div className="space-y-1.5">
                 {sampleRows.map((row, idx) => {
                   const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
@@ -1093,7 +1212,7 @@ export function SceneEditor({
                   );
                 })}
               </div>
-            )}
+            ) : null}
           </div>
         );
       }
@@ -1327,7 +1446,7 @@ export function SceneEditor({
               </span>
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Player toggles for Text Speed, Font Size, Auto-Play Delay, High Contrast, and Reduced Motion.
+              Player controls for Audio Volumes, Resolution, Font Type, Color Theme, Text Size, Text Speed, Auto-Play, High Contrast, and Reduced Motion.
             </div>
           </div>
         );
@@ -2384,8 +2503,15 @@ export function SceneEditor({
                   </div>
 
                   <div
-                    style={{ minHeight: `${frame.minHeightPx}px` }}
-                    className="p-5 space-y-3 bg-slate-50/50 dark:bg-slate-900/60"
+                    data-testid="scene-canvas-stage"
+                    style={
+                      {
+                        minHeight: `${frame.minHeightPx}px`,
+                        fontFamily: `"${project.defaultSettings.fontFamily}", sans-serif`,
+                        '--sc-font-scale': String(getFontSizeScale(project.defaultSettings.fontSize)),
+                      } as React.CSSProperties
+                    }
+                    className="sc-stage-root p-5 space-y-3 bg-slate-50/50 dark:bg-slate-900/60"
                   >
                     {activeScene.widgets.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
@@ -2697,6 +2823,8 @@ export function SceneEditor({
                       <optgroup label="Built-In Fonts">
                         <option value="Plus Jakarta Sans">Plus Jakarta Sans (Display)</option>
                         <option value="DM Sans">DM Sans (Clean UI)</option>
+                        <option value="Inter">Inter (Modern UI)</option>
+                        <option value="Space Grotesk">Space Grotesk (Geometric Tech)</option>
                         <option value="Lora">Lora (Editorial Serif)</option>
                         <option value="JetBrains Mono">JetBrains Mono (Monospace)</option>
                       </optgroup>
@@ -2710,6 +2838,14 @@ export function SceneEditor({
                         </optgroup>
                       )}
                     </select>
+                    <div
+                      className="mt-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-700 dark:text-slate-200 truncate"
+                      style={{
+                        fontFamily: `"${selectedWidget.props.fontFamily || project.defaultSettings.fontFamily}", sans-serif`,
+                      }}
+                    >
+                      AaBbGgQq 012345 — {selectedWidget.props.fontFamily || `${project.defaultSettings.fontFamily} (Game Default)`}
+                    </div>
                   </div>
 
                   <div>
@@ -3752,50 +3888,81 @@ export function SceneEditor({
                           ? 'landscape'
                           : 'square');
                       return (
-                        <ImageDisplayControls
-                          orientation={activeOrientation}
-                          rounded={selectedWidget.props.rounded ?? 'xl'}
-                          imageFit={selectedWidget.props.imageFit ?? 'cover'}
-                          imagePosition={selectedWidget.props.imagePosition ?? 'center'}
-                          imageWidth={selectedWidget.props.imageWidth}
-                          imageHeight={selectedWidget.props.imageHeight}
-                          defaultSizeHint="automatic orientation size"
-                          onChangeOrientation={(val) =>
-                            updateSelectedWidget((w) => ({
-                              ...w,
-                              props: {
-                                ...w.props,
-                                imageOrientation: val,
-                                aspectRatio:
-                                  val === 'square' ? '1:1' : val === 'landscape' ? '16:9' : 'auto',
-                              },
-                            }))
-                          }
-                          onChangeRounded={(val) =>
-                            updateSelectedWidget((w) => ({
-                              ...w,
-                              props: { ...w.props, rounded: val },
-                            }))
-                          }
-                          onChangeFit={(val) =>
-                            updateSelectedWidget((w) => ({
-                              ...w,
-                              props: { ...w.props, imageFit: val },
-                            }))
-                          }
-                          onChangePosition={(val) =>
-                            updateSelectedWidget((w) => ({
-                              ...w,
-                              props: { ...w.props, imagePosition: val },
-                            }))
-                          }
-                          onChangeSize={(patch) =>
-                            updateSelectedWidget((w) => ({
-                              ...w,
-                              props: { ...w.props, ...patch },
-                            }))
-                          }
-                        />
+                        <div className="space-y-3">
+                          <ImageDisplayControls
+                            orientation={activeOrientation}
+                            rounded={selectedWidget.props.rounded ?? 'xl'}
+                            imageFit={selectedWidget.props.imageFit ?? 'cover'}
+                            imagePosition={selectedWidget.props.imagePosition ?? 'center'}
+                            imageWidth={selectedWidget.props.imageWidth}
+                            imageHeight={selectedWidget.props.imageHeight}
+                            defaultSizeHint="automatic orientation size"
+                            onChangeOrientation={(val) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  imageOrientation: val,
+                                  aspectRatio:
+                                    val === 'square' ? '1:1' : val === 'landscape' ? '16:9' : 'auto',
+                                },
+                              }))
+                            }
+                            onChangeRounded={(val) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, rounded: val },
+                              }))
+                            }
+                            onChangeFit={(val) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, imageFit: val },
+                              }))
+                            }
+                            onChangePosition={(val) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, imagePosition: val },
+                              }))
+                            }
+                            onChangeSize={(patch) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, ...patch },
+                              }))
+                            }
+                          />
+                          <div>
+                            <label
+                              htmlFor="insp-image-hover-effect"
+                              className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                            >
+                              Thumbnail Hover Animation
+                            </label>
+                            <select
+                              id="insp-image-hover-effect"
+                              data-testid="insp-image-hover-effect"
+                              value={selectedWidget.props.hoverEffect ?? 'none'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    hoverEffect: e.target.value as HoverAnimationType,
+                                  },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                            >
+                              {HOVER_ANIMATION_OPTIONS.map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
                       );
                     })()}
 
@@ -4179,6 +4346,97 @@ export function SceneEditor({
                               <div className="grid grid-cols-2 gap-2">
                                 <div>
                                   <label
+                                    htmlFor="insp-grid-layout"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Card Style
+                                  </label>
+                                  <select
+                                    id="insp-grid-layout"
+                                    data-testid="insp-grid-layout"
+                                    value={selectedWidget.props.itemLayout ?? 'card'}
+                                    onChange={(e) => {
+                                      const nextLayout = e.target.value as 'card' | 'portrait_card';
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          itemLayout: nextLayout,
+                                          ...(nextLayout === 'portrait_card'
+                                            ? {
+                                                imageOrientation: w.props.imageOrientation ?? 'portrait',
+                                                hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
+                                              }
+                                            : {}),
+                                        },
+                                      }));
+                                    }}
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                  >
+                                    <option value="card">Compact Icon Tile</option>
+                                    <option value="portrait_card">Portrait Photo Card</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-grid-cols"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Columns
+                                  </label>
+                                  <select
+                                    id="insp-grid-cols"
+                                    value={selectedWidget.props.itemColumns ?? 4}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemColumns: Number(e.target.value) || 4 },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                                  >
+                                    {[2, 3, 4, 5, 6].map((c) => (
+                                      <option key={c} value={c}>
+                                        {c} Columns
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor="insp-grid-hover-effect"
+                                  className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                >
+                                  Hover Animation
+                                </label>
+                                <select
+                                  id="insp-grid-hover-effect"
+                                  data-testid="insp-grid-hover-effect"
+                                  value={
+                                    selectedWidget.props.hoverEffect ??
+                                    (selectedWidget.props.itemLayout === 'portrait_card' ? 'lift_zoom' : 'none')
+                                  }
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, hoverEffect: e.target.value as HoverAnimationType },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                >
+                                  {HOVER_ANIMATION_OPTIONS.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label
                                     htmlFor="insp-list-image-key"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
                                   >
@@ -4221,6 +4479,87 @@ export function SceneEditor({
                                   />
                                 </div>
                               </div>
+
+                              {selectedWidget.props.itemLayout === 'portrait_card' && (
+                                <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5">
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Badge / Tag Key
+                                      </label>
+                                      <input
+                                        type="text"
+                                        list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                        placeholder="e.g. group or rarity"
+                                        value={selectedWidget.props.itemBadgeKey ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, itemBadgeKey: e.target.value },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs font-mono"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Meta / Date Key
+                                      </label>
+                                      <input
+                                        type="text"
+                                        list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                        placeholder="e.g. date or role"
+                                        value={selectedWidget.props.itemMetaKey ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, itemMetaKey: e.target.value },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs font-mono"
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Subtitle / Excerpt Key
+                                      </label>
+                                      <input
+                                        type="text"
+                                        list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                        placeholder="e.g. bio or description"
+                                        value={selectedWidget.props.itemSubtitleKey ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, itemSubtitleKey: e.target.value },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs font-mono"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Action Link Text
+                                      </label>
+                                      <input
+                                        type="text"
+                                        placeholder="View Details"
+                                        value={selectedWidget.props.itemActionLabel ?? 'View Details'}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, itemActionLabel: e.target.value },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
                               <ImageDisplayControls
                                 orientation={selectedWidget.props.imageOrientation ?? 'square'}
                                 rounded={selectedWidget.props.rounded ?? 'md'}
@@ -4374,16 +4713,118 @@ export function SceneEditor({
                               <div className="grid grid-cols-2 gap-2">
                                 <div>
                                   <label
+                                    htmlFor="insp-list-layout"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Card Layout Style
+                                  </label>
+                                  <select
+                                    id="insp-list-layout"
+                                    data-testid="insp-list-layout"
+                                    value={selectedWidget.props.itemLayout ?? 'row'}
+                                    onChange={(e) => {
+                                      const nextLayout = e.target.value as
+                                        | 'row'
+                                        | 'card'
+                                        | 'compact'
+                                        | 'portrait_card';
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          itemLayout: nextLayout,
+                                          ...(nextLayout === 'portrait_card'
+                                            ? {
+                                                itemColumns:
+                                                  !w.props.itemColumns || w.props.itemColumns <= 2
+                                                    ? 4
+                                                    : w.props.itemColumns,
+                                                imageOrientation: 'portrait',
+                                                imagePosition: w.props.imagePosition ?? 'top',
+                                                hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
+                                              }
+                                            : {}),
+                                        },
+                                      }));
+                                    }}
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                  >
+                                    <option value="row">Horizontal Row</option>
+                                    <option value="portrait_card">Portrait Photo Card (Showcase)</option>
+                                    <option value="card">Card Grid</option>
+                                    <option value="compact">Compact</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-hover-effect"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Hover Animation
+                                  </label>
+                                  <select
+                                    id="insp-list-hover-effect"
+                                    data-testid="insp-list-hover-effect"
+                                    value={
+                                      selectedWidget.props.hoverEffect ??
+                                      (selectedWidget.props.itemLayout === 'portrait_card' ? 'lift_zoom' : 'none')
+                                    }
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          hoverEffect: e.target.value as HoverAnimationType,
+                                        },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                  >
+                                    {HOVER_ANIMATION_OPTIONS.map((opt) => (
+                                      <option key={opt.id} value={opt.id}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2">
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-badge-key"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Badge / Tag
+                                  </label>
+                                  <input
+                                    id="insp-list-badge-key"
+                                    data-testid="insp-list-badge-key"
+                                    type="text"
+                                    list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                    placeholder="e.g. group"
+                                    value={selectedWidget.props.itemBadgeKey ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemBadgeKey: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label
                                     htmlFor="insp-list-subtitle-key"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
                                   >
-                                    Subtitle Field Key
+                                    Subtitle
                                   </label>
                                   <input
                                     id="insp-list-subtitle-key"
                                     type="text"
                                     list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
-                                    placeholder="e.g. agency or role"
+                                    placeholder="e.g. bio"
                                     value={selectedWidget.props.itemSubtitleKey ?? ''}
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({
@@ -4391,7 +4832,7 @@ export function SceneEditor({
                                         props: { ...w.props, itemSubtitleKey: e.target.value },
                                       }))
                                     }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-xs font-mono"
                                   />
                                 </div>
                                 <div>
@@ -4399,13 +4840,13 @@ export function SceneEditor({
                                     htmlFor="insp-list-meta-key"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
                                   >
-                                    Meta / Tag Key
+                                    Meta / Date
                                   </label>
                                   <input
                                     id="insp-list-meta-key"
                                     type="text"
                                     list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
-                                    placeholder="e.g. genre or fee"
+                                    placeholder="e.g. date"
                                     value={selectedWidget.props.itemMetaKey ?? ''}
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({
@@ -4413,7 +4854,7 @@ export function SceneEditor({
                                         props: { ...w.props, itemMetaKey: e.target.value },
                                       }))
                                     }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-xs font-mono"
                                   />
                                 </div>
                               </div>
@@ -4424,7 +4865,7 @@ export function SceneEditor({
                                     htmlFor="insp-list-action-label"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
                                   >
-                                    Item Button Label
+                                    Item Button / Link Label
                                   </label>
                                   <input
                                     id="insp-list-action-label"
@@ -4460,6 +4901,7 @@ export function SceneEditor({
                                     <option value={1}>1</option>
                                     <option value={2}>2</option>
                                     <option value={3}>3</option>
+                                    <option value={4}>4</option>
                                   </select>
                                 </div>
                               </div>
@@ -4569,11 +5011,24 @@ export function SceneEditor({
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Chart Accent Color</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">Chart Accent Color</label>
+                        {selectedWidget.props.chartColor && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({ ...w, props: { ...w.props, chartColor: '' } }))
+                            }
+                            className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            Use Theme
+                          </button>
+                        )}
+                      </div>
                       <div className="flex items-center gap-2">
                         <input
                           type="color"
-                          value={selectedWidget.props.chartColor ?? '#2563eb'}
+                          value={selectedWidget.props.chartColor || project.theme?.accentColor || '#2563eb'}
                           onChange={(e) =>
                             updateSelectedWidget((w) => ({ ...w, props: { ...w.props, chartColor: e.target.value } }))
                           }
@@ -4581,7 +5036,8 @@ export function SceneEditor({
                         />
                         <input
                           type="text"
-                          value={selectedWidget.props.chartColor ?? '#2563eb'}
+                          value={selectedWidget.props.chartColor ?? ''}
+                          placeholder="Inherit active theme"
                           onChange={(e) =>
                             updateSelectedWidget((w) => ({ ...w, props: { ...w.props, chartColor: e.target.value } }))
                           }
@@ -5284,6 +5740,32 @@ export function SceneEditor({
                     <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
                       <input
                         type="checkbox"
+                        checked={selectedWidget.props.showReadingAudio !== false}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showReadingAudio: e.target.checked },
+                          }))
+                        }
+                      />
+                      Show Audio Volume sliders (Master, Music, SFX)
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.props.showReadingDisplay !== false}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showReadingDisplay: e.target.checked },
+                          }))
+                        }
+                      />
+                      Show Screen Resolution &amp; Font Type selectors
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
                         checked={selectedWidget.props.showReadingAutoPlay !== false}
                         onChange={(e) =>
                           updateSelectedWidget((w) => ({
@@ -5292,7 +5774,7 @@ export function SceneEditor({
                           }))
                         }
                       />
-                      Show Text Speed & Auto-Play Delay controls
+                      Show Text Speed &amp; Auto-Play Delay controls
                     </label>
                     <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
                       <input
@@ -5305,7 +5787,7 @@ export function SceneEditor({
                           }))
                         }
                       />
-                      Show High Contrast & Reduced Motion toggles
+                      Show High Contrast &amp; Reduced Motion toggles
                     </label>
                   </div>
                 )}

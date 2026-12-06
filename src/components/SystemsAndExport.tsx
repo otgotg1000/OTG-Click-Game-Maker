@@ -30,15 +30,18 @@ import {
   exportStandaloneHtmlFile,
 } from '../engine/itchExporter';
 import {
+  BUILT_IN_FONTS,
   DEFAULT_EXPORT_POLISH,
   DEFAULT_LOCALIZATION,
   DEFAULT_OFFLINE_PROGRESS,
   DEFAULT_THEME_PRESETS,
+  THEME_PRESET_LABELS,
   calculateAgeFromDob,
   calculateOfflineProgress,
   createInitialRuntimeState,
   formatMoney,
   formatRealLifeDate,
+  getContrastTextColor,
   getTodayIsoDate,
 } from '../engine/logic';
 import {
@@ -64,6 +67,7 @@ import type {
   FontSizeOption,
   GameProject,
   GameThemeConfig,
+  NamedGameTheme,
   OfflineProgressConfig,
   ProjectSummary,
   ProjectTemplateId,
@@ -94,11 +98,13 @@ export function SystemsAndExport({
   const [newLangCode, setNewLangCode] = useState('');
   const [newLangLabel, setNewLangLabel] = useState('');
   const [newLocKey, setNewLocKey] = useState('');
+  const [newThemeName, setNewThemeName] = useState('');
   const [healthReport, setHealthReport] = useState<ProjectHealthReport | null>(null);
 
   const todayIso = getTodayIsoDate();
   const sampleAge = calculateAgeFromDob(testDob, todayIso);
   const theme: GameThemeConfig = project.theme ?? DEFAULT_THEME_PRESETS.light;
+  const savedGameThemes: NamedGameTheme[] = project.gameThemes ?? [];
   const localization = project.localization ?? DEFAULT_LOCALIZATION;
   const exportPolish: ExportPolishConfig = {
     ...DEFAULT_EXPORT_POLISH,
@@ -512,9 +518,11 @@ export function SystemsAndExport({
                 <div className="text-sm font-bold">Welcome to your playable scene!</div>
                 <div className="flex items-center gap-2 pt-1">
                   <span
-                    className="inline-block px-3.5 py-1.5 text-xs font-semibold text-white"
+                    data-testid="theme-preview-primary-btn"
+                    className="inline-block px-3.5 py-1.5 text-xs font-semibold"
                     style={{
                       backgroundColor: theme.accentColor,
+                      color: getContrastTextColor(theme.accentColor),
                       borderRadius:
                         theme.borderRadius === 'sharp'
                           ? '4px'
@@ -529,6 +537,143 @@ export function SystemsAndExport({
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Multiple In-Game Color Themes */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Multiple In-Game Color Themes ({savedGameThemes.length})
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Add multiple themes so players can switch palettes live in the Display (Aa) menu, Settings Reading Controls, or via Event Sheet actions.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  type="text"
+                  data-testid="new-game-theme-name"
+                  value={newThemeName}
+                  onChange={(e) => setNewThemeName(e.target.value)}
+                  placeholder={`e.g. ${THEME_PRESET_LABELS[theme.preset] || 'Custom Theme'}`}
+                  className="w-44 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  data-testid="add-game-theme-btn"
+                  onClick={() => {
+                    const label =
+                      newThemeName.trim() ||
+                      THEME_PRESET_LABELS[theme.preset] ||
+                      `Theme ${savedGameThemes.length + 1}`;
+                    const id = `thm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+                    onUpdateProject((p) => {
+                      const existing = p.gameThemes ?? [];
+                      // If this is the very first saved theme and it differs from current, seed cleanly
+                      const nextList: NamedGameTheme[] = [
+                        ...existing,
+                        { id, name: label, theme: { ...theme } },
+                      ];
+                      return { ...p, gameThemes: nextList };
+                    });
+                    setNewThemeName('');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Save Current Theme
+                </button>
+              </div>
+            </div>
+
+            {savedGameThemes.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {savedGameThemes.map((entry) => {
+                  const isDefault =
+                    entry.theme.accentColor === theme.accentColor &&
+                    entry.theme.backgroundColor === theme.backgroundColor &&
+                    entry.theme.surfaceColor === theme.surfaceColor;
+                  return (
+                    <div
+                      key={entry.id}
+                      data-testid={`saved-game-theme-${entry.id}`}
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 p-3 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="h-7 w-7 rounded-lg border border-black/15 dark:border-white/20 shrink-0"
+                          style={{
+                            background: `linear-gradient(135deg, ${entry.theme.backgroundColor} 45%, ${entry.theme.surfaceColor} 45%, ${entry.theme.surfaceColor} 72%, ${entry.theme.accentColor} 72%)`,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {entry.name}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                            {isDefault ? 'Active Default' : entry.theme.accentColor}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!isDefault && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateProject((p) => ({
+                                ...p,
+                                theme: { ...entry.theme },
+                                defaultSettings: { ...p.defaultSettings, activeThemeId: entry.id },
+                              }))
+                            }
+                            className="px-2 py-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            Set Default
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Remove theme ${entry.name}`}
+                          onClick={() =>
+                            onUpdateProject((p) => ({
+                              ...p,
+                              gameThemes: (p.gameThemes ?? []).filter((t) => t.id !== entry.id),
+                            }))
+                          }
+                          className="p-1.5 rounded-md text-slate-400 hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span>Quick-add a starter theme pair:</span>
+                <button
+                  type="button"
+                  data-testid="quick-add-theme-pack-btn"
+                  onClick={() =>
+                    onUpdateProject((p) => ({
+                      ...p,
+                      gameThemes: [
+                        { id: 'thm_dark', name: 'Midnight Dark', theme: { ...DEFAULT_THEME_PRESETS.dark } },
+                        { id: 'thm_light', name: 'Clean Light', theme: { ...DEFAULT_THEME_PRESETS.light } },
+                        { id: 'thm_cyber', name: 'Cyberpunk Volt', theme: { ...DEFAULT_THEME_PRESETS.cyberpunk_volt } },
+                        { id: 'thm_velvet', name: 'Velvet Noir & Gold', theme: { ...DEFAULT_THEME_PRESETS.velvet_gold } },
+                      ],
+                    }))
+                  }
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  + Add 4-Theme Starter Pack (Dark, Light, Volt, Gold)
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
@@ -1833,7 +1978,7 @@ export function SystemsAndExport({
             </div>
             <div>
               <label htmlFor="def-fsize" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Default Font Size
+                Default Text Size
               </label>
               <select
                 id="def-fsize"
@@ -1847,8 +1992,9 @@ export function SystemsAndExport({
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
               >
                 <option value="small">Small</option>
-                <option value="medium">Medium</option>
+                <option value="medium">Normal</option>
                 <option value="large">Large</option>
+                <option value="xlarge">Extra Large (XL)</option>
               </select>
             </div>
             <div>
@@ -1867,10 +2013,11 @@ export function SystemsAndExport({
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
               >
                 <optgroup label="Built-In Fonts">
-                  <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
-                  <option value="DM Sans">DM Sans</option>
-                  <option value="Lora">Lora (Serif)</option>
-                  <option value="JetBrains Mono">JetBrains Mono</option>
+                  {BUILT_IN_FONTS.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label} ({f.styleHint})
+                    </option>
+                  ))}
                 </optgroup>
                 {(project.customFonts ?? []).length > 0 && (
                   <optgroup label="Uploaded Custom Fonts">
@@ -1882,6 +2029,16 @@ export function SystemsAndExport({
                   </optgroup>
                 )}
               </select>
+              <div
+                data-testid="default-font-preview"
+                className="mt-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-800 dark:text-slate-200"
+                style={{ fontFamily: `"${project.defaultSettings.fontFamily}", sans-serif` }}
+              >
+                <span className="font-bold text-sm">AaBbGgQq 0123456789</span>
+                <span className="block opacity-75 mt-0.5">
+                  Previewing {project.defaultSettings.fontFamily} — The quick brown fox jumps over the lazy dog.
+                </span>
+              </div>
             </div>
             <div>
               <label htmlFor="def-lang" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
