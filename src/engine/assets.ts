@@ -1,10 +1,26 @@
+const ASSET_BASE =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL
+    ? (import.meta as { env?: { BASE_URL?: string } }).env!.BASE_URL!
+    : '/';
+
+export function resolveAppAssetUrl(path: string): string {
+  if (!path) return path;
+  if (path.startsWith('data:') || path.startsWith('blob:') || /^https?:\/\//i.test(path)) {
+    return path;
+  }
+  const clean = path.replace(/^\.\//, '').replace(/^\/+/, '');
+  const base = ASSET_BASE.endsWith('/') ? ASSET_BASE : `${ASSET_BASE}/`;
+  return `${base}${clean}`;
+}
+
 export const STUDIO_ARTWORK = {
-  titleBackdrop: '/assets/images/title_stage_backdrop_1796433675993.jpg',
-  memberBanner: '/assets/images/banner_member_stage_1796433677084.jpg',
-  portraitHana: '/assets/images/portrait_member_hana_1796433678982.jpg',
-  portraitRen: '/assets/images/portrait_member_ren_1796433678131.jpg',
-  portraitMina: '/assets/images/portrait_member_mina_1796433678587.jpg',
-  portraitKai: '/assets/images/portrait_member_kai_1796433678917.jpg',
+  titleBackdrop: resolveAppAssetUrl('assets/images/title_stage_backdrop_1796433675993.jpg'),
+  memberBanner: resolveAppAssetUrl('assets/images/banner_member_stage_1796433677084.jpg'),
+  portraitHana: resolveAppAssetUrl('assets/images/portrait_member_hana_1796433678982.jpg'),
+  portraitRen: resolveAppAssetUrl('assets/images/portrait_member_ren_1796433678131.jpg'),
+  portraitMina: resolveAppAssetUrl('assets/images/portrait_member_mina_1796433678587.jpg'),
+  portraitKai: resolveAppAssetUrl('assets/images/portrait_member_kai_1796433678917.jpg'),
 } as const;
 
 export const ARTWORK_GALLERY: Array<{ label: string; url: string; kind: 'portrait' | 'banner' }> = [

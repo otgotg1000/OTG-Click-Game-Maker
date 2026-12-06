@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { resolveAppAssetUrl } from './assets';
 import type { DataRecord, GameProject, SceneWidget } from './types';
 
 function slugify(value: string): string {
@@ -28,7 +29,12 @@ async function fetchAsDataUrl(url: string): Promise<string> {
 }
 
 function isLocalAssetPath(url: string): boolean {
-  return url.startsWith('/assets/') || url.startsWith('/src/assets/');
+  return (
+    url.startsWith('/assets/') ||
+    url.startsWith('./assets/') ||
+    url.startsWith('assets/') ||
+    url.startsWith('/src/assets/')
+  );
 }
 
 async function inlineProjectAssets(project: GameProject): Promise<GameProject> {
@@ -38,9 +44,10 @@ async function inlineProjectAssets(project: GameProject): Promise<GameProject> {
   const resolveUrl = async (url?: string): Promise<string | undefined> => {
     if (!url || typeof url !== 'string') return url;
     if (!isLocalAssetPath(url)) return url;
-    const normalized = url.startsWith('/src/assets/images/')
-      ? url.replace('/src/assets/images/', '/assets/images/')
+    const stripped = url.startsWith('/src/assets/images/')
+      ? url.replace('/src/assets/images/', 'assets/images/')
       : url;
+    const normalized = resolveAppAssetUrl(stripped);
     if (cache.has(normalized)) return cache.get(normalized);
     const inlined = await fetchAsDataUrl(normalized);
     cache.set(normalized, inlined);

@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { PROJECT_TEMPLATES, createProjectFromTemplate } from '../engine/projectTemplates';
+import { PWAInstallButton } from './PWAControls';
 import {
   cloneProjectWithNewId,
   deleteProjectFromLibrary,
@@ -179,6 +180,7 @@ export function HomeScreen({
             OTG Click Game Maker
           </span>
         </div>
+        <PWAInstallButton />
       </header>
 
       {/* Main Content */}

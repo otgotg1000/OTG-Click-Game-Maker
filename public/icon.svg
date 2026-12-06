@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#140c24" />
+      <stop offset="100%" stop-color="#09090f" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d916e8" />
+      <stop offset="100%" stop-color="#8b00c9" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="#e4ff1a" stroke-opacity="0.28" stroke-width="6" />
+  <rect x="76" y="76" width="360" height="360" rx="84" fill="url(#accent)" />
+  <!-- Crisp Gamepad + Click Spark -->
+  <g fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M174 214h164c30 0 54 24 54 54 0 36-18 68-46 68-22 0-34-18-50-28h-80c-16 10-28 28-50 28-28 0-46-32-46-68 0-30 24-54 54-54z" fill="#09090f" fill-opacity="0.22" />
+    <line x1="184" y1="244" x2="184" y2="288" />
+    <line x1="162" y1="266" x2="206" y2="266" />
+  </g>
+  <circle cx="322" cy="252" r="13" fill="#e4ff1a" />
+  <circle cx="348" cy="278" r="13" fill="#ffffff" />
+  <!-- Volt Spark Accent -->
+  <path d="M268 122l-30 50h26l-10 34 34-52h-26l6-32z" fill="#e4ff1a" />
+</svg>

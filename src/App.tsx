@@ -10,6 +10,7 @@ import { DataManager } from './components/DataManager';
 import { GameRuntime } from './components/GameRuntime';
 import { HomeScreen } from './components/HomeScreen';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { QuickSearchModal, type QuickSearchTarget } from './components/QuickSearchModal';
 import { SceneEditor } from './components/SceneEditor';
@@ -281,12 +282,15 @@ export default function App() {
 
   if (showHomeScreen && !playtestSceneId) {
     return (
-      <HomeScreen
-        activeProject={project}
-        onOpenProject={handleSwitchProject}
-        onActiveProjectRenamed={handleActiveProjectRenamed}
-        onLibraryChanged={setProjectCount}
-      />
+      <>
+        <HomeScreen
+          activeProject={project}
+          onOpenProject={handleSwitchProject}
+          onActiveProjectRenamed={handleActiveProjectRenamed}
+          onLibraryChanged={setProjectCount}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
@@ -338,7 +342,8 @@ export default function App() {
           })}
         </nav>
 
-        <div className="shrink-0">
+        <div className="shrink-0 flex items-center gap-2">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => setPlaytestSceneId(project.startSceneId)}
@@ -466,6 +471,8 @@ export default function App() {
           onClose={() => setPlaytestSceneId(null)}
         />
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }
