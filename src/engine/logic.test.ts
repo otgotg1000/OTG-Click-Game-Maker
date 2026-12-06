@@ -20,12 +20,14 @@ import {
   formatMoney,
   formatRealLifeDate,
   getArrayFieldKeys,
+  getGameScreenFrameConfig,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
   getTypewriterMsForSpeed,
   isUnlockableItemUnlocked,
+  isWidgetDisabled,
   moveItemInList,
   removeFieldFromArrayRecords,
   resolveLocalizedText,
@@ -40,9 +42,11 @@ import {
   localizationToCsv,
   parseCsv,
 } from './csvUtils';
+import { EVENT_RECIPES, createEventFromRecipe } from './eventRecipes';
 import { generateStandaloneHtml } from './itchExporter';
 import { validateGameProject } from './projectHealth';
 import { createProjectFromTemplate } from './projectTemplates';
+import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption } from './studioThemes';
 import {
   cloneProjectWithNewId,
   createPlaytestCheckpoint,
@@ -1062,6 +1066,99 @@ test('new color theme presets, copyEventToTarget, duplicateDialogueScriptWithNew
   const usedAudioCount = Object.values(usage.audio).filter((c) => c > 0).length;
   assert.ok(usedAudioCount > 0, 'at least one built-in audio track should be detected as used');
 });
+
+test('floating_text action, button disabledCondition, screen orientation frame config, event recipes, health jump targets, and Cyberpunk Volt default', () => {
+  // Default Studio Theme is Cyberpunk Volt
+  assert.equal(DEFAULT_STUDIO_THEME_ID, 'cyberpunk_volt');
+  assert.equal(getStudioThemeOption('cyberpunk_volt').label, 'Cyberpunk Volt');
+
+  // Floating click text action resolves templates & emits commands
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+  state.data.variables.clickBonus = 25;
+  const events: GameEvent[] = [
+    {
+      id: 'ev_float',
+      name: 'Click Pop',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_tap' },
+      conditions: [],
+      actions: [
+        {
+          id: 'af1',
+          type: 'floating_text',
+          floatingTextExpr: '+{{variables.clickBonus}} Gold!',
+          floatingColor: '#d9ff00',
+          floatingSize: 'lg',
+        },
+      ],
+    },
+  ];
+  const res = triggerAllEvents(events, [], 'on_widget_click', { widgetId: 'btn_tap' }, state, project);
+  assert.equal(res.floatingTexts.length, 1);
+  assert.equal(res.floatingTexts[0].text, '+25 Gold!');
+  assert.equal(res.floatingTexts[0].color, '#d9ff00');
+  assert.equal(res.floatingTexts[0].size, 'lg');
+
+  // Button disabledCondition evaluates cleanly
+  assert.equal(
+    isWidgetDisabled(
+      {
+        disabledCondition: { leftPath: 'variables.clickBonus', operator: 'lt', rightValue: '50' },
+      },
+      state,
+      project,
+    ),
+    true,
+  );
+  assert.equal(
+    isWidgetDisabled(
+      {
+        disabledCondition: { leftPath: 'variables.clickBonus', operator: 'lt', rightValue: '10' },
+      },
+      state,
+      project,
+    ),
+    false,
+  );
+
+  // Screen Orientation & Device Preview Frame Config
+  assert.equal(getGameScreenFrameConfig('landscape', 'desktop').maxWidthPx, null);
+  assert.equal(getGameScreenFrameConfig('portrait', 'desktop').maxWidthPx, 480);
+  assert.equal(getGameScreenFrameConfig('portrait', 'desktop').isPortrait, true);
+  assert.equal(getGameScreenFrameConfig('landscape', 'tablet').maxWidthPx, 768);
+  assert.equal(getGameScreenFrameConfig('landscape', 'phone').maxWidthPx, 390);
+
+  // All 5 One-Click Event Recipes generate valid unique events
+  for (const r of EVENT_RECIPES) {
+    const ev = createEventFromRecipe(r.id, project, project.scenes[0]);
+    assert.ok(ev.id.startsWith('ev_'));
+    assert.ok(ev.actions.length > 0);
+  }
+
+  // Portrait Standalone HTML export & floating_text / cooldown parity
+  project.screenOrientation = 'portrait';
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('max-width: 480px;'));
+  assert.ok(html.includes("a.type === 'floating_text'"));
+  assert.ok(html.includes('data-cooldown-sec'));
+
+  // Project Health Check attaches jump targets for broken events
+  project.scenes[0].events.push({
+    id: 'ev_broken_jump',
+    name: 'Broken Jump',
+    enabled: true,
+    trigger: { type: 'on_scene_start' },
+    conditions: [],
+    actions: [{ id: 'ab1', type: 'go_to_scene', targetSceneId: 'nonexistent_scene_404' }],
+  });
+  const report = validateGameProject(project);
+  const broken = report.issues.find((i) => i.title === 'Broken scene transition link');
+  assert.ok(broken);
+  assert.equal(broken?.sceneId, project.scenes[0].id);
+  assert.equal(broken?.targetCenterMode, 'events');
+});
+
 
 
 

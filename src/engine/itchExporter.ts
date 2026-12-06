@@ -143,12 +143,15 @@ export function generateStandaloneHtml(project: GameProject): string {
   const faviconTag = resolvedFavicon
     ? `\n<link rel="icon" href="${resolvedFavicon.replace(/"/g, '&quot;')}" />`
     : '';
+  const isPortraitProject = project.screenOrientation === 'portrait';
   const aspectCss =
-    polish.aspectRatioMode === '16:9'
-      ? 'max-width: 1280px; aspect-ratio: 16 / 9; min-height: auto; overflow-y: auto;'
-      : polish.aspectRatioMode === '4:3'
-        ? 'max-width: 1024px; aspect-ratio: 4 / 3; min-height: auto; overflow-y: auto;'
-        : 'max-width: 1200px; min-height: calc(100vh - 32px);';
+    polish.aspectRatioMode === '9:16' || isPortraitProject
+      ? 'max-width: 480px; min-height: calc(100vh - 32px);'
+      : polish.aspectRatioMode === '16:9'
+        ? 'max-width: 1280px; aspect-ratio: 16 / 9; min-height: auto; overflow-y: auto;'
+        : polish.aspectRatioMode === '4:3'
+          ? 'max-width: 1024px; aspect-ratio: 4 / 3; min-height: auto; overflow-y: auto;'
+          : 'max-width: 1200px; min-height: calc(100vh - 32px);';
   const splashTitle = (polish.splashTitle || project.title).replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const splashSubtitle = (polish.splashSubtitle || project.description || 'Click below to launch with audio enabled.').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const splashButton = (polish.splashButtonLabel || 'Start Game').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -240,6 +243,9 @@ export function generateStandaloneHtml(project: GameProject): string {
   .sc-shake-medium { animation: scShakeMedium 420ms ease-in-out; }
   .sc-shake-heavy { animation: scShakeHeavy 520ms ease-in-out; }
   .sc-flash-overlay { position: absolute; inset: 0; z-index: 150; pointer-events: none; animation: scScreenFlash 350ms ease-out forwards; }
+  @keyframes scFloatUp { 0%{opacity:0;transform:translate(-50%,6px) scale(0.86)} 18%{opacity:1;transform:translate(-50%,-8px) scale(1.06)} 100%{opacity:0;transform:translate(-50%,-56px) scale(0.96)} }
+  .sc-floating-text { position: fixed; z-index: 220; pointer-events: none; font-weight: 800; text-shadow: 0 2px 6px rgba(0,0,0,0.45); white-space: nowrap; animation: scFloatUp 900ms cubic-bezier(0.16,1,0.3,1) forwards; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   #sc-particles-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 140; }
   #stage-frame.sc-dark-theme .panel { border-color: #334155; }
   #stage-frame.sc-dark-theme .panel-subtle { border-color: #334155; background: rgba(30,41,59,0.72); }
@@ -885,6 +891,20 @@ ${
         pushHistory('achievement', ts || tt, tt);
         setTimeout(() => { toasts = toasts.filter(x => x.id !== tid); render(); }, 4500);
       }
+      if (a.type === 'floating_text') {
+        const txt = tpl(a.floatingTextExpr || '+1', ctx).trim();
+        if (txt) {
+          const el = document.createElement('div');
+          el.className = 'sc-floating-text';
+          el.textContent = txt;
+          el.style.color = a.floatingColor || '#22c55e';
+          el.style.fontSize = a.floatingSize === 'lg' ? '24px' : a.floatingSize === 'sm' ? '14px' : '18px';
+          el.style.left = (window.__scLastClickX || window.innerWidth / 2) + 'px';
+          el.style.top = (window.__scLastClickY || window.innerHeight * 0.42) + 'px';
+          document.body.appendChild(el);
+          setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 950);
+        }
+      }
       if (a.type === 'set_character_expression' && a.targetWidgetId && a.slotIdStr) {
         if (!state.stageStates) state.stageStates = {};
         const prevStage = state.stageStates[a.targetWidgetId] || { expressions: {} };
@@ -1111,7 +1131,14 @@ ${
     if (w.type === 'button') {
       const isPrimary = !p.buttonVariant || p.buttonVariant === 'primary';
       const baseBg = isPrimary && !p.bgColor ? 'background:'+THEME.accentColor+';' : '';
-      return '<button type="button" class="btn btn-'+(p.buttonVariant||'primary')+anim+'" style="border-radius:'+THEME_RADIUS+';'+(p.fullWidth?'width:100%;':'')+baseBg+cs+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'">'+esc(tpl(p.label||w.name))+'</button>';
+      const condDisabled = p.disabledCondition && p.disabledCondition.leftPath ? evalSingleCond(p.disabledCondition, {}) : false;
+      const cdEnd = (window.__scCooldowns && window.__scCooldowns[w.id]) || 0;
+      const isCooling = cdEnd > Date.now();
+      const remSec = isCooling ? ((cdEnd - Date.now()) / 1000).toFixed(1) : '';
+      const isDis = condDisabled || isCooling;
+      const titleAttr = condDisabled && p.disabledHint ? ' title="'+esc(tpl(p.disabledHint))+'"' : '';
+      const cdAttr = p.cooldownSec && p.cooldownSec > 0 ? ' data-cooldown-sec="'+Number(p.cooldownSec)+'"' : '';
+      return '<button type="button"'+(isDis?' disabled':'')+titleAttr+cdAttr+' class="btn btn-'+(p.buttonVariant||'primary')+anim+'" style="border-radius:'+THEME_RADIUS+';'+(p.fullWidth?'width:100%;':'')+baseBg+cs+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'">'+esc(tpl(p.label||w.name))+(isCooling?' ('+remSec+'s)':'')+'</button>';
     }
     if (w.type === 'image') {
       const src = tpl(p.imageUrl);
@@ -1479,8 +1506,18 @@ ${
 
     root.querySelectorAll('[data-click-widget]').forEach(el => {
       el.addEventListener('click', (e) => {
+        if (el.disabled) return;
         e.stopPropagation();
-        fireEvents(scene, 'on_widget_click', { widgetId: el.getAttribute('data-click-widget') }, {});
+        window.__scLastClickX = e.clientX;
+        window.__scLastClickY = e.clientY;
+        const wid = el.getAttribute('data-click-widget');
+        const cdSec = Number(el.getAttribute('data-cooldown-sec') || '0');
+        if (cdSec > 0) {
+          window.__scCooldowns = window.__scCooldowns || {};
+          window.__scCooldowns[wid] = Date.now() + Math.round(cdSec * 1000);
+          setTimeout(() => render(), Math.round(cdSec * 1000) + 40);
+        }
+        fireEvents(scene, 'on_widget_click', { widgetId: wid }, {});
         render();
       });
     });

@@ -12,14 +12,17 @@ import {
   Copy,
   Download,
   Eye,
+  EyeOff,
   FolderKanban,
   GitBranch,
   Globe,
   GripVertical,
+  HelpCircle,
   Image as ImageIcon,
   Layers,
   ListTree,
   MessageSquare,
+  Monitor,
   Music,
   PackagePlus,
   Palette,
@@ -28,6 +31,8 @@ import {
   Redo2,
   Search,
   Sliders,
+  Smartphone,
+  Tablet,
   Timer,
   Trash2,
   Trophy,
@@ -39,8 +44,10 @@ import {
 import { ARTWORK_GALLERY } from '../engine/assets';
 import {
   copyEventToTarget,
+  DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
   getArrayFieldKeys,
+  getGameScreenFrameConfig,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
@@ -65,6 +72,7 @@ import type {
   CharacterSlot,
   ChoiceMenuOption,
   ConditionOperator,
+  DevicePreviewMode,
   GalleryItemDef,
   GameEvent,
   GameProject,
@@ -74,6 +82,7 @@ import type {
   ParticleEffectType,
   SceneTransitionType,
   SceneWidget,
+  ScreenOrientation,
   StudioThemeId,
   WidgetAnimationType,
   WidgetPrefab,
@@ -100,6 +109,7 @@ interface SceneEditorProps {
   copiedWidget: SceneWidget | null;
   onCopyWidget: (w: SceneWidget | null) => void;
   onOpenQuickSearch?: () => void;
+  onOpenShortcuts?: () => void;
   onOpenProjectManager?: () => void;
   projectCount?: number;
   studioTheme?: StudioThemeId;
@@ -126,9 +136,10 @@ export function SceneEditor({
   copiedWidget,
   onCopyWidget,
   onOpenQuickSearch,
+  onOpenShortcuts,
   onOpenProjectManager,
   projectCount,
-  studioTheme = 'dark',
+  studioTheme = 'cyberpunk_volt',
   onChangeStudioTheme,
   externalJump,
 }: SceneEditorProps) {
@@ -141,6 +152,8 @@ export function SceneEditor({
   const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; pos: 'before' | 'inside' | 'after' } | null>(null);
   const [confirmDeleteSceneId, setConfirmDeleteSceneId] = useState<string | null>(null);
+  const [devicePreview, setDevicePreview] = useState<DevicePreviewMode>('desktop');
+  const [cleanPreview, setCleanPreview] = useState(false);
 
   useEffect(() => {
     if (!externalJump) return;
@@ -1338,6 +1351,21 @@ export function SceneEditor({
     const isDropInside = dropTarget?.id === w.id && dropTarget.pos === 'inside';
     const isDropAfter = dropTarget?.id === w.id && dropTarget.pos === 'after';
 
+    if (cleanPreview) {
+      return (
+        <div
+          key={w.id}
+          data-widget-card={w.id}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedWidgetId(w.id);
+          }}
+        >
+          {renderBody()}
+        </div>
+      );
+    }
+
     return (
       <div
         key={w.id}
@@ -1885,12 +1913,12 @@ export function SceneEditor({
       </aside>
 
       {/* Center Area: Visual Layout Canvas, Scene Event Sheet, or Global Events */}
-      <section className="flex-1 min-w-0 flex flex-col">
-        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">{activeScene.name}</h1>
+      <section className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
+            <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate max-w-[220px]">{activeScene.name}</h1>
 
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 max-w-full">
               <button
                 type="button"
                 onClick={() => setCenterMode('layout')}
@@ -1944,7 +1972,7 @@ export function SceneEditor({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
             {onOpenProjectManager && (
               <button
                 type="button"
@@ -1993,6 +2021,18 @@ export function SceneEditor({
                 </select>
               </div>
             )}
+            {onOpenShortcuts && (
+              <button
+                type="button"
+                data-testid="open-shortcuts-btn"
+                aria-label="Keyboard Shortcuts"
+                title="Keyboard Shortcuts (?)"
+                onClick={onOpenShortcuts}
+                className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 cursor-pointer"
+              >
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
             {copiedWidget && (
               <button
                 type="button"
@@ -2010,7 +2050,7 @@ export function SceneEditor({
               title="Undo (Ctrl+Z)"
               disabled={!canUndo}
               onClick={onUndo}
-              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 shrink-0 cursor-pointer"
             >
               <Undo2 className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -2020,7 +2060,7 @@ export function SceneEditor({
               title="Redo (Ctrl+Shift+Z)"
               disabled={!canRedo}
               onClick={onRedo}
-              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 shrink-0 cursor-pointer"
             >
               <Redo2 className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -2029,11 +2069,12 @@ export function SceneEditor({
               onClick={() => onPlayScene(activeScene.id)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Play className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+              <Play className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
               Test Scene
             </button>
             <button
               type="button"
+              data-testid="export-itch-zip-btn"
               disabled={exportingZip}
               onClick={onQuickExportZip}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-900 dark:border-slate-600 bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
@@ -2215,32 +2256,152 @@ export function SceneEditor({
             );
           })()
         ) : (
-          <div className="flex-1 overflow-y-auto p-6">
-            <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-              <div className="bg-slate-900 text-slate-200 px-4 py-2 text-xs flex items-center justify-between gap-2">
-                <span className="font-medium truncate">
-                  {project.title} — {activeScene.name}
-                </span>
-                <span className="text-slate-400 truncate">
-                  Drag widgets to reorder or drop inside containers · Select to style colors, font & opacity
-                </span>
-              </div>
+          (() => {
+            const frame = getGameScreenFrameConfig(project.screenOrientation, devicePreview);
+            const curOrientation: ScreenOrientation = project.screenOrientation ?? 'landscape';
+            return (
+              <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                {/* Canvas Viewport Controls: Orientation, Device Preview & Clean Canvas Preview */}
+                <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      role="group"
+                      aria-label="Game screen orientation"
+                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                    >
+                      {(
+                        [
+                          ['landscape', 'Landscape'],
+                          ['portrait', 'Portrait'],
+                        ] as const
+                      ).map(([ori, label]) => (
+                        <button
+                          key={ori}
+                          type="button"
+                          data-testid={`canvas-orientation-${ori}`}
+                          aria-pressed={curOrientation === ori}
+                          onClick={() =>
+                            onUpdateProject((p) => ({
+                              ...p,
+                              screenOrientation: ori,
+                              itchWidth: ori === 'portrait' ? 540 : 1280,
+                              itchHeight: ori === 'portrait' ? 960 : 720,
+                              exportPolish: {
+                                ...DEFAULT_EXPORT_POLISH,
+                                ...(p.exportPolish ?? {}),
+                                aspectRatioMode: ori === 'portrait' ? '9:16' : 'responsive',
+                              },
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            curOrientation === ori
+                              ? 'bg-blue-600 text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {ori === 'landscape' ? (
+                            <Monitor className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <Smartphone className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          {label}
+                        </button>
+                      ))}
+                    </div>
 
-              <div className="p-5 space-y-3 bg-slate-50/50 dark:bg-slate-900/60 min-h-[500px]">
-                {activeScene.widgets.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
-                    <Layers className="h-7 w-7 text-slate-400 mx-auto" aria-hidden="true" />
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Empty Scene Canvas</h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Open the Widgets or Prefabs tab on the left to build your layout.
-                    </p>
+                    <div
+                      role="group"
+                      aria-label="Device viewport preview"
+                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                    >
+                      {(
+                        [
+                          { id: 'desktop', label: 'Desktop' },
+                          { id: 'tablet', label: 'Tablet' },
+                          { id: 'phone', label: 'Phone' },
+                        ] as Array<{ id: DevicePreviewMode; label: string }>
+                      ).map((dev) => (
+                        <button
+                          key={dev.id}
+                          type="button"
+                          data-testid={`canvas-device-${dev.id}`}
+                          aria-pressed={devicePreview === dev.id}
+                          onClick={() => setDevicePreview(dev.id)}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            devicePreview === dev.id
+                              ? 'bg-slate-900 dark:bg-slate-700 text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {dev.id === 'desktop' ? (
+                            <Monitor className="h-3 w-3" aria-hidden="true" />
+                          ) : dev.id === 'tablet' ? (
+                            <Tablet className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <Smartphone className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          {dev.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                ) : (
-                  activeScene.widgets.map((w) => renderEditableWidget(w))
-                )}
+
+                  <button
+                    type="button"
+                    data-testid="toggle-clean-preview-btn"
+                    aria-pressed={cleanPreview}
+                    onClick={() => setCleanPreview((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      cleanPreview
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {cleanPreview ? (
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {cleanPreview ? 'Exit Clean Preview' : 'Clean Preview'}
+                  </button>
+                </div>
+
+                <div
+                  data-testid="scene-canvas-frame"
+                  style={{
+                    maxWidth: frame.maxWidthPx ? `${frame.maxWidthPx}px` : undefined,
+                  }}
+                  className={`${frame.maxWidthPx ? 'w-full' : 'max-w-4xl'} mx-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden transition-[max-width] duration-200`}
+                >
+                  <div className="bg-slate-900 text-slate-200 px-4 py-2 text-xs flex items-center justify-between gap-2">
+                    <span className="font-medium truncate">
+                      {project.title} — {activeScene.name}
+                    </span>
+                    <span className="text-slate-400 truncate">
+                      {frame.label} · {cleanPreview ? 'Clean Preview Mode' : 'Drag widgets or select to style'}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{ minHeight: `${frame.minHeightPx}px` }}
+                    className="p-5 space-y-3 bg-slate-50/50 dark:bg-slate-900/60"
+                  >
+                    {activeScene.widgets.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
+                        <Layers className="h-7 w-7 text-slate-400 mx-auto" aria-hidden="true" />
+                        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Empty Scene Canvas</h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Open the Widgets or Prefabs tab on the left to build your layout.
+                        </p>
+                      </div>
+                    ) : (
+                      activeScene.widgets.map((w) => renderEditableWidget(w))
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()
         )}
       </section>
 
@@ -3343,6 +3504,163 @@ export function SceneEditor({
                         <option value="danger">Danger Red</option>
                         <option value="ghost">Subtle Neutral</option>
                       </select>
+                    </div>
+
+                    {/* Button Click Cooldown */}
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <label htmlFor="btn-cooldown-sec" className="block font-semibold text-slate-700 dark:text-slate-300">
+                        Click Cooldown (seconds, optional)
+                      </label>
+                      <input
+                        id="btn-cooldown-sec"
+                        data-testid="inspector-btn-cooldown"
+                        type="number"
+                        min={0}
+                        max={120}
+                        step={0.5}
+                        value={selectedWidget.props.cooldownSec ?? 0}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value) || 0);
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, cooldownSec: val > 0 ? val : undefined },
+                          }));
+                        }}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                      />
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Prevents repeat clicks for this many seconds with a live countdown bar.
+                      </p>
+                    </div>
+
+                    {/* Button Disabled-When Condition */}
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          Disable Button When (Condition)
+                        </span>
+                        {selectedWidget.props.disabledCondition?.leftPath && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, disabledCondition: undefined, disabledHint: undefined },
+                              }))
+                            }
+                            className="text-[11px] text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          data-testid="inspector-btn-disabled-path"
+                          aria-label="Disable condition variable path"
+                          value={selectedWidget.props.disabledCondition?.leftPath ?? ''}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                disabledCondition: e.target.value
+                                  ? {
+                                      leftPath: e.target.value,
+                                      operator: w.props.disabledCondition?.operator ?? 'lt',
+                                      rightValue: w.props.disabledCondition?.rightValue ?? '50',
+                                    }
+                                  : undefined,
+                              },
+                            }))
+                          }
+                          placeholder="e.g. variables.money"
+                          className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="path"
+                          ariaLabel="Insert variable into disable condition"
+                          onInsert={(path) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                disabledCondition: {
+                                  leftPath: path,
+                                  operator: w.props.disabledCondition?.operator ?? 'lt',
+                                  rightValue: w.props.disabledCondition?.rightValue ?? '50',
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </div>
+                      {selectedWidget.props.disabledCondition?.leftPath && (
+                        <>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <select
+                              aria-label="Disable condition operator"
+                              value={selectedWidget.props.disabledCondition.operator}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    disabledCondition: {
+                                      ...(w.props.disabledCondition ?? { leftPath: '', rightValue: '' }),
+                                      operator: e.target.value as ConditionOperator,
+                                    },
+                                  },
+                                }))
+                              }
+                              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                            >
+                              <option value="lt">&lt; (less than)</option>
+                              <option value="lte">&lt;= (at most)</option>
+                              <option value="equals">equals</option>
+                              <option value="not_equals">not equals</option>
+                              <option value="gte">&gt;= (at least)</option>
+                              <option value="gt">&gt; (greater than)</option>
+                              <option value="is_empty">is empty</option>
+                            </select>
+                            <input
+                              type="text"
+                              aria-label="Disable condition compare value"
+                              value={selectedWidget.props.disabledCondition.rightValue}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    disabledCondition: {
+                                      ...(w.props.disabledCondition ?? { leftPath: '', operator: 'lt' }),
+                                      rightValue: e.target.value,
+                                    },
+                                  },
+                                }))
+                              }
+                              placeholder="Compare value"
+                              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            aria-label="Disabled button hint"
+                            value={selectedWidget.props.disabledHint ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, disabledHint: e.target.value },
+                              }))
+                            }
+                            placeholder="Optional disabled tooltip (e.g. Needs 50 Gold)"
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                          />
+                        </>
+                      )}
                     </div>
                   </div>
                 )}

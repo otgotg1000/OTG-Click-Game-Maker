@@ -3,6 +3,7 @@ import type {
   ConditionOperator,
   DataRecord,
   DateConfig,
+  DevicePreviewMode,
   DialogueScript,
   EventAction,
   EventCondition,
@@ -18,6 +19,7 @@ import type {
   MonetaryConfig,
   PrimitiveValue,
   SceneWidget,
+  ScreenOrientation,
   SfxPresetId,
   ThemePresetId,
   ToastNotification,
@@ -968,10 +970,18 @@ export interface ScreenEffectCommand {
   durationMs: number;
 }
 
+export interface FloatingTextCommand {
+  id: string;
+  text: string;
+  color: string;
+  size: 'sm' | 'md' | 'lg';
+}
+
 export interface EventExecutionResult {
   nextState: GameRuntimeState;
   notices: string[];
   toasts: ToastNotification[];
+  floatingTexts: FloatingTextCommand[];
   audioCommand?: { type: 'play'; trackId: string } | { type: 'stop' };
   sfxCommands: SfxCommand[];
   screenEffects: ScreenEffectCommand[];
@@ -1069,6 +1079,8 @@ function summarizeAction(action: EventAction): string {
       return `Toast: ${action.toastTitle ?? 'Reward'}`;
     case 'show_notice':
       return `Notice`;
+    case 'floating_text':
+      return `Floating Text: ${action.floatingTextExpr ?? '+1'}`;
     default:
       return action.type;
   }
@@ -1137,6 +1149,7 @@ export function executeEventActions(
       nextState: state,
       notices: [],
       toasts: [],
+      floatingTexts: [],
       sfxCommands: [],
       screenEffects: [],
       traces: [],
@@ -1147,6 +1160,7 @@ export function executeEventActions(
   let nextState = state;
   const notices: string[] = [];
   const toasts: ToastNotification[] = [];
+  const floatingTexts: FloatingTextCommand[] = [];
   const sfxCommands: SfxCommand[] = [];
   const screenEffects: ScreenEffectCommand[] = [];
   const traces: EventTraceEntry[] = [];
@@ -1174,6 +1188,7 @@ export function executeEventActions(
           nextState,
           notices,
           toasts,
+          floatingTexts,
           audioCommand,
           sfxCommands,
           screenEffects,
@@ -1525,6 +1540,7 @@ export function executeEventActions(
           nextState = chained.nextState;
           notices.push(...chained.notices);
           toasts.push(...chained.toasts);
+          floatingTexts.push(...chained.floatingTexts);
           sfxCommands.push(...chained.sfxCommands);
           screenEffects.push(...chained.screenEffects);
           traces.push(...chained.traces);
@@ -1685,6 +1701,19 @@ export function executeEventActions(
         if (msg) notices.push(msg);
         break;
       }
+
+      case 'floating_text': {
+        const text = resolveTemplateString(action.floatingTextExpr ?? '+1', nextState, project, ctx).trim();
+        if (text) {
+          floatingTexts.push({
+            id: `flt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            text,
+            color: action.floatingColor || '#22c55e',
+            size: action.floatingSize ?? 'md',
+          });
+        }
+        break;
+      }
     }
   }
 
@@ -1692,6 +1721,7 @@ export function executeEventActions(
     nextState,
     notices,
     toasts,
+    floatingTexts,
     audioCommand,
     sfxCommands,
     screenEffects,
@@ -1753,6 +1783,7 @@ export function triggerAllEvents(
   let nextState = state;
   const notices: string[] = [];
   const toasts: ToastNotification[] = [];
+  const floatingTexts: FloatingTextCommand[] = [];
   const sfxCommands: SfxCommand[] = [];
   const screenEffects: ScreenEffectCommand[] = [];
   const traces: EventTraceEntry[] = [];
@@ -1836,6 +1867,7 @@ export function triggerAllEvents(
     nextState = res.nextState;
     notices.push(...res.notices);
     toasts.push(...res.toasts);
+    floatingTexts.push(...res.floatingTexts);
     sfxCommands.push(...res.sfxCommands);
     screenEffects.push(...res.screenEffects);
     traces.push(...res.traces);
@@ -1857,6 +1889,7 @@ export function triggerAllEvents(
     nextState,
     notices,
     toasts,
+    floatingTexts,
     audioCommand,
     sfxCommands,
     screenEffects,
@@ -2548,5 +2581,69 @@ export function countMediaAssetUsage(project: GameProject): MediaAssetUsageCount
 
   return { images, audio, fonts };
 }
+
+export function isWidgetDisabled(
+  props: WidgetProps,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+): boolean {
+  if (!props.disabledCondition?.leftPath) return false;
+  return evaluateSingleCondition(
+    {
+      leftPath: props.disabledCondition.leftPath,
+      operator: props.disabledCondition.operator,
+      rightValue: props.disabledCondition.rightValue,
+    },
+    state,
+    project,
+    ctx,
+  );
+}
+
+export interface GameScreenFrameConfig {
+  maxWidthPx: number | null;
+  minHeightPx: number;
+  label: string;
+  isPortrait: boolean;
+}
+
+export function getGameScreenFrameConfig(
+  orientation: ScreenOrientation | undefined,
+  previewMode: DevicePreviewMode,
+): GameScreenFrameConfig {
+  const isPortrait = orientation === 'portrait';
+  if (previewMode === 'phone') {
+    return {
+      maxWidthPx: 390,
+      minHeightPx: 660,
+      label: isPortrait ? 'Phone · Portrait (390px)' : 'Phone (390px)',
+      isPortrait: true,
+    };
+  }
+  if (previewMode === 'tablet') {
+    return {
+      maxWidthPx: isPortrait ? 540 : 768,
+      minHeightPx: isPortrait ? 760 : 540,
+      label: isPortrait ? 'Tablet · Portrait (540px)' : 'Tablet (768px)',
+      isPortrait,
+    };
+  }
+  if (isPortrait) {
+    return {
+      maxWidthPx: 480,
+      minHeightPx: 760,
+      label: 'Portrait (9:16)',
+      isPortrait: true,
+    };
+  }
+  return {
+    maxWidthPx: null,
+    minHeightPx: 500,
+    label: 'Landscape (16:9)',
+    isPortrait: false,
+  };
+}
+
 
 

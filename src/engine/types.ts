@@ -60,6 +60,8 @@ export type StudioThemeId =
   | 'cyberpunk_volt'
   | 'paper';
 export type ProjectTemplateId = 'starter_agency' | 'visual_novel' | 'idle_clicker' | 'blank';
+export type ScreenOrientation = 'landscape' | 'portrait';
+export type DevicePreviewMode = 'desktop' | 'tablet' | 'phone';
 
 export interface GameThemeConfig {
   preset: ThemePresetId;
@@ -150,7 +152,7 @@ export interface ExportPolishConfig {
   splashTitle?: string;
   splashSubtitle?: string;
   splashButtonLabel?: string;
-  aspectRatioMode: 'responsive' | '16:9' | '4:3';
+  aspectRatioMode: 'responsive' | '16:9' | '4:3' | '9:16';
 }
 
 export type UniversalWidgetType =
@@ -341,6 +343,13 @@ export interface WidgetProps {
   label?: string;
   buttonVariant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   fullWidth?: boolean;
+  cooldownSec?: number;
+  disabledHint?: string;
+  disabledCondition?: {
+    leftPath: string;
+    operator: ConditionOperator;
+    rightValue: string;
+  };
 
   // Image / Photo / Banner / Image Map
   imageUrl?: string;
@@ -536,7 +545,8 @@ export type EventActionType =
   | 'auto_save'
   | 'reset_game'
   | 'show_toast'
-  | 'show_notice';
+  | 'show_notice'
+  | 'floating_text';
 
 export interface EventAction {
   id: string;
@@ -587,6 +597,10 @@ export interface EventAction {
   toastTitle?: string;
   toastSubtitle?: string;
   toastIcon?: 'trophy' | 'star' | 'coins' | 'sparkles' | 'heart' | 'check';
+  // Floating Click Text Popup
+  floatingTextExpr?: string;
+  floatingColor?: string;
+  floatingSize?: 'sm' | 'md' | 'lg';
   // Character Stage / Achievement / Branching Dialogue
   slotIdStr?: string;
   expressionName?: string;
@@ -727,6 +741,7 @@ export interface GameProject {
   version: string;
   description: string;
   startSceneId: string;
+  screenOrientation?: ScreenOrientation;
   itchWidth: number;
   itchHeight: number;
   scenes: GameScene[];

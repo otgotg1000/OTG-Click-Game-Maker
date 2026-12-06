@@ -53,10 +53,16 @@ export const STUDIO_THEMES: StudioThemeOption[] = [
   },
 ];
 
+export const DEFAULT_STUDIO_THEME_ID: StudioThemeId = 'cyberpunk_volt';
+
 export const STUDIO_THEME_IDS: StudioThemeId[] = STUDIO_THEMES.map((t) => t.id);
 
 export function getStudioThemeOption(id: StudioThemeId): StudioThemeOption {
-  return STUDIO_THEMES.find((t) => t.id === id) ?? STUDIO_THEMES[0];
+  return (
+    STUDIO_THEMES.find((t) => t.id === id) ??
+    STUDIO_THEMES.find((t) => t.id === DEFAULT_STUDIO_THEME_ID) ??
+    STUDIO_THEMES[0]
+  );
 }
 
 export function isValidStudioThemeId(val: unknown): val is StudioThemeId {

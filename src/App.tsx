@@ -9,14 +9,16 @@ import { AudioManager } from './components/AudioManager';
 import { DataManager } from './components/DataManager';
 import { GameRuntime } from './components/GameRuntime';
 import { HomeScreen } from './components/HomeScreen';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { QuickSearchModal, type QuickSearchTarget } from './components/QuickSearchModal';
 import { SceneEditor } from './components/SceneEditor';
 import { StudioGuide } from './components/StudioGuide';
 import { SystemsAndExport } from './components/SystemsAndExport';
 import { exportItchIoZip } from './engine/itchExporter';
+import type { ProjectHealthIssue } from './engine/projectHealth';
 import { listSavedProjects, loadSavedProject, persistProject } from './engine/storage';
-import { getStudioThemeOption, isValidStudioThemeId } from './engine/studioThemes';
+import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption, isValidStudioThemeId } from './engine/studioThemes';
 import type { GameProject, SceneWidget, StudioThemeId } from './engine/types';
 
 type StudioTab = 'scenes' | 'data' | 'audio' | 'systems' | 'guide';
@@ -62,6 +64,7 @@ export default function App() {
   const [storageQuotaWarning, setStorageQuotaWarning] = useState(false);
   const [copiedWidget, setCopiedWidget] = useState<SceneWidget | null>(null);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [projectManagerOpen, setProjectManagerOpen] = useState(false);
   const [projectCount, setProjectCount] = useState<number>(() => Math.max(1, listSavedProjects().length));
   const [studioTheme, setStudioTheme] = useState<StudioThemeId>(() => {
@@ -69,7 +72,7 @@ export default function App() {
       const saved = window.localStorage.getItem('stagecraft_studio_theme_v1');
       if (isValidStudioThemeId(saved)) return saved;
     }
-    return 'dark';
+    return DEFAULT_STUDIO_THEME_ID;
   });
   const [editorJump, setEditorJump] = useState<{
     nonce: number;
@@ -191,6 +194,11 @@ export default function App() {
       }
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (!isMod && e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((open) => !open);
+        return;
+      }
       if (!isMod) return;
       if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -232,6 +240,30 @@ export default function App() {
     }
   }, []);
 
+  const handleJumpToHealthIssue = useCallback((issue: ProjectHealthIssue) => {
+    if (issue.targetTab === 'audio') {
+      setActiveTab('audio');
+      return;
+    }
+    if (issue.targetTab === 'data') {
+      setActiveTab('data');
+      return;
+    }
+    if (issue.targetTab === 'systems') {
+      setActiveTab('systems');
+      return;
+    }
+    setActiveTab('scenes');
+    if (issue.sceneId) {
+      setSelectedSceneId(issue.sceneId);
+    }
+    setEditorJump({
+      nonce: Date.now(),
+      widgetId: issue.widgetId ?? null,
+      centerMode: issue.targetCenterMode ?? 'layout',
+    });
+  }, []);
+
   const handleQuickExportZip = async () => {
     setExportingZip(true);
     try {
@@ -251,8 +283,6 @@ export default function App() {
     return (
       <HomeScreen
         activeProject={project}
-        studioTheme={studioTheme}
-        onChangeStudioTheme={handleChangeStudioTheme}
         onOpenProject={handleSwitchProject}
         onActiveProjectRenamed={handleActiveProjectRenamed}
         onLibraryChanged={setProjectCount}
@@ -372,6 +402,7 @@ export default function App() {
             copiedWidget={copiedWidget}
             onCopyWidget={setCopiedWidget}
             onOpenQuickSearch={() => setQuickSearchOpen(true)}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
             onOpenProjectManager={() => setProjectManagerOpen(true)}
             projectCount={projectCount}
             studioTheme={studioTheme}
@@ -393,6 +424,7 @@ export default function App() {
             project={project}
             onUpdateProject={handleUpdateProject}
             onReplaceProject={handleReplaceProject}
+            onJumpToIssue={handleJumpToHealthIssue}
           />
         )}
 
@@ -419,6 +451,11 @@ export default function App() {
           onClose={() => setQuickSearchOpen(false)}
           onJump={handleQuickJump}
         />
+      )}
+
+      {/* Keyboard Shortcuts Reference Modal (?) */}
+      {shortcutsOpen && !playtestSceneId && (
+        <KeyboardShortcutsModal onClose={() => setShortcutsOpen(false)} />
       )}
 
       {/* Playtest Overlay Modal */}

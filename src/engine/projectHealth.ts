@@ -10,6 +10,9 @@ export interface ProjectHealthIssue {
   title: string;
   detail: string;
   sceneId?: string;
+  widgetId?: string;
+  targetTab?: 'scenes' | 'data' | 'audio' | 'systems';
+  targetCenterMode?: 'layout' | 'events' | 'global_events' | 'dialogue_tree';
 }
 
 export interface ProjectHealthReport {
@@ -53,8 +56,23 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
     title: string,
     detail: string,
     sceneId?: string,
+    extra?: {
+      widgetId?: string;
+      targetTab?: ProjectHealthIssue['targetTab'];
+      targetCenterMode?: ProjectHealthIssue['targetCenterMode'];
+    },
   ) => {
-    issues.push({ id: `chk_${seq++}`, severity, category, title, detail, sceneId });
+    issues.push({
+      id: `chk_${seq++}`,
+      severity,
+      category,
+      title,
+      detail,
+      sceneId,
+      widgetId: extra?.widgetId,
+      targetTab: extra?.targetTab ?? (sceneId ? 'scenes' : undefined),
+      targetCenterMode: extra?.targetCenterMode,
+    });
   };
 
   const sceneIds = new Set(project.scenes.map((s) => s.id));
@@ -92,6 +110,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
   const usedLocKeys = new Set<string>();
 
   const checkActions = (actions: EventAction[] | undefined, ownerLabel: string, sceneId?: string) => {
+    const mode = sceneId ? 'events' : 'global_events';
     for (const act of actions ?? []) {
       if (act.type === 'go_to_scene' && act.targetSceneId && !sceneIds.has(act.targetSceneId)) {
         push(
@@ -100,6 +119,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           'Broken scene transition link',
           `${ownerLabel} jumps to missing scene "${act.targetSceneId}".`,
           sceneId,
+          { targetTab: 'scenes', targetCenterMode: mode },
         );
       }
       if (act.type === 'play_audio' && act.trackId && !trackIds.has(act.trackId)) {
@@ -109,6 +129,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           'Missing audio track reference',
           `${ownerLabel} plays missing audio track "${act.trackId}".`,
           sceneId,
+          { targetTab: 'scenes', targetCenterMode: mode },
         );
       }
       if (act.type === 'play_sfx' && act.sfxTrackId && !trackIds.has(act.sfxTrackId)) {
@@ -118,6 +139,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           'Missing SFX track reference',
           `${ownerLabel} references missing SFX track "${act.sfxTrackId}".`,
           sceneId,
+          { targetTab: 'scenes', targetCenterMode: mode },
         );
       }
       if (act.type === 'unlock_achievement' && act.achievementId && !achievementIds.has(act.achievementId)) {
@@ -127,6 +149,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           'Missing achievement reference',
           `${ownerLabel} tries to unlock unknown achievement "${act.achievementId}".`,
           sceneId,
+          { targetTab: 'scenes', targetCenterMode: mode },
         );
       }
       if (act.type === 'start_dialogue' && act.scriptId && !scriptMap.has(act.scriptId)) {
@@ -136,11 +159,13 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           'Missing dialogue script reference',
           `${ownerLabel} starts unknown dialogue script "${act.scriptId}".`,
           sceneId,
+          { targetTab: 'scenes', targetCenterMode: mode },
         );
       }
       collectLocalizationTokens(act.messageExpr, usedLocKeys);
       collectLocalizationTokens(act.toastTitle, usedLocKeys);
       collectLocalizationTokens(act.toastSubtitle, usedLocKeys);
+      collectLocalizationTokens(act.floatingTextExpr, usedLocKeys);
     }
   };
 
@@ -173,6 +198,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           `Broken prefab instance in "${scene.name}"`,
           `Widget "${w.name}" points to missing prefab "${w.props.prefabId || '(none)'}".`,
           scene.id,
+          { widgetId: w.id, targetTab: 'scenes', targetCenterMode: 'layout' },
         );
       }
       if (w.type === 'dialogue_runner' && (!w.props.scriptId || !scriptMap.has(w.props.scriptId))) {
@@ -182,6 +208,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           `Missing Dialogue Script on "${w.name}"`,
           `Dialogue Runner in "${scene.name}" references missing script "${w.props.scriptId || '(none)'}".`,
           scene.id,
+          { widgetId: w.id, targetTab: 'scenes', targetCenterMode: 'layout' },
         );
       }
 
@@ -201,6 +228,7 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
             `Missing image asset "asset:${aid}"`,
             `Referenced by "${w.name}" in scene "${scene.name}".`,
             scene.id,
+            { widgetId: w.id, targetTab: 'scenes', targetCenterMode: 'layout' },
           );
         }
       }
@@ -229,7 +257,10 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
   for (const script of project.dialogueScripts ?? []) {
     const nodeIds = new Set(script.nodes.map((n) => n.id));
     if (script.nodes.length === 0) {
-      push('warning', 'Dialogue', `Empty dialogue script "${script.name}"`, 'Add at least one dialogue node.');
+      push('warning', 'Dialogue', `Empty dialogue script "${script.name}"`, 'Add at least one dialogue node.', undefined, {
+        targetTab: 'scenes',
+        targetCenterMode: 'dialogue_tree',
+      });
       continue;
     }
     if (!nodeIds.has(script.startNodeId)) {
@@ -238,6 +269,8 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
         'Dialogue',
         `Broken start node in "${script.name}"`,
         `Start node "${script.startNodeId}" does not exist in this script.`,
+        undefined,
+        { targetTab: 'scenes', targetCenterMode: 'dialogue_tree' },
       );
     }
     for (const node of script.nodes) {
@@ -248,6 +281,8 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           'Dialogue',
           `Broken next-node link in "${script.name}"`,
           `Node "${node.id}" points to missing node "${node.nextNodeId}".`,
+          undefined,
+          { targetTab: 'scenes', targetCenterMode: 'dialogue_tree' },
         );
       }
       if (node.endSceneId && !sceneIds.has(node.endSceneId)) {
@@ -256,6 +291,8 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
           'Dialogue',
           `Broken end-scene link in "${script.name}"`,
           `Node "${node.id}" jumps to missing scene "${node.endSceneId}".`,
+          undefined,
+          { targetTab: 'scenes', targetCenterMode: 'dialogue_tree' },
         );
       }
       for (const ch of node.choices ?? []) {
@@ -266,6 +303,8 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
             'Dialogue',
             `Broken choice link in "${script.name}"`,
             `Choice "${ch.label}" points to missing node "${ch.nextNodeId}".`,
+            undefined,
+            { targetTab: 'scenes', targetCenterMode: 'dialogue_tree' },
           );
         }
       }

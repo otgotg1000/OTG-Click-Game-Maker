@@ -1,0 +1,251 @@
+import type { GameEvent, GameProject, GameScene } from './types';
+import { flattenWidgets } from './treeUtils';
+
+export type EventRecipeId =
+  | 'click_to_earn'
+  | 'buy_upgrade'
+  | 'unlock_celebrate'
+  | 'passive_income'
+  | 'scene_transition';
+
+export interface EventRecipeMeta {
+  id: EventRecipeId;
+  label: string;
+  description: string;
+  group: string;
+}
+
+export const EVENT_RECIPES: EventRecipeMeta[] = [
+  {
+    id: 'click_to_earn',
+    label: 'Click to Earn + Floating Text',
+    description: 'Adds money, plays a coin sound, and spawns a rising "+10" click popup.',
+    group: 'Clicker',
+  },
+  {
+    id: 'buy_upgrade',
+    label: 'Buy Upgrade (If Money ≥ Cost)',
+    description: 'Checks money, deducts cost, boosts stat with SFX, or shows "Not enough funds" in ELSE.',
+    group: 'Economy',
+  },
+  {
+    id: 'unlock_celebrate',
+    label: 'Unlock Achievement & Celebrate',
+    description: 'Unlocks an achievement, bursts confetti particles, plays fanfare SFX, and pops a toast.',
+    group: 'Rewards',
+  },
+  {
+    id: 'passive_income',
+    label: 'Timed Bonus / Passive Income',
+    description: 'Runs automatically every 3 seconds to add income and float a "+5" indicator.',
+    group: 'Idle',
+  },
+  {
+    id: 'scene_transition',
+    label: 'Scene Navigation with SFX',
+    description: 'Plays a crisp click SFX and transitions smoothly to another scene.',
+    group: 'Navigation',
+  },
+];
+
+function recipeUid(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function createEventFromRecipe(
+  recipeId: EventRecipeId,
+  project: GameProject,
+  scene?: GameScene,
+): GameEvent {
+  const flat = scene ? flattenWidgets(scene.widgets) : [];
+  const firstButtonId =
+    flat.find((w) => w.type === 'button')?.id ?? flat[0]?.id ?? '';
+  const targetSceneId =
+    project.scenes.find((s) => s.id !== scene?.id)?.id ?? project.scenes[0]?.id ?? '';
+  const firstAchievementId = project.achievements?.[0]?.id ?? '';
+  const moneyVar =
+    'money' in project.data.variables
+      ? 'variables.money'
+      : `variables.${Object.keys(project.data.variables)[0] ?? 'money'}`;
+
+  switch (recipeId) {
+    case 'click_to_earn':
+      return {
+        id: recipeUid('ev'),
+        name: 'Click to Earn',
+        group: 'Clicker',
+        enabled: true,
+        trigger: { type: 'on_widget_click', widgetId: firstButtonId },
+        conditions: [],
+        actions: [
+          {
+            id: recipeUid('act'),
+            type: 'add_number',
+            targetPath: moneyVar,
+            deltaExpr: '10',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'play_sfx',
+            sfxPreset: 'sfx_coin',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'floating_text',
+            floatingTextExpr: '+10',
+            floatingColor: '#22c55e',
+            floatingSize: 'lg',
+          },
+        ],
+        elseActions: [],
+      };
+
+    case 'buy_upgrade':
+      return {
+        id: recipeUid('ev'),
+        name: 'Buy Upgrade',
+        group: 'Economy',
+        enabled: true,
+        conditionLogic: 'all',
+        trigger: { type: 'on_widget_click', widgetId: firstButtonId },
+        conditions: [
+          {
+            id: recipeUid('cond'),
+            leftPath: moneyVar,
+            operator: 'gte',
+            rightValue: '50',
+          },
+        ],
+        actions: [
+          {
+            id: recipeUid('act'),
+            type: 'add_number',
+            targetPath: moneyVar,
+            deltaExpr: '-50',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'add_number',
+            targetPath: 'variables.upgradeLevel',
+            deltaExpr: '1',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'play_sfx',
+            sfxPreset: 'sfx_levelup',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'floating_text',
+            floatingTextExpr: 'Upgrade +1!',
+            floatingColor: '#eab308',
+            floatingSize: 'md',
+          },
+        ],
+        elseActions: [
+          {
+            id: recipeUid('act'),
+            type: 'play_sfx',
+            sfxPreset: 'sfx_alert',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'show_toast',
+            toastTitle: 'Not Enough Funds',
+            toastSubtitle: 'You need at least 50 to purchase this upgrade.',
+            toastIcon: 'coins',
+          },
+        ],
+      };
+
+    case 'unlock_celebrate':
+      return {
+        id: recipeUid('ev'),
+        name: 'Unlock Achievement & Celebrate',
+        group: 'Rewards',
+        enabled: true,
+        trigger: { type: 'on_widget_click', widgetId: firstButtonId },
+        conditions: [],
+        actions: [
+          ...(firstAchievementId
+            ? [
+                {
+                  id: recipeUid('act'),
+                  type: 'unlock_achievement' as const,
+                  achievementId: firstAchievementId,
+                },
+              ]
+            : []),
+          {
+            id: recipeUid('act'),
+            type: 'screen_particles',
+            particleEffect: 'confetti',
+            durationMs: 2200,
+          },
+          {
+            id: recipeUid('act'),
+            type: 'play_sfx',
+            sfxPreset: 'sfx_levelup',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'show_toast',
+            toastTitle: 'Milestone Reached!',
+            toastSubtitle: 'Reward unlocked.',
+            toastIcon: 'trophy',
+          },
+        ],
+        elseActions: [],
+      };
+
+    case 'passive_income':
+      return {
+        id: recipeUid('ev'),
+        name: 'Passive Income Tick',
+        group: 'Idle',
+        enabled: true,
+        trigger: { type: 'on_timer', intervalSec: 3 },
+        conditions: [],
+        actions: [
+          {
+            id: recipeUid('act'),
+            type: 'add_number',
+            targetPath: moneyVar,
+            deltaExpr: '5',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'floating_text',
+            floatingTextExpr: '+5',
+            floatingColor: '#38bdf8',
+            floatingSize: 'sm',
+          },
+        ],
+        elseActions: [],
+      };
+
+    case 'scene_transition':
+    default:
+      return {
+        id: recipeUid('ev'),
+        name: 'Go to Scene',
+        group: 'Navigation',
+        enabled: true,
+        trigger: { type: 'on_widget_click', widgetId: firstButtonId },
+        conditions: [],
+        actions: [
+          {
+            id: recipeUid('act'),
+            type: 'play_sfx',
+            sfxPreset: 'sfx_click',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'go_to_scene',
+            targetSceneId,
+          },
+        ],
+        elseActions: [],
+      };
+  }
+}

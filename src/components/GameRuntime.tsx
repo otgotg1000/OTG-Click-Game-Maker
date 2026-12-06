@@ -20,9 +20,11 @@ import {
   Plus,
   RotateCcw,
   Sliders,
+  Smartphone,
   Sparkles,
   Square,
   Star,
+  Tablet,
   Timer,
   Trash2,
   Trophy,
@@ -47,12 +49,13 @@ import {
   getImageRadiusCss,
   getTypewriterMsForSpeed,
   isUnlockableItemUnlocked,
+  isWidgetDisabled,
   resolvePathValue,
   resolveTemplateString,
   setPathValue,
   triggerAllEvents,
 } from '../engine/logic';
-import type { EventContext, EventExecutionResult, EventMatcher } from '../engine/logic';
+import type { EventContext, EventExecutionResult, EventMatcher, FloatingTextCommand } from '../engine/logic';
 import {
   createPlaytestCheckpoint,
   deletePlaytestCheckpoint,
@@ -449,7 +452,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [saveSlots, setSaveSlots] = useState<Array<SaveSlot | null>>(() => loadSaveSlots(project));
   const [notice, setNotice] = useState<string>('');
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
-  const [previewFrame, setPreviewFrame] = useState<'full' | 'itch_1280' | 'itch_960' | 'mobile'>('full');
+  const [floatingPopups, setFloatingPopups] = useState<
+    Array<FloatingTextCommand & { xPct: number; yPct: number }>
+  >([]);
+  const [buttonCooldowns, setButtonCooldowns] = useState<
+    Record<string, { endsAt: number; durationMs: number }>
+  >({});
+  const [cooldownNow, setCooldownNow] = useState<number>(() => Date.now());
+  const [previewFrame, setPreviewFrame] = useState<
+    'full' | 'tablet' | 'mobile' | 'itch_1280' | 'portrait'
+  >(() => (project.screenOrientation === 'portrait' ? 'portrait' : 'full'));
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'data' | 'debugger' | 'history' | 'accessibility'>('none');
   const [dataInspectorTab, setDataInspectorTab] = useState<'editor' | 'checkpoints' | 'json'>('editor');
   const [checkpoints, setCheckpoints] = useState<PlaytestCheckpoint[]>(() => loadPlaytestCheckpoints(project.id));
@@ -468,7 +480,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [achFilterByWidget, setAchFilterByWidget] = useState<Record<string, 'all' | 'achievement' | 'quest'>>({});
 
   const theme = project.theme ?? DEFAULT_THEME_PRESETS.dark;
-  const isDarkTheme = theme.preset === 'dark' || theme.preset === 'neon';
+  const isDarkTheme =
+    theme.preset === 'dark' ||
+    theme.preset === 'neon' ||
+    theme.preset === 'velvet_gold' ||
+    theme.preset === 'cyberpunk_volt';
   const themeRadius = getThemeRadiusPx(theme.borderRadius);
   const localization = project.localization ?? DEFAULT_LOCALIZATION;
 
@@ -478,6 +494,31 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const lastSceneEnteredRef = useRef<string | null>(null);
   const lastDialogueBoxLineRef = useRef<Record<string, string>>({});
   const pendingWaitTimersRef = useRef<number[]>([]);
+  const lastPointerPctRef = useRef<{ xPct: number; yPct: number }>({ xPct: 50, yPct: 42 });
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Lightweight 100ms ticker only while at least one button cooldown is active
+  const hasActiveCooldowns = Object.keys(buttonCooldowns).length > 0;
+  useEffect(() => {
+    if (!hasActiveCooldowns) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setCooldownNow(now);
+      setButtonCooldowns((prev) => {
+        let changed = false;
+        const next: Record<string, { endsAt: number; durationMs: number }> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v.endsAt > now) {
+            next[k] = v;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [hasActiveCooldowns]);
 
   const clearPendingWaitTimers = useCallback(() => {
     for (const id of pendingWaitTimersRef.current) {
@@ -600,6 +641,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           window.setTimeout(() => {
             setToasts((prev) => prev.filter((item) => item.id !== t.id));
           }, 4500);
+        }
+      }
+
+      if (res.floatingTexts && res.floatingTexts.length > 0) {
+        const origin = lastPointerPctRef.current;
+        const spawned = res.floatingTexts.map((ft, idx) => ({
+          ...ft,
+          xPct: Math.min(88, Math.max(12, origin.xPct + (idx % 2 === 0 ? 1 : -1) * idx * 4)),
+          yPct: Math.min(85, Math.max(12, origin.yPct - idx * 3)),
+        }));
+        setFloatingPopups((prev) => [...prev, ...spawned].slice(-16));
+        for (const item of spawned) {
+          window.setTimeout(() => {
+            setFloatingPopups((prev) => prev.filter((p) => p.id !== item.id));
+          }, 950);
         }
       }
 
@@ -1430,6 +1486,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     if (widget.type === 'button') {
       const label = resolveTemplateString(p.label || widget.name, state, project);
+      const condDisabled = isWidgetDisabled(p, state, project);
+      const cdEntry = buttonCooldowns[widget.id];
+      const remainingMs = cdEntry ? Math.max(0, cdEntry.endsAt - cooldownNow) : 0;
+      const isCoolingDown = remainingMs > 0;
+      const cdPct =
+        isCoolingDown && cdEntry
+          ? Math.max(0, Math.min(100, (remainingMs / cdEntry.durationMs) * 100))
+          : 0;
+      const isDisabled = condDisabled || isCoolingDown;
+
       const variantClass =
         p.buttonVariant === 'danger'
           ? 'bg-red-600 text-white hover:bg-red-700 border border-transparent'
@@ -1448,17 +1514,47 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           ? { backgroundColor: theme.accentColor }
           : {};
 
+      const handleBtnClick = () => {
+        if (isDisabled) return;
+        if (p.cooldownSec && p.cooldownSec > 0) {
+          const durationMs = Math.round(p.cooldownSec * 1000);
+          const now = Date.now();
+          setCooldownNow(now);
+          setButtonCooldowns((prev) => ({
+            ...prev,
+            [widget.id]: { endsAt: now + durationMs, durationMs },
+          }));
+        }
+        handleWidgetClick(widget);
+      };
+
       return (
         <button
           type="button"
-          onClick={() => handleWidgetClick(widget)}
+          disabled={isDisabled}
+          title={condDisabled && p.disabledHint ? resolveTemplateString(p.disabledHint, state, project) : undefined}
+          onClick={handleBtnClick}
           onMouseEnter={hoverHandler}
           style={{ borderRadius: themeRadius, ...defaultPrimaryBg, ...customStyle }}
-          className={`inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold transition-all cursor-pointer ${
+          className={`relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold transition-all ${
             p.fullWidth ? 'w-full' : ''
-          } ${variantClass} ${animClass}`}
+          } ${variantClass} ${animClass} ${
+            isDisabled ? 'opacity-50 cursor-not-allowed pointer-events-auto' : 'cursor-pointer'
+          }`}
         >
-          {label}
+          {isCoolingDown && (
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 bg-black/25 transition-[width] duration-100"
+              style={{ width: `${cdPct}%` }}
+            />
+          )}
+          <span className="relative z-10">{label}</span>
+          {isCoolingDown && (
+            <span className="relative z-10 font-mono text-xs tabular-nums opacity-90">
+              ({(remainingMs / 1000).toFixed(1)}s)
+            </span>
+          )}
         </button>
       );
     }
@@ -3404,26 +3500,30 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         {/* Second Row: Viewport Presets, Speed & Inspector Drawers */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden sm:inline-flex items-center gap-1 rounded-md bg-slate-800 p-0.5 border border-slate-700">
+            <div className="inline-flex items-center gap-1 rounded-md bg-slate-800 p-0.5 border border-slate-700">
               <Monitor className="h-3.5 w-3.5 text-slate-400 ml-1.5" aria-hidden="true" />
               {(
                 [
-                  ['full', 'Full'],
+                  ['full', 'Desktop'],
+                  ['tablet', 'Tablet'],
+                  ['mobile', 'Phone'],
+                  ['portrait', 'Portrait 9:16'],
                   ['itch_1280', '1280×720'],
-                  ['itch_960', '960×640'],
-                  ['mobile', 'Mobile'],
                 ] as const
               ).map(([id, lbl]) => (
                 <button
                   key={id}
                   type="button"
+                  data-testid={`playtest-device-${id}`}
                   onClick={() => setPreviewFrame(id)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer ${
                     previewFrame === id
                       ? 'bg-blue-600 text-white'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
+                  {id === 'tablet' && <Tablet className="h-3 w-3" aria-hidden="true" />}
+                  {(id === 'mobile' || id === 'portrait') && <Smartphone className="h-3 w-3" aria-hidden="true" />}
                   {lbl}
                 </button>
               ))}
@@ -3569,10 +3669,44 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         )}
 
         <div
+          ref={stageContainerRef}
+          onPointerDown={(e) => {
+            const rect = stageContainerRef.current?.getBoundingClientRect();
+            if (!rect || rect.width <= 0 || rect.height <= 0) return;
+            lastPointerPctRef.current = {
+              xPct: ((e.clientX - rect.left) / rect.width) * 100,
+              yPct: ((e.clientY - rect.top) / rect.height) * 100,
+            };
+          }}
           className={`flex-1 min-h-0 relative overflow-auto flex ${
             previewFrame === 'full' ? '' : 'items-start justify-center p-4 bg-slate-950'
           }`}
         >
+        {/* Floating Click Text Popups */}
+        {floatingPopups.length > 0 && (
+          <div
+            aria-live="polite"
+            data-testid="floating-text-layer"
+            className="absolute inset-0 z-50 pointer-events-none overflow-hidden"
+          >
+            {floatingPopups.map((fp) => (
+              <div
+                key={fp.id}
+                className={`sc-floating-text absolute font-display font-extrabold tracking-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] select-none whitespace-nowrap ${
+                  fp.size === 'lg' ? 'text-2xl' : fp.size === 'sm' ? 'text-sm' : 'text-lg'
+                }`}
+                style={{
+                  left: `${fp.xPct}%`,
+                  top: `${fp.yPct}%`,
+                  color: fp.color,
+                }}
+              >
+                {fp.text}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Ambient Scene Weather & Event Particle Bursts */}
         <ParticleOverlay
           ambientEffect={currentScene?.weatherEffect}
@@ -3608,11 +3742,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               fontSize: getFontSizePx(state.settings.fontSize),
               ...(previewFrame === 'itch_1280'
                 ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
-                : previewFrame === 'itch_960'
-                  ? { width: '960px', maxWidth: '100%', height: '640px', maxHeight: '100%' }
-                  : previewFrame === 'mobile'
-                    ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                    : {}),
+                : previewFrame === 'tablet'
+                  ? { width: '768px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                  : previewFrame === 'portrait'
+                    ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
+                    : previewFrame === 'mobile'
+                      ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                      : {}),
             }}
           >
             {notice && (

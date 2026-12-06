@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Calendar,
   CheckCircle2,
   Coins,
@@ -9,11 +10,13 @@ import {
   FileCode,
   FolderOpen,
   Globe,
+  Monitor,
   Palette,
   Plus,
   RotateCcw,
   ShieldCheck,
   Sliders,
+  Smartphone,
   Trash2,
   Trophy,
   Upload,
@@ -34,7 +37,11 @@ import {
   formatRealLifeDate,
   getTodayIsoDate,
 } from '../engine/logic';
-import { type ProjectHealthReport, validateGameProject } from '../engine/projectHealth';
+import {
+  type ProjectHealthIssue,
+  type ProjectHealthReport,
+  validateGameProject,
+} from '../engine/projectHealth';
 import { PROJECT_TEMPLATES, createProjectFromTemplate } from '../engine/projectTemplates';
 import {
   deleteProjectFromLibrary,
@@ -55,6 +62,7 @@ import type {
   ProjectSummary,
   ProjectTemplateId,
   ResolutionOption,
+  ScreenOrientation,
   SfxPresetId,
   ThemePresetId,
 } from '../engine/types';
@@ -63,12 +71,14 @@ interface SystemsAndExportProps {
   project: GameProject;
   onUpdateProject: (updater: (prev: GameProject) => GameProject) => void;
   onReplaceProject: (next: GameProject) => void;
+  onJumpToIssue?: (issue: ProjectHealthIssue) => void;
 }
 
 export function SystemsAndExport({
   project,
   onUpdateProject,
   onReplaceProject,
+  onJumpToIssue,
 }: SystemsAndExportProps) {
   const [testAmount, setTestAmount] = useState<number>(1_250_000_000);
   const [testDob, setTestDob] = useState<string>('1999-05-18');
@@ -598,6 +608,68 @@ export function SystemsAndExport({
             </div>
           </div>
 
+          {/* Game Screen Orientation: Landscape vs Portrait */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Game Screen Orientation
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                  Choose Landscape (widescreen) or Portrait (vertical mobile) framing for the editor canvas, Playtest, and exported HTML5 builds.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Game screen orientation"
+                className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/80 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-700"
+              >
+                {(
+                  [
+                    { id: 'landscape', label: 'Landscape (16:9)' },
+                    { id: 'portrait', label: 'Portrait (9:16)' },
+                  ] as Array<{ id: ScreenOrientation; label: string }>
+                ).map((opt) => {
+                  const active = (project.screenOrientation ?? 'landscape') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`systems-orientation-${opt.id}`}
+                      onClick={() =>
+                        onUpdateProject((p) => ({
+                          ...p,
+                          screenOrientation: opt.id,
+                          itchWidth: opt.id === 'portrait' ? 540 : 1280,
+                          itchHeight: opt.id === 'portrait' ? 960 : 720,
+                          exportPolish: {
+                            ...DEFAULT_EXPORT_POLISH,
+                            ...(p.exportPolish ?? {}),
+                            aspectRatioMode: opt.id === 'portrait' ? '9:16' : 'responsive',
+                          },
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {opt.id === 'landscape' ? (
+                        <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           {/* itch.io Embed Polish: Custom Favicon, Splash Screen & Aspect-Ratio Fit */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -629,6 +701,7 @@ export function SystemsAndExport({
                   <option value="responsive">Responsive (Fill Available Space)</option>
                   <option value="16:9">Locked 16:9 Widescreen Letterbox</option>
                   <option value="4:3">Locked 4:3 Classic Letterbox</option>
+                  <option value="9:16">Locked 9:16 Portrait Mobile Frame</option>
                 </select>
               </div>
 
@@ -753,27 +826,43 @@ export function SystemsAndExport({
                       <span className="text-amber-700 dark:text-amber-300">{healthReport.warningCount} Warnings</span>
                       <span className="text-slate-600 dark:text-slate-400">{healthReport.infoCount} Info</span>
                     </div>
-                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                      {healthReport.issues.map((issue) => (
-                        <div
-                          key={issue.id}
-                          className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
-                            issue.severity === 'error'
-                              ? 'border-red-200 dark:border-red-800 bg-red-50/80 text-red-900'
-                              : issue.severity === 'warning'
-                                ? 'border-amber-200 dark:border-amber-800 bg-amber-50/80 text-amber-900 dark:text-amber-100'
-                                : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                          <div className="min-w-0">
-                            <div className="font-semibold">
-                              [{issue.category}] {issue.title}
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                      {healthReport.issues.map((issue) => {
+                        const canJump = Boolean(onJumpToIssue && (issue.sceneId || issue.targetTab || issue.targetCenterMode));
+                        return (
+                          <div
+                            key={issue.id}
+                            className={`rounded-lg border px-3 py-2 text-xs flex items-start justify-between gap-3 ${
+                              issue.severity === 'error'
+                                ? 'border-red-200 dark:border-red-800 bg-red-50/80 dark:bg-red-950/60 text-red-900 dark:text-red-200'
+                                : issue.severity === 'warning'
+                                  ? 'border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/50 text-amber-900 dark:text-amber-100'
+                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                              <div className="min-w-0">
+                                <div className="font-semibold">
+                                  [{issue.category}] {issue.title}
+                                </div>
+                                <div className="text-[11px] opacity-85">{issue.detail}</div>
+                              </div>
                             </div>
-                            <div className="text-[11px] opacity-85">{issue.detail}</div>
+                            {canJump && (
+                              <button
+                                type="button"
+                                data-testid={`health-jump-${issue.id}`}
+                                onClick={() => onJumpToIssue?.(issue)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-current/25 bg-white/80 dark:bg-slate-900/70 text-[11px] font-semibold hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                Jump to Fix
+                                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            )}
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </>
                 )}

@@ -12,9 +12,11 @@ import {
   Link2,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Zap,
 } from 'lucide-react';
+import { EVENT_RECIPES, createEventFromRecipe, type EventRecipeId } from '../engine/eventRecipes';
 import { duplicateEventWithNewIds, moveItemInList } from '../engine/logic';
 import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
 import type {
@@ -103,6 +105,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   reset_game: 'Reset Game State (Restart)',
   show_notice: 'Show Notification Message',
   show_toast: 'Show Achievement / Reward Toast',
+  floating_text: 'Spawn Floating Click Text (+10 Gold!)',
 };
 
 const COMMON_KEYS = [
@@ -137,6 +140,7 @@ export function EventSheetEditor({
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [collapsedEvents, setCollapsedEvents] = useState<Record<string, boolean>>({});
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
+  const [recipesOpen, setRecipesOpen] = useState(false);
 
   const allWidgets = scene
     ? flattenWidgets(resolveSceneWidgetsWithPrefabs(scene.widgets, project.prefabs))
@@ -302,6 +306,10 @@ export function EventSheetEditor({
                       defaults.toastTitle = act.toastTitle || 'Achievement Unlocked';
                       defaults.toastSubtitle = act.toastSubtitle || 'You reached a new milestone!';
                       defaults.toastIcon = act.toastIcon || 'trophy';
+                    } else if (nextType === 'floating_text') {
+                      defaults.floatingTextExpr = act.floatingTextExpr || '+10';
+                      defaults.floatingColor = act.floatingColor || '#22c55e';
+                      defaults.floatingSize = act.floatingSize || 'md';
                     }
                     updateAction(act.id, defaults);
                   }}
@@ -1296,6 +1304,56 @@ export function EventSheetEditor({
               </div>
             )}
 
+            {act.type === 'floating_text' && (
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                <div className="sm:col-span-2 flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    aria-label="Floating click popup text"
+                    value={act.floatingTextExpr ?? ''}
+                    onChange={(e) => updateAction(act.id, { floatingTextExpr: e.target.value })}
+                    placeholder="e.g. +10 Gold! or +{{variables.clickPower}}"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="template"
+                    includeEventSyntax
+                    ariaLabel="Insert variable or syntax into Floating Click Text"
+                    testId="action-insert-floating-text"
+                    onInsert={(tok) =>
+                      updateAction(act.id, { floatingTextExpr: `${act.floatingTextExpr ?? ''}${tok}` })
+                    }
+                  />
+                </div>
+                <label className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Color</span>
+                  <input
+                    type="color"
+                    aria-label="Floating text color"
+                    value={act.floatingColor || '#22c55e'}
+                    onChange={(e) => updateAction(act.id, { floatingColor: e.target.value })}
+                    className="h-5 w-7 rounded border-0 bg-transparent cursor-pointer"
+                  />
+                </label>
+                <select
+                  aria-label="Floating text size"
+                  value={act.floatingSize ?? 'md'}
+                  onChange={(e) =>
+                    updateAction(act.id, {
+                      floatingSize: e.target.value as 'sm' | 'md' | 'lg',
+                    })
+                  }
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <option value="sm">Small</option>
+                  <option value="md">Medium</option>
+                  <option value="lg">Large (Punchy)</option>
+                </select>
+              </div>
+            )}
+
             {act.type === 'auto_save' && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Silently saves the current game state to the dedicated offline Auto-Save slot.
@@ -1350,6 +1408,52 @@ export function EventSheetEditor({
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Add Event Rule
             </button>
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="event-recipes-btn"
+                aria-expanded={recipesOpen}
+                onClick={() => setRecipesOpen((open) => !open)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                Quick Recipes
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              {recipesOpen && (
+                <div
+                  data-testid="event-recipes-menu"
+                  className="absolute right-0 mt-1.5 w-80 z-30 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 space-y-1"
+                >
+                  <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    One-Click Starter Event Recipes
+                  </div>
+                  {EVENT_RECIPES.map((recipe) => (
+                    <button
+                      key={recipe.id}
+                      type="button"
+                      data-testid={`event-recipe-${recipe.id}`}
+                      onClick={() => {
+                        const created = createEventFromRecipe(recipe.id as EventRecipeId, project, scene);
+                        onUpdateEvents((prev) => [...prev, created]);
+                        setRecipesOpen(false);
+                      }}
+                      className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <span>{recipe.label}</span>
+                        <span className="text-[10px] font-medium text-blue-600 dark:text-blue-400 shrink-0">
+                          {recipe.group}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        {recipe.description}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => addEvent('on_timer')}

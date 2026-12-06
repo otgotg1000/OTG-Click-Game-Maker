@@ -6,9 +6,10 @@ import {
   Copy,
   FolderOpen,
   Gamepad2,
-  Palette,
+  Monitor,
   Pencil,
   Plus,
+  Smartphone,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -23,18 +24,15 @@ import {
   persistProject,
   renameProjectInLibrary,
 } from '../engine/storage';
-import { STUDIO_THEMES } from '../engine/studioThemes';
 import type {
   GameProject,
   ProjectSummary,
   ProjectTemplateId,
-  StudioThemeId,
+  ScreenOrientation,
 } from '../engine/types';
 
 interface HomeScreenProps {
   activeProject: GameProject;
-  studioTheme: StudioThemeId;
-  onChangeStudioTheme: (theme: StudioThemeId) => void;
   onOpenProject: (project: GameProject) => void;
   onActiveProjectRenamed: (newTitle: string) => void;
   onLibraryChanged: (count: number) => void;
@@ -57,8 +55,6 @@ function formatUpdatedAt(iso: string): string {
 
 export function HomeScreen({
   activeProject,
-  studioTheme,
-  onChangeStudioTheme,
   onOpenProject,
   onActiveProjectRenamed,
   onLibraryChanged,
@@ -70,6 +66,7 @@ export function HomeScreen({
   });
   const [newTitle, setNewTitle] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<ProjectTemplateId>('starter_agency');
+  const [selectedOrientation, setSelectedOrientation] = useState<ScreenOrientation>('landscape');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -85,10 +82,20 @@ export function HomeScreen({
 
   const handleCreateNewProject = () => {
     const rawTemplate = createProjectFromTemplate(selectedTemplate);
-    const created = cloneProjectWithNewId(
+    const base = cloneProjectWithNewId(
       rawTemplate,
       newTitle.trim() || rawTemplate.title,
     );
+    const created: GameProject = {
+      ...base,
+      screenOrientation: selectedOrientation,
+      itchWidth: selectedOrientation === 'portrait' ? 540 : 1280,
+      itchHeight: selectedOrientation === 'portrait' ? 960 : 720,
+      exportPolish: {
+        ...(base.exportPolish ?? { splashEnabled: true, aspectRatioMode: 'responsive' }),
+        aspectRatioMode: selectedOrientation === 'portrait' ? '9:16' : 'responsive',
+      },
+    };
     persistProject(created);
     refreshProjects();
     onOpenProject(created);
@@ -171,45 +178,6 @@ export function HomeScreen({
           <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
             OTG Click Game Maker
           </span>
-        </div>
-
-        {/* Studio Color Theme Selector */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Palette className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 hidden sm:block" aria-hidden="true" />
-          <div
-            role="group"
-            aria-label="Color theme"
-            className="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-950/70 p-1"
-          >
-            {STUDIO_THEMES.map((opt) => {
-              const active = studioTheme === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-testid={`home-theme-${opt.id}`}
-                  aria-label={`Use ${opt.label} theme`}
-                  aria-pressed={active}
-                  title={opt.label}
-                  onClick={() => onChangeStudioTheme(opt.id)}
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  <span
-                    className="h-3 w-3 rounded-full border border-black/15 dark:border-white/20 shrink-0"
-                    style={{
-                      background: `linear-gradient(135deg, ${opt.swatchBg} 50%, ${opt.swatchAccent} 50%)`,
-                    }}
-                    aria-hidden="true"
-                  />
-                  <span className="hidden lg:inline">{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
       </header>
 
@@ -375,6 +343,61 @@ export function HomeScreen({
                         <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                           {tpl.description}
                         </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Game Screen Orientation
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Game screen orientation">
+                  {(
+                    [
+                      {
+                        id: 'landscape',
+                        label: 'Landscape (Widescreen)',
+                        detail: '1280 × 720 · Best for desktop, management sims & visual novels',
+                      },
+                      {
+                        id: 'portrait',
+                        label: 'Portrait (Vertical)',
+                        detail: '540 × 960 · Best for mobile clickers, card games & vertical stories',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = selectedOrientation === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        data-testid={`home-orientation-${opt.id}`}
+                        onClick={() => setSelectedOrientation(opt.id)}
+                        className={`flex items-start gap-3 text-left rounded-xl border p-3.5 transition-colors cursor-pointer ${
+                          active
+                            ? 'border-blue-600 dark:border-blue-400 bg-blue-50/70 dark:bg-blue-950/50'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="h-8 w-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                          {opt.id === 'landscape' ? (
+                            <Monitor className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Smartphone className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                            {opt.label}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                            {opt.detail}
+                          </div>
+                        </div>
                       </button>
                     );
                   })}
