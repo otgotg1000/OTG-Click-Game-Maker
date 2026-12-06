@@ -2,7 +2,7 @@
 
 An offline-first, no-code HTML5 game engine for building clickers, mobile portrait RPGs, card collectors, management sims, agency games, idle tycoons, and branching visual novels—complete with a visual layout & hotspot builder, GDevelop-style Event Sheet, real-time playtester, installable offline PWA support, and one-click standalone HTML5 / **itch.io ZIP** export.
 
-> **Live Demo (GitHub Pages):** Once published, open your studio at `https://<your-username>.github.io/<your-repo>/` (replace `<your-username>` and `<your-repo>` with your GitHub account and repository name). Works 100% offline once installed as a PWA.
+> **Live Demo (GitHub Pages):** Launch the studio now at **[https://otgotg1000.github.io/OTG-Click-Game-Maker/](https://otgotg1000.github.io/OTG-Click-Game-Maker/)** — works 100% offline once installed as a PWA.
 
 ---
 
@@ -66,7 +66,7 @@ This repository is pre-configured for GitHub Pages with a relative Vite asset ba
    git add .
    git commit -m "Initial commit"
    git branch -M main
-   git remote add origin https://github.com/<your-username>/<your-repo>.git
+   git remote add origin https://github.com/otgotg1000/OTG-Click-Game-Maker.git
    git push -u origin main
    ```
 2. **Enable GitHub Pages in your repository**:
@@ -74,8 +74,8 @@ This repository is pre-configured for GitHub Pages with a relative Vite asset ba
    - Under **Build and deployment → Source**, select **GitHub Actions**.
 3. **Wait for the workflow to finish**:
    - Open the **Actions** tab to watch **Deploy to GitHub Pages** type-check, test, build, and publish your site.
-   - Once complete, your live app URL will be available at:
-     `https://<your-username>.github.io/<your-repo>/`
+   - Once complete, your live app URL is available at:
+     [https://otgotg1000.github.io/OTG-Click-Game-Maker/](https://otgotg1000.github.io/OTG-Click-Game-Maker/)
 
 ---
 
