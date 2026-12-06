@@ -3,7 +3,10 @@ import test from 'node:test';
 import { createDefaultProject } from './defaultProject';
 import {
   advanceCalendarDay,
+  applyOfflineProgressToState,
   calculateAgeFromDob,
+  calculateOfflineProgress,
+  clampHotspotRect,
   computeDialogueGraph,
   copyEventToTarget,
   countMediaAssetUsage,
@@ -17,6 +20,7 @@ import {
   evaluateConditions,
   evaluateMathExpression,
   extractChartData,
+  formatElapsedAwayDuration,
   formatMoney,
   formatRealLifeDate,
   getArrayFieldKeys,
@@ -919,8 +923,15 @@ test('moveItemInList, duplicateEventWithNewIds, and duplicateArrayRecordWithNewI
   assert.equal(rowDup2.id, 'grp_solaris_copy_2');
 });
 
-test('all 4 built-in templates pass health checks with zero errors before and after hydration, and isolate saves & asset paths', () => {
-  const templates = ['starter_agency', 'visual_novel', 'idle_clicker', 'blank'] as const;
+test('all 6 built-in templates pass health checks with zero errors before and after hydration, and isolate saves & asset paths', () => {
+  const templates = [
+    'starter_agency',
+    'visual_novel',
+    'idle_clicker',
+    'portrait_rpg_clicker',
+    'card_collector',
+    'blank',
+  ] as const;
   for (const tpl of templates) {
     const fresh = createProjectFromTemplate(tpl);
     const freshReport = validateGameProject(fresh);
@@ -1158,6 +1169,99 @@ test('floating_text action, button disabledCondition, screen orientation frame c
   assert.equal(broken?.sceneId, project.scenes[0].id);
   assert.equal(broken?.targetCenterMode, 'events');
 });
+
+test('clampHotspotRect, Offline Idle Progress calculation/capping/state award, and HTML export parity work cleanly', () => {
+  // Visual hotspot coordinate clamping
+  assert.deepEqual(clampHotspotRect(-10, -5, 25, 30), { xPct: 0, yPct: 0, wPct: 25, hPct: 30 });
+  assert.deepEqual(clampHotspotRect(90, 88, 25, 30), { xPct: 75, yPct: 70, wPct: 25, hPct: 30 });
+  assert.deepEqual(clampHotspotRect(50, 50, 1, 2), { xPct: 50, yPct: 50, wPct: 4, hPct: 4 });
+
+  // Duration formatting
+  assert.equal(formatElapsedAwayDuration(45), '45s');
+  assert.equal(formatElapsedAwayDuration(310), '5m 10s');
+  assert.equal(formatElapsedAwayDuration(7200 + 900), '2h 15m');
+  assert.equal(formatElapsedAwayDuration(8 * 3600), '8h');
+
+  // Offline idle earnings calculation with dynamic formula & cap
+  const project = createDefaultProject();
+  project.offlineProgress = {
+    enabled: true,
+    targetVariable: 'money',
+    ratePerSecondExpr: 'variables.fans * 0.5 + 10',
+    maxOfflineHours: 4,
+    minAwaySeconds: 60,
+    welcomeTitle: 'Studio Earnings Ready!',
+    currencyPrefix: '$',
+  };
+  const state = createInitialRuntimeState(project);
+  state.data.variables.money = 1000;
+  state.data.variables.fans = 20; // rate = 20 * 0.5 + 10 = 20/sec
+  const now = 1_800_000_000_000;
+
+  // Below minAwaySeconds => ineligible
+  const tooShort = calculateOfflineProgress(project, state, now - 30_000, now);
+  assert.equal(tooShort.eligible, false);
+  assert.equal(tooShort.earned, 0);
+
+  // 10 hours away => capped at 4 hours (14,400s * 20/s = 288,000)
+  const capped = calculateOfflineProgress(project, state, now - 10 * 3600 * 1000, now);
+  assert.equal(capped.eligible, true);
+  assert.equal(capped.wasCapped, true);
+  assert.equal(capped.cappedSeconds, 4 * 3600);
+  assert.equal(capped.ratePerSecond, 20);
+  assert.equal(capped.earned, 288_000);
+  assert.equal(capped.formattedDuration, '4h');
+
+  // Applying award does not mutate previous state
+  const updated = applyOfflineProgressToState(state, capped, now);
+  assert.equal(state.data.variables.money, 1000);
+  assert.equal(updated.data.variables.money, 289_000);
+  assert.equal(updated.lastActiveAtMs, now);
+
+  // Standalone HTML embeds offline progress runner
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('checkOfflineIdleEarnings'));
+  assert.ok(html.includes('Studio Earnings Ready!'));
+});
+
+test('Portrait RPG Clicker & Card Collector templates configure expected gameplay mechanics and mobile polish HTML flags', () => {
+  const rpg = createProjectFromTemplate('portrait_rpg_clicker');
+  assert.equal(rpg.screenOrientation, 'portrait');
+  assert.equal(rpg.offlineProgress?.enabled, true);
+  assert.equal(rpg.exportPolish?.hapticFeedback, true);
+  assert.equal(rpg.exportPolish?.lockPinchZoom, true);
+
+  const rpgHtml = generateStandaloneHtml(rpg);
+  assert.ok(rpgHtml.includes('user-scalable=no'));
+  assert.ok(rpgHtml.includes('touch-action: manipulation'));
+  assert.ok(rpgHtml.includes('if (true) { try { if (navigator.vibrate) navigator.vibrate(14);'));
+
+  const cards = createProjectFromTemplate('card_collector');
+  assert.equal(cards.theme?.preset, 'velvet_gold');
+  assert.ok(Array.isArray(cards.data.arrays.myDeck));
+  assert.ok(
+    cards.scenes.some((s) =>
+      s.events.some((ev) => ev.actions.some((a) => a.type === 'weighted_choice')),
+    ),
+  );
+  assert.ok(
+    cards.scenes.some((s) =>
+      s.events.some((ev) => ev.actions.some((a) => a.type === 'append_record_to_array')),
+    ),
+  );
+
+  // Turning off lockPinchZoom & hapticFeedback cleanly omits them from exported HTML
+  cards.exportPolish = {
+    ...(cards.exportPolish ?? { splashEnabled: true, aspectRatioMode: 'responsive' }),
+    hapticFeedback: false,
+    lockPinchZoom: false,
+  };
+  const cardsHtml = generateStandaloneHtml(cards);
+  assert.equal(cardsHtml.includes('user-scalable=no'), false);
+  assert.equal(cardsHtml.includes('touch-action: manipulation'), false);
+  assert.ok(cardsHtml.includes('if (false) { try { if (navigator.vibrate) navigator.vibrate(14);'));
+});
+
 
 
 

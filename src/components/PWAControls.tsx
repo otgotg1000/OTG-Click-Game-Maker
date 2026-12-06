@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Download, Share, WifiOff, X } from 'lucide-react';
+import { Download, RefreshCw, Share, WifiOff, X } from 'lucide-react';
+import {
+  PWA_UPDATE_EVENT,
+  applyPwaUpdate,
+  isPwaUpdateAvailable,
+} from '../engine/pwaController';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 export function PWAInstallButton() {
@@ -118,6 +123,58 @@ export function OfflineIndicator() {
     >
       <WifiOff className="h-3.5 w-3.5 text-amber-400 shrink-0" aria-hidden="true" />
       <span>Offline Mode — Working from cached app</span>
+    </div>
+  );
+}
+
+export function PWAUpdateToast() {
+  const [visible, setVisible] = useState<boolean>(() => isPwaUpdateAvailable());
+  const [reloading, setReloading] = useState(false);
+
+  useEffect(() => {
+    const onUpdateReady = () => setVisible(true);
+    window.addEventListener(PWA_UPDATE_EVENT, onUpdateReady);
+    return () => window.removeEventListener(PWA_UPDATE_EVENT, onUpdateReady);
+  }, []);
+
+  if (!visible) return null;
+
+  return (
+    <div
+      role="status"
+      data-testid="pwa-update-toast"
+      className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-xl border border-blue-500/40 bg-slate-900/95 px-4 py-2.5 text-xs text-slate-100 shadow-2xl"
+    >
+      <RefreshCw
+        className={`h-4 w-4 text-blue-400 shrink-0 ${reloading ? 'animate-spin' : ''}`}
+        aria-hidden="true"
+      />
+      <div className="min-w-0">
+        <div className="font-semibold text-white">New version ready</div>
+        <div className="text-[11px] text-slate-300">Reload to use the latest update.</div>
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          data-testid="pwa-update-reload-btn"
+          disabled={reloading}
+          onClick={() => {
+            setReloading(true);
+            void applyPwaUpdate();
+          }}
+          className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-colors cursor-pointer disabled:opacity-60"
+        >
+          Reload
+        </button>
+        <button
+          type="button"
+          aria-label="Dismiss update notification"
+          onClick={() => setVisible(false)}
+          className="p-1 rounded-md text-slate-400 hover:text-white transition-colors cursor-pointer"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

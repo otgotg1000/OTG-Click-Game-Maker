@@ -17,6 +17,7 @@ import type {
   GameThemeConfig,
   LocalizationConfig,
   MonetaryConfig,
+  OfflineProgressConfig,
   PrimitiveValue,
   SceneWidget,
   ScreenOrientation,
@@ -34,6 +35,18 @@ export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   splashSubtitle: 'Click below to start with audio enabled.',
   splashButtonLabel: 'Start Game',
   aspectRatioMode: 'responsive',
+  hapticFeedback: false,
+  lockPinchZoom: true,
+};
+
+export const DEFAULT_OFFLINE_PROGRESS: OfflineProgressConfig = {
+  enabled: false,
+  targetVariable: 'money',
+  ratePerSecondExpr: '10',
+  maxOfflineHours: 8,
+  minAwaySeconds: 60,
+  welcomeTitle: 'Welcome Back!',
+  currencyPrefix: '$',
 };
 
 export const DEFAULT_ACHIEVEMENTS: AchievementDef[] = [
@@ -2644,6 +2657,144 @@ export function getGameScreenFrameConfig(
     isPortrait: false,
   };
 }
+
+export function clampHotspotRect(
+  xPct: number,
+  yPct: number,
+  wPct: number,
+  hPct: number,
+): { xPct: number; yPct: number; wPct: number; hPct: number } {
+  const safeW = Math.max(4, Math.min(100, Math.round(Number.isFinite(wPct) ? wPct : 20)));
+  const safeH = Math.max(4, Math.min(100, Math.round(Number.isFinite(hPct) ? hPct : 20)));
+  const safeX = Math.max(0, Math.min(100 - safeW, Math.round(Number.isFinite(xPct) ? xPct : 0)));
+  const safeY = Math.max(0, Math.min(100 - safeH, Math.round(Number.isFinite(yPct) ? yPct : 0)));
+  return { xPct: safeX, yPct: safeY, wPct: safeW, hPct: safeH };
+}
+
+export function formatElapsedAwayDuration(totalSeconds: number): string {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const remSec = sec % 60;
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  if (mins > 0) {
+    return remSec > 0 && mins < 10 ? `${mins}m ${remSec}s` : `${mins}m`;
+  }
+  return `${remSec}s`;
+}
+
+export interface OfflineProgressResult {
+  eligible: boolean;
+  elapsedSeconds: number;
+  cappedSeconds: number;
+  wasCapped: boolean;
+  ratePerSecond: number;
+  earned: number;
+  targetVariable: string;
+  formattedDuration: string;
+  welcomeTitle: string;
+  currencyPrefix: string;
+}
+
+export function calculateOfflineProgress(
+  project: GameProject,
+  state: GameRuntimeState,
+  lastActiveAtMs: number | null | undefined,
+  nowMs: number = Date.now(),
+): OfflineProgressResult {
+  const cfg: OfflineProgressConfig = {
+    ...DEFAULT_OFFLINE_PROGRESS,
+    ...(project.offlineProgress ?? {}),
+  };
+  const targetVariable = cfg.targetVariable.trim() || 'money';
+  const minAway = Math.max(5, Number(cfg.minAwaySeconds) || 60);
+  const maxHours = Math.max(0.1, Number(cfg.maxOfflineHours) || 8);
+  const maxSeconds = Math.floor(maxHours * 3600);
+
+  if (!cfg.enabled || !lastActiveAtMs || !Number.isFinite(lastActiveAtMs)) {
+    return {
+      eligible: false,
+      elapsedSeconds: 0,
+      cappedSeconds: 0,
+      wasCapped: false,
+      ratePerSecond: 0,
+      earned: 0,
+      targetVariable,
+      formattedDuration: '0s',
+      welcomeTitle: cfg.welcomeTitle || 'Welcome Back!',
+      currencyPrefix: cfg.currencyPrefix ?? '',
+    };
+  }
+
+  const elapsedSeconds = Math.max(0, Math.floor((nowMs - lastActiveAtMs) / 1000));
+  if (elapsedSeconds < minAway) {
+    return {
+      eligible: false,
+      elapsedSeconds,
+      cappedSeconds: elapsedSeconds,
+      wasCapped: false,
+      ratePerSecond: 0,
+      earned: 0,
+      targetVariable,
+      formattedDuration: formatElapsedAwayDuration(elapsedSeconds),
+      welcomeTitle: cfg.welcomeTitle || 'Welcome Back!',
+      currencyPrefix: cfg.currencyPrefix ?? '',
+    };
+  }
+
+  const cappedSeconds = Math.min(elapsedSeconds, maxSeconds);
+  const wasCapped = elapsedSeconds > maxSeconds;
+  const templateResolved = resolveTemplateString(cfg.ratePerSecondExpr || '0', state, project);
+  const pathResolved = templateResolved.replace(
+    /\b(?:variables|arrays|dictionaries)\.[A-Za-z0-9_.]+\b/g,
+    (pathToken) => {
+      const val = resolvePathValue(pathToken, state, project);
+      const num = Number(val);
+      return Number.isFinite(num) ? String(num) : '0';
+    },
+  );
+  const rawRate = evaluateMathExpression(pathResolved);
+  const ratePerSecond = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 0;
+  const earned = Math.floor(ratePerSecond * cappedSeconds);
+
+  return {
+    eligible: earned > 0,
+    elapsedSeconds,
+    cappedSeconds,
+    wasCapped,
+    ratePerSecond,
+    earned,
+    targetVariable,
+    formattedDuration: formatElapsedAwayDuration(cappedSeconds),
+    welcomeTitle: cfg.welcomeTitle || 'Welcome Back!',
+    currencyPrefix: cfg.currencyPrefix ?? '',
+  };
+}
+
+export function applyOfflineProgressToState(
+  state: GameRuntimeState,
+  result: OfflineProgressResult,
+  nowMs: number = Date.now(),
+): GameRuntimeState {
+  if (!result.eligible || result.earned <= 0) {
+    return { ...state, lastActiveAtMs: nowMs };
+  }
+  const currentVal = Number(state.data.variables[result.targetVariable] ?? 0) || 0;
+  return {
+    ...state,
+    lastActiveAtMs: nowMs,
+    data: {
+      ...state.data,
+      variables: {
+        ...state.data.variables,
+        [result.targetVariable]: currentVal + result.earned,
+      },
+    },
+  };
+}
+
 
 
 

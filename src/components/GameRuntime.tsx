@@ -6,6 +6,7 @@ import {
   Braces,
   Calendar,
   CheckCircle2,
+  Clock,
   Coins,
   Download,
   FastForward,
@@ -34,6 +35,8 @@ import {
 import { audioEngine } from '../engine/audioEngine';
 import {
   advanceCalendarDay,
+  applyOfflineProgressToState,
+  calculateOfflineProgress,
   createInitialRuntimeState,
   DEFAULT_LOCALIZATION,
   DEFAULT_THEME_PRESETS,
@@ -55,7 +58,13 @@ import {
   setPathValue,
   triggerAllEvents,
 } from '../engine/logic';
-import type { EventContext, EventExecutionResult, EventMatcher, FloatingTextCommand } from '../engine/logic';
+import type {
+  EventContext,
+  EventExecutionResult,
+  EventMatcher,
+  FloatingTextCommand,
+  OfflineProgressResult,
+} from '../engine/logic';
 import {
   createPlaytestCheckpoint,
   deletePlaytestCheckpoint,
@@ -478,6 +487,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [particleBursts, setParticleBursts] = useState<ActiveParticleBurst[]>([]);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'dialogue' | 'events'>('all');
   const [achFilterByWidget, setAchFilterByWidget] = useState<Record<string, 'all' | 'achievement' | 'quest'>>({});
+  const [offlineReward, setOfflineReward] = useState<OfflineProgressResult | null>(null);
 
   const theme = project.theme ?? DEFAULT_THEME_PRESETS.dark;
   const isDarkTheme =
@@ -519,6 +529,32 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }, 100);
     return () => window.clearInterval(id);
   }, [hasActiveCooldowns]);
+
+  // Offline Idle Progress ("Earned While Away"): check last active session timestamp on Playtest open
+  useEffect(() => {
+    const key = `otg_playtest_last_active_${project.id}`;
+    const nowMs = Date.now();
+    try {
+      const rawPrev = window.localStorage.getItem(key);
+      const prevMs = rawPrev ? Number(rawPrev) : 0;
+      if (project.offlineProgress?.enabled && prevMs > 0 && Number.isFinite(prevMs)) {
+        const calc = calculateOfflineProgress(project, stateRef.current, prevMs, nowMs);
+        if (calc.eligible) {
+          setOfflineReward(calc);
+        }
+      }
+      window.localStorage.setItem(key, String(nowMs));
+    } catch {
+      // ignore storage errors
+    }
+    return () => {
+      try {
+        window.localStorage.setItem(key, String(Date.now()));
+      } catch {
+        // ignore storage errors
+      }
+    };
+  }, [project]);
 
   const clearPendingWaitTimers = useCallback(() => {
     for (const id of pendingWaitTimersRef.current) {
@@ -957,8 +993,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [project.scenes, project.globalEvents, fireTrigger]);
 
+  const triggerHapticTap = () => {
+    if (!project.exportPolish?.hapticFeedback) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(14);
+      }
+    } catch {
+      // Ignore browsers that restrict vibration outside user gesture
+    }
+  };
+
   const handleWidgetClick = (widget: SceneWidget) => {
     audioEngine.playSfx('click');
+    triggerHapticTap();
     fireTrigger('on_widget_click', { widgetId: widget.id }, stateRef.current);
   };
 
@@ -968,6 +1016,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
   const handleHotspotClick = (widget: SceneWidget, hotspotId: string, hotspotLabel: string) => {
     audioEngine.playSfx('click');
+    triggerHapticTap();
     fireTrigger(
       'on_hotspot_click',
       { widgetId: widget.id, hotspotId },
@@ -978,6 +1027,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
   const handleItemClick = (widget: SceneWidget, item: DataRecord, index: number) => {
     audioEngine.playSfx('click');
+    triggerHapticTap();
     fireTrigger('on_item_click', { widgetId: widget.id }, stateRef.current, {
       clickedItem: item,
       clickedIndex: index,
@@ -986,6 +1036,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
   const handleChoiceClick = (widget: SceneWidget, choiceId: string, choiceLabel: string) => {
     audioEngine.playSfx('click');
+    triggerHapticTap();
     const tsStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const entry: HistoryLogEntry = {
       id: `h_ch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -4043,6 +4094,31 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     >
                       +1 Day
                     </button>
+                    {project.offlineProgress?.enabled && (
+                      <button
+                        type="button"
+                        data-testid="simulate-offline-1h-btn"
+                        onClick={() => {
+                          const nowMs = Date.now();
+                          const calc = calculateOfflineProgress(
+                            project,
+                            stateRef.current,
+                            nowMs - 3600 * 1000,
+                            nowMs,
+                          );
+                          if (calc.eligible) {
+                            setOfflineReward(calc);
+                          } else {
+                            setNotice('Offline earnings rate is currently 0 — check Systems & Export.');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-blue-600/25 hover:bg-blue-600/40 text-blue-200 border border-blue-500/40 font-semibold cursor-pointer whitespace-nowrap"
+                        title="Preview the Offline Idle Progress modal as if the player returned after 1 hour"
+                      >
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        Simulate 1h Away
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -4521,6 +4597,67 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           </aside>
         )}
       </div>
+
+      {/* Offline Idle Progress ("Earned While Away") Modal */}
+      {offlineReward && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="offline-progress-modal-title"
+          data-testid="offline-progress-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-6 text-center shadow-2xl space-y-4">
+            <div className="mx-auto h-11 w-11 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center">
+              <Clock className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Offline Earnings
+              </div>
+              <h3
+                id="offline-progress-modal-title"
+                className="font-display text-xl font-bold text-white"
+              >
+                {offlineReward.welcomeTitle}
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                You were away for <strong className="text-white">{offlineReward.formattedDuration}</strong>
+                {offlineReward.wasCapped ? ' (offline cap reached)' : ''} at{' '}
+                <span className="font-mono text-slate-200">
+                  {offlineReward.currencyPrefix}
+                  {offlineReward.ratePerSecond}/s
+                </span>
+                .
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-950/90 border border-slate-800 py-3 px-4">
+              <div className="font-display text-3xl font-extrabold text-emerald-400 tabular-nums">
+                +{offlineReward.currencyPrefix}
+                {offlineReward.earned.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
+                → variables.{offlineReward.targetVariable}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="collect-offline-earnings-btn"
+              onClick={() => {
+                const reward = offlineReward;
+                setState((prev) => applyOfflineProgressToState(prev, reward));
+                setOfflineReward(null);
+                setNotice(
+                  `Collected +${reward.currencyPrefix}${reward.earned.toLocaleString()} offline earnings!`,
+                );
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Collect Earnings
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

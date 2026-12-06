@@ -20,7 +20,7 @@ import {
   deleteProjectFromLibrary,
   duplicateProjectInLibrary,
   listSavedProjects,
-  loadProjectById,
+  loadProjectByIdAsync,
   parseImportedProjectJson,
   persistProject,
   renameProjectInLibrary,
@@ -93,7 +93,12 @@ export function HomeScreen({
       itchWidth: selectedOrientation === 'portrait' ? 540 : 1280,
       itchHeight: selectedOrientation === 'portrait' ? 960 : 720,
       exportPolish: {
-        ...(base.exportPolish ?? { splashEnabled: true, aspectRatioMode: 'responsive' }),
+        ...(base.exportPolish ?? {
+          splashEnabled: true,
+          aspectRatioMode: 'responsive',
+          hapticFeedback: false,
+          lockPinchZoom: true,
+        }),
         aspectRatioMode: selectedOrientation === 'portrait' ? '9:16' : 'responsive',
       },
     };
@@ -102,12 +107,12 @@ export function HomeScreen({
     onOpenProject(created);
   };
 
-  const handleLoadSaved = (id: string) => {
+  const handleLoadSaved = async (id: string) => {
     if (id === activeProject.id) {
       onOpenProject(activeProject);
       return;
     }
-    const loaded = loadProjectById(id);
+    const loaded = await loadProjectByIdAsync(id);
     if (!loaded) {
       setErrorMessage('Could not load saved project from browser storage.');
       return;
@@ -327,7 +332,10 @@ export function HomeScreen({
                         key={tpl.id}
                         type="button"
                         data-testid={`home-template-${tpl.id}`}
-                        onClick={() => setSelectedTemplate(tpl.id)}
+                        onClick={() => {
+                          setSelectedTemplate(tpl.id);
+                          setSelectedOrientation(tpl.preferredOrientation ?? 'landscape');
+                        }}
                         className={`text-left rounded-xl border p-4 transition-colors cursor-pointer ${
                           selected
                             ? 'border-blue-600 dark:border-blue-400 bg-blue-50/70 dark:bg-blue-950/50'

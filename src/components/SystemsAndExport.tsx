@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  Clock,
   Coins,
   Copy,
   Download,
@@ -31,8 +32,11 @@ import {
 import {
   DEFAULT_EXPORT_POLISH,
   DEFAULT_LOCALIZATION,
+  DEFAULT_OFFLINE_PROGRESS,
   DEFAULT_THEME_PRESETS,
   calculateAgeFromDob,
+  calculateOfflineProgress,
+  createInitialRuntimeState,
   formatMoney,
   formatRealLifeDate,
   getTodayIsoDate,
@@ -50,6 +54,7 @@ import {
   parseImportedProjectJson,
   persistProject,
 } from '../engine/storage';
+import { InsertVariableButton } from './InsertVariableButton';
 import { StorageUsageBar } from './StorageUsageBar';
 import type {
   AchievementDef,
@@ -59,6 +64,7 @@ import type {
   FontSizeOption,
   GameProject,
   GameThemeConfig,
+  OfflineProgressConfig,
   ProjectSummary,
   ProjectTemplateId,
   ResolutionOption,
@@ -670,15 +676,193 @@ export function SystemsAndExport({
             </div>
           </div>
 
-          {/* itch.io Embed Polish: Custom Favicon, Splash Screen & Aspect-Ratio Fit */}
+          {/* Offline Idle Progress ("Earned While Away") */}
+          {(() => {
+            const offlineCfg: OfflineProgressConfig = {
+              ...DEFAULT_OFFLINE_PROGRESS,
+              ...(project.offlineProgress ?? {}),
+            };
+            const updateOfflineCfg = (patch: Partial<OfflineProgressConfig>) =>
+              onUpdateProject((p) => ({
+                ...p,
+                offlineProgress: {
+                  ...DEFAULT_OFFLINE_PROGRESS,
+                  ...(p.offlineProgress ?? {}),
+                  ...patch,
+                },
+              }));
+            const varKeys = Object.keys(project.data.variables ?? {});
+            const previewCalc = calculateOfflineProgress(
+              { ...project, offlineProgress: { ...offlineCfg, enabled: true } },
+              createInitialRuntimeState(project),
+              Date.now() - 2 * 3600 * 1000,
+              Date.now(),
+            );
+            return (
+              <div
+                data-testid="offline-progress-panel"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                      Offline Idle Progress (&quot;Earned While Away&quot;)
+                    </h3>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                      Optional for clicker &amp; tycoon games: calculates elapsed time since the player&apos;s last session and awards passive earnings on return (works in Playtest &amp; itch.io exports).
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="offline-progress-toggle"
+                      checked={offlineCfg.enabled}
+                      onChange={(e) => updateOfflineCfg({ enabled: e.target.checked })}
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 accent-blue-600 cursor-pointer"
+                    />
+                    Enable Offline Earnings
+                  </label>
+                </div>
+
+                {offlineCfg.enabled && (
+                  <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-slate-700/80">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                      <div>
+                        <label htmlFor="offline-target-var" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Award Into Variable
+                        </label>
+                        <select
+                          id="offline-target-var"
+                          value={offlineCfg.targetVariable}
+                          onChange={(e) => updateOfflineCfg({ targetVariable: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2"
+                        >
+                          {varKeys.map((k) => (
+                            <option key={k} value={k}>
+                              variables.{k}
+                            </option>
+                          ))}
+                          {!varKeys.includes(offlineCfg.targetVariable) && (
+                            <option value={offlineCfg.targetVariable}>variables.{offlineCfg.targetVariable}</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label htmlFor="offline-rate-expr" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Earnings Rate Per Second (number or formula)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="offline-rate-expr"
+                            type="text"
+                            value={offlineCfg.ratePerSecondExpr}
+                            onChange={(e) => updateOfflineCfg({ ratePerSecondExpr: e.target.value })}
+                            placeholder="e.g. 10 or variables.fans * 0.5 + 5"
+                            className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-mono text-xs"
+                          />
+                          <InsertVariableButton
+                            project={project}
+                            mode="path"
+                            onInsert={(token) =>
+                              updateOfflineCfg({
+                                ratePerSecondExpr: offlineCfg.ratePerSecondExpr
+                                  ? `${offlineCfg.ratePerSecondExpr} + ${token}`
+                                  : token,
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                      <div>
+                        <label htmlFor="offline-max-hours" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Max Offline Cap (hrs)
+                        </label>
+                        <input
+                          id="offline-max-hours"
+                          type="number"
+                          min={0.5}
+                          max={168}
+                          step={0.5}
+                          value={offlineCfg.maxOfflineHours}
+                          onChange={(e) =>
+                            updateOfflineCfg({ maxOfflineHours: Math.max(0.5, Number(e.target.value) || 8) })
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="offline-min-sec" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Min Away (seconds)
+                        </label>
+                        <input
+                          id="offline-min-sec"
+                          type="number"
+                          min={5}
+                          max={3600}
+                          step={5}
+                          value={offlineCfg.minAwaySeconds}
+                          onChange={(e) =>
+                            updateOfflineCfg({ minAwaySeconds: Math.max(5, Number(e.target.value) || 60) })
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="offline-prefix" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Currency / Unit Prefix
+                        </label>
+                        <input
+                          id="offline-prefix"
+                          type="text"
+                          value={offlineCfg.currencyPrefix}
+                          onChange={(e) => updateOfflineCfg({ currencyPrefix: e.target.value })}
+                          placeholder="$"
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="offline-title" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Popup Heading
+                        </label>
+                        <input
+                          id="offline-title"
+                          type="text"
+                          value={offlineCfg.welcomeTitle}
+                          onChange={(e) => updateOfflineCfg({ welcomeTitle: e.target.value })}
+                          placeholder="Welcome Back!"
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-blue-200/80 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/35 px-3 py-2 text-[11px] text-blue-900 dark:text-blue-200 tabular-nums">
+                      <strong>2-Hour Away Preview:</strong> At current starting rate ({previewCalc.ratePerSecond}/sec), returning after 2 hours awards{' '}
+                      <strong>
+                        +{offlineCfg.currencyPrefix}
+                        {previewCalc.earned.toLocaleString()}
+                      </strong>{' '}
+                      to <code className="font-mono">variables.{offlineCfg.targetVariable}</code>. Test it live in Playtest → State Editor → <em>Simulate 1h Away</em>.
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* itch.io & Mobile Embed Polish: Custom Favicon, Splash Screen, Aspect-Ratio Fit & Touch Controls */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  itch.io Embed Polish (Favicon, Launch Splash Screen &amp; Aspect-Ratio Fit)
+                  itch.io &amp; Mobile Embed Polish (Favicon, Launch Splash, Aspect Fit &amp; Touch)
                 </h3>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                  Customize browser tab branding, lock iframe aspect ratio, and add a click-to-start splash screen that cleanly unlocks Web Audio.
+                  Customize browser tab branding, lock iframe aspect ratio, add a click-to-start splash screen, and polish mobile tapping &amp; haptic vibration.
                 </p>
               </div>
             </div>
@@ -752,6 +936,44 @@ export function SystemsAndExport({
                   Enable Click-to-Start Splash Screen
                 </label>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
+              <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="export-haptic-toggle"
+                  checked={Boolean(exportPolish.hapticFeedback)}
+                  onChange={(e) => updateExportPolish({ hapticFeedback: e.target.checked })}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-800 dark:text-slate-200">
+                    Enable Mobile Haptic Tap Vibration
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    Triggers a crisp 14ms tactile buzz on supported mobile devices when tapping game buttons or hotspots.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="export-lock-zoom-toggle"
+                  checked={exportPolish.lockPinchZoom !== false}
+                  onChange={(e) => updateExportPolish({ lockPinchZoom: e.target.checked })}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-800 dark:text-slate-200">
+                    Lock Mobile Pinch &amp; Double-Tap Zoom
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    Prevents accidental browser zooming and tap flash during rapid mobile clicker tapping in exported HTML/itch.io builds.
+                  </span>
+                </span>
+              </label>
             </div>
 
             {exportPolish.splashEnabled && (

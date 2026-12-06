@@ -10,7 +10,7 @@ import { DataManager } from './components/DataManager';
 import { GameRuntime } from './components/GameRuntime';
 import { HomeScreen } from './components/HomeScreen';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import { OfflineIndicator, PWAInstallButton, PWAUpdateToast } from './components/PWAControls';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { QuickSearchModal, type QuickSearchTarget } from './components/QuickSearchModal';
 import { SceneEditor } from './components/SceneEditor';
@@ -18,7 +18,12 @@ import { StudioGuide } from './components/StudioGuide';
 import { SystemsAndExport } from './components/SystemsAndExport';
 import { exportItchIoZip } from './engine/itchExporter';
 import type { ProjectHealthIssue } from './engine/projectHealth';
-import { listSavedProjects, loadSavedProject, persistProject } from './engine/storage';
+import {
+  hydrateLibraryFromIndexedDB,
+  listSavedProjects,
+  loadSavedProject,
+  persistProject,
+} from './engine/storage';
 import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption, isValidStudioThemeId } from './engine/studioThemes';
 import type { GameProject, SceneWidget, StudioThemeId } from './engine/types';
 
@@ -98,12 +103,33 @@ export default function App() {
     setStudioTheme(nextTheme);
   }, []);
 
-  // Auto-save project offline in localStorage
+  // Auto-save project offline in IndexedDB + localStorage cache
   useEffect(() => {
     const res = persistProject(project);
     setStorageQuotaWarning(res.quotaExceeded);
     setProjectCount(Math.max(1, listSavedProjects().length));
   }, [project]);
+
+  // One-time startup hydration from IndexedDB (restores large >5 MB projects & migrates legacy localStorage)
+  useEffect(() => {
+    let active = true;
+    void hydrateLibraryFromIndexedDB(history.present).then(({ activeProject, summaries }) => {
+      if (!active) return;
+      if (summaries.length > 0) {
+        setProjectCount(summaries.length);
+      }
+      if (activeProject && activeProject.id) {
+        setHistory({ present: activeProject, past: [], future: [] });
+        setSelectedSceneId(
+          activeProject.scenes[0]?.id ?? activeProject.startSceneId ?? 'scene_title',
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Inject uploaded offline Custom Fonts via @font-face so Editor & Playtest render them live
   useEffect(() => {
@@ -290,6 +316,7 @@ export default function App() {
           onLibraryChanged={setProjectCount}
         />
         <OfflineIndicator />
+        <PWAUpdateToast />
       </>
     );
   }
@@ -473,6 +500,7 @@ export default function App() {
       )}
 
       <OfflineIndicator />
+      <PWAUpdateToast />
     </div>
   );
 }

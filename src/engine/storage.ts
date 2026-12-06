@@ -9,7 +9,18 @@ import {
   formatMoney,
   getTodayIsoDate,
 } from './logic';
+import {
+  idbDeleteProject,
+  idbGetAllProjectRecords,
+  idbGetMeta,
+  idbGetProjectRecord,
+  idbPutProject,
+  idbSetMeta,
+  isIndexedDbAvailable,
+} from './idbStorage';
 import type { GameProject, GameRuntimeState, PlaytestCheckpoint, ProjectSummary, SaveSlot } from './types';
+
+const idbProjectMemoryCache = new Map<string, GameProject>();
 
 const PROJECT_STORAGE_KEY = 'stagecraft_studio_project_v2';
 const PROJECTS_INDEX_KEY = 'stagecraft_studio_projects_index_v1';
@@ -158,42 +169,160 @@ export function getBrowserStorageStats(activeProject?: GameProject): BrowserStor
   };
 }
 
-export function persistProject(project: GameProject): { ok: boolean; quotaExceeded: boolean } {
+export function persistProject(
+  project: GameProject,
+): { ok: boolean; quotaExceeded: boolean; storedInIndexedDb?: boolean } {
   if (typeof window === 'undefined') return { ok: true, quotaExceeded: false };
+  const summary: ProjectSummary = {
+    id: project.id,
+    title: project.title,
+    author: project.author,
+    sceneCount: project.scenes.length,
+    updatedAtIso: new Date().toISOString(),
+  };
+
+  idbProjectMemoryCache.set(project.id, project);
+
+  const hasIdb = isIndexedDbAvailable();
+  if (hasIdb) {
+    void idbPutProject(project, summary);
+    void idbSetMeta('activeProjectId', project.id);
+  }
+
   try {
     const serialized = JSON.stringify(project);
     window.localStorage.setItem(PROJECT_STORAGE_KEY, serialized);
     window.localStorage.setItem(ACTIVE_PROJECT_ID_KEY, project.id);
     window.localStorage.setItem(`${PROJECT_ITEM_PREFIX}${project.id}`, serialized);
 
-    const summary: ProjectSummary = {
-      id: project.id,
-      title: project.title,
-      author: project.author,
-      sceneCount: project.scenes.length,
-      updatedAtIso: new Date().toISOString(),
-    };
     const existing = readIndex().filter((p) => p.id !== project.id);
     writeIndex([summary, ...existing]);
-    return { ok: true, quotaExceeded: false };
+    return { ok: true, quotaExceeded: false, storedInIndexedDb: hasIdb };
   } catch {
-    return { ok: false, quotaExceeded: true };
+    // localStorage (~5 MB cap) exceeded — preserve compact index metadata and rely on IndexedDB
+    try {
+      window.localStorage.setItem(ACTIVE_PROJECT_ID_KEY, project.id);
+      const existing = readIndex().filter((p) => p.id !== project.id);
+      writeIndex([summary, ...existing]);
+    } catch {
+      // Ignore if even index cannot fit in localStorage
+    }
+    if (hasIdb) {
+      return { ok: true, quotaExceeded: false, storedInIndexedDb: true };
+    }
+    return { ok: false, quotaExceeded: true, storedInIndexedDb: false };
   }
 }
 
 export function loadProjectById(projectId: string): GameProject | null {
   if (typeof window === 'undefined') return null;
+  const cached = idbProjectMemoryCache.get(projectId);
   try {
     const raw = window.localStorage.getItem(`${PROJECT_ITEM_PREFIX}${projectId}`);
-    if (!raw) return null;
-    return hydrateProject(JSON.parse(raw) as Partial<GameProject>);
+    if (raw) {
+      const hydrated = hydrateProject(JSON.parse(raw) as Partial<GameProject>);
+      idbProjectMemoryCache.set(projectId, hydrated);
+      return hydrated;
+    }
   } catch {
-    return null;
+    // Fall back to IndexedDB memory cache
+  }
+  return cached ? hydrateProject(cached) : null;
+}
+
+export async function loadProjectByIdAsync(projectId: string): Promise<GameProject | null> {
+  const syncProject = loadProjectById(projectId);
+  if (syncProject) return syncProject;
+  const record = await idbGetProjectRecord(projectId);
+  if (!record?.project) return null;
+  const hydrated = hydrateProject(record.project);
+  idbProjectMemoryCache.set(projectId, hydrated);
+  return hydrated;
+}
+
+export async function hydrateLibraryFromIndexedDB(
+  currentProject: GameProject,
+): Promise<{ activeProject: GameProject | null; summaries: ProjectSummary[] }> {
+  if (typeof window === 'undefined' || !isIndexedDbAvailable()) {
+    return { activeProject: null, summaries: listSavedProjects() };
+  }
+  try {
+    const records = await idbGetAllProjectRecords();
+    if (records.length === 0) {
+      // First-time migration: copy existing localStorage projects into IndexedDB
+      const existingIndex = readIndex();
+      const migratedSummaries: ProjectSummary[] = [];
+      for (const item of existingIndex) {
+        const localProj = loadProjectById(item.id);
+        if (localProj) {
+          idbProjectMemoryCache.set(item.id, localProj);
+          await idbPutProject(localProj, item);
+          migratedSummaries.push(item);
+        }
+      }
+      if (!migratedSummaries.some((s) => s.id === currentProject.id)) {
+        const currentSummary: ProjectSummary = {
+          id: currentProject.id,
+          title: currentProject.title,
+          author: currentProject.author,
+          sceneCount: currentProject.scenes.length,
+          updatedAtIso: new Date().toISOString(),
+        };
+        idbProjectMemoryCache.set(currentProject.id, currentProject);
+        await idbPutProject(currentProject, currentSummary);
+        migratedSummaries.unshift(currentSummary);
+      }
+      await idbSetMeta('activeProjectId', currentProject.id);
+      return { activeProject: null, summaries: migratedSummaries };
+    }
+
+    // Hydrate memory cache & merge summaries from IndexedDB
+    const mergedMap = new Map<string, ProjectSummary>();
+    for (const s of readIndex()) {
+      mergedMap.set(s.id, s);
+    }
+    for (const rec of records) {
+      const hydrated = hydrateProject(rec.project);
+      idbProjectMemoryCache.set(rec.id, hydrated);
+      const prev = mergedMap.get(rec.id);
+      if (!prev || rec.summary.updatedAtIso >= prev.updatedAtIso) {
+        mergedMap.set(rec.id, rec.summary);
+      }
+    }
+    const mergedSummaries = Array.from(mergedMap.values()).sort((a, b) =>
+      b.updatedAtIso.localeCompare(a.updatedAtIso),
+    );
+    try {
+      writeIndex(mergedSummaries);
+    } catch {
+      // ignore
+    }
+
+    const activeId =
+      (await idbGetMeta('activeProjectId')) ??
+      window.localStorage.getItem(ACTIVE_PROJECT_ID_KEY) ??
+      currentProject.id;
+    const idbActiveRecord = records.find((r) => r.id === activeId);
+    const localSummary = readIndex().find((s) => s.id === activeId);
+    let restoredActive: GameProject | null = null;
+    if (idbActiveRecord) {
+      const hasLocalCopy = Boolean(window.localStorage.getItem(`${PROJECT_ITEM_PREFIX}${activeId}`));
+      if (!hasLocalCopy || !localSummary || idbActiveRecord.updatedAtIso > localSummary.updatedAtIso) {
+        restoredActive = hydrateProject(idbActiveRecord.project);
+      }
+    }
+    return { activeProject: restoredActive, summaries: mergedSummaries };
+  } catch {
+    return { activeProject: null, summaries: listSavedProjects() };
   }
 }
 
 export function deleteProjectFromLibrary(projectId: string): ProjectSummary[] {
   if (typeof window === 'undefined') return [];
+  idbProjectMemoryCache.delete(projectId);
+  if (isIndexedDbAvailable()) {
+    void idbDeleteProject(projectId);
+  }
   try {
     window.localStorage.removeItem(`${PROJECT_ITEM_PREFIX}${projectId}`);
     window.localStorage.removeItem(`${SAVES_STORAGE_PREFIX}${projectId}`);
@@ -229,15 +358,30 @@ export function renameProjectInLibrary(projectId: string, newTitle: string): Pro
   if (typeof window === 'undefined') return [];
   try {
     const existing = loadProjectById(projectId);
+    const updatedAtIso = new Date().toISOString();
     if (existing) {
       const updated: GameProject = { ...existing, title: trimmed };
-      window.localStorage.setItem(`${PROJECT_ITEM_PREFIX}${projectId}`, JSON.stringify(updated));
-      if (window.localStorage.getItem(ACTIVE_PROJECT_ID_KEY) === projectId) {
-        window.localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(updated));
+      idbProjectMemoryCache.set(projectId, updated);
+      if (isIndexedDbAvailable()) {
+        void idbPutProject(updated, {
+          id: updated.id,
+          title: updated.title,
+          author: updated.author,
+          sceneCount: updated.scenes.length,
+          updatedAtIso,
+        });
+      }
+      try {
+        window.localStorage.setItem(`${PROJECT_ITEM_PREFIX}${projectId}`, JSON.stringify(updated));
+        if (window.localStorage.getItem(ACTIVE_PROJECT_ID_KEY) === projectId) {
+          window.localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(updated));
+        }
+      } catch {
+        // Large project lives in IndexedDB
       }
     }
     const nextIndex = readIndex().map((p) =>
-      p.id === projectId ? { ...p, title: trimmed, updatedAtIso: new Date().toISOString() } : p,
+      p.id === projectId ? { ...p, title: trimmed, updatedAtIso } : p,
     );
     writeIndex(nextIndex);
     return nextIndex;

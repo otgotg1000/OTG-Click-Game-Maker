@@ -42,6 +42,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ARTWORK_GALLERY } from '../engine/assets';
+import { HotspotVisualEditor } from './HotspotVisualEditor';
 import {
   copyEventToTarget,
   DEFAULT_EXPORT_POLISH,
@@ -3823,6 +3824,20 @@ export function SceneEditor({
                             + Add Hotspot
                           </button>
                         </div>
+
+                        <HotspotVisualEditor
+                          imageUrl={resolvePreviewImage(
+                            selectedWidget.props.imageUrl,
+                            ARTWORK_GALLERY[0].url,
+                          )}
+                          hotspots={selectedWidget.props.hotspots ?? []}
+                          onChange={(nextHotspots) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, hotspots: nextHotspots },
+                            }))
+                          }
+                        />
 
                         {(selectedWidget.props.hotspots ?? []).map((hs, idx) => (
                           <div key={hs.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 space-y-1.5">

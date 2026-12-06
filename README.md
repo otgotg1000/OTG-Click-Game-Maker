@@ -1,21 +1,31 @@
 # OTG Click Game Maker
 
-An offline-first, no-code HTML5 game engine for building clickers, management sims, agency games, idle tycoons, and branching visual novels—complete with a visual layout builder, GDevelop-style Event Sheet, real-time playtester, and one-click standalone HTML5 / **itch.io ZIP** export.
+An offline-first, no-code HTML5 game engine for building clickers, mobile portrait RPGs, card collectors, management sims, agency games, idle tycoons, and branching visual novels—complete with a visual layout & hotspot builder, GDevelop-style Event Sheet, real-time playtester, installable offline PWA support, and one-click standalone HTML5 / **itch.io ZIP** export.
+
+> **Live Demo (GitHub Pages):** Once published, open your studio at `https://<your-username>.github.io/<your-repo>/` (replace `<your-username>` and `<your-repo>` with your GitHub account and repository name). Works 100% offline once installed as a PWA.
+
+---
+
+## Screenshots
+
+| Home Screen & Offline Project Library | Visual Scene Editor (Cyberpunk Volt) |
+| --- | --- |
+| ![OTG Click Game Maker Home Screen](./docs/screenshots/home-screen.png) | ![OTG Click Game Maker Studio Editor](./docs/screenshots/studio-editor.png) |
 
 ---
 
 ## Key Features
 
-- **Visual Scene & Widget Builder**: Compose multi-scene interfaces with nested `VBox` / `HBox` containers, buttons, interactive images, progress bars, stat counters, data lists, card grids, character stages, typewriter dialogue boxes, choice menus, charts, countdown timers, modals, tabs, CG galleries, and music jukeboxes.
-- **GDevelop-Style Event Sheet & Quick Recipes**: Build game rules visually with triggers, AND/OR conditions, math expressions, arrays, dictionaries, floating click text (`floating_text`), SFX/BGM cues, screen shake/flash/particles, and one-click starter recipes.
-- **Button Cooldowns & Disabled Conditions**: Add live cooldown bars, countdown labels, conditional disable rules, and tooltip hints directly from the Button Inspector.
-- **Landscape & Portrait Screen Orientation**: Pick **Landscape (16:9)** or **Portrait (9:16)** when creating a new project or toggle anytime in the editor and export settings.
+- **Visual Scene, Layout & Hotspot Builder**: Compose multi-scene interfaces with nested `VBox` / `HBox` containers, buttons, interactive images, a visual click-to-place & drag **Hotspot Editor**, progress bars, stat counters, data lists, card grids, character stages, typewriter dialogue boxes, choice menus, charts, countdown timers, modals, tabs, CG galleries, and music jukeboxes.
+- **GDevelop-Style Event Sheet & Quick Recipes**: Build game rules visually with triggers, AND/OR conditions, math expressions, arrays, dictionaries, weighted gacha pulls, floating click text (`floating_text`), SFX/BGM cues, screen shake/flash/particles, and one-click starter recipes.
+- **Button Cooldowns, Disabled Conditions & Offline Idle Progress**: Add live cooldown bars, conditional disable rules, tooltip hints, and optional **Earned While Away** offline passive earnings (with Playtest simulation and itch.io export parity).
+- **Landscape & Portrait Screen Orientation**: Pick **Landscape (16:9)** or **Portrait (9:16)** when creating a new project (auto-synced with portrait starter templates) or toggle anytime in the editor and export settings.
 - **Responsive Device Preview & Clean Canvas Mode**: Preview games across **Desktop**, **Tablet**, and **Phone** frames in both the Scene Editor and Playtest runtime, toggle editor chrome off with **Clean Preview**, and press `?` for the Keyboard Shortcuts reference.
-- **Built-in Starter Templates & Multi-Project Manager**: Start from *Starlight Agency* (13-scene management sim), *Moonlit Encore* (visual novel), *Neon Studio Tycoon* (idle/clicker), or a blank project—all stored offline in `localStorage` with JSON backup/restore.
+- **6 Playable Starter Templates & IndexedDB Multi-Project Library**: Start from *Starlight Agency* (13-scene management sim), *Moonlit Encore* (visual novel), *Neon Studio Tycoon* (idle/clicker), *Pocket Dungeon Tap* (9:16 mobile portrait RPG clicker), *Astral Deck Vault* (gacha card collector), or a blank project—stored offline in **IndexedDB** (with automatic `localStorage` migration and JSON backup/restore) so large custom images and audio tracks aren't capped at 5 MB.
 - **Project Health Checker with Jump-to-Fix**: Automatically detects broken scene links, missing variables, or dialogue issues with clickable **Jump to Fix** navigation.
 - **Studio Color Themes**: Includes **Cyberpunk Volt** (default), Midnight Slate, Clean Light, Cotton Candy, Velvet Noir & Gold, and Warm Paper.
-- **Installable Offline PWA**: Pre-cached with a service worker, Web App Manifest, and in-app **Install App** prompt so you can install the engine from GitHub Pages onto desktop or mobile and build games completely offline.
-- **One-Click itch.io Export**: Export a self-contained `.html` file or ready-to-upload **itch.io `.zip`** package with embedded artwork, audio, fonts, save slots, achievements, and localization.
+- **Installable Offline PWA**: Pre-cached with a service worker, Web App Manifest, in-app **Install App** button, offline indicator, and non-intrusive **New Version Ready** reload prompt so you can install the engine from GitHub Pages onto desktop or mobile and build games completely offline.
+- **One-Click itch.io & Mobile Touch Export**: Export a self-contained `.html` file or ready-to-upload **itch.io `.zip`** package with embedded artwork, audio, fonts, save slots, achievements, localization, optional **14ms Mobile Haptic Tap Vibration**, and **Pinch/Double-Tap Zoom Lock** for smooth mobile clicker tapping.
 
 ---
 
@@ -23,7 +33,7 @@ An offline-first, no-code HTML5 game engine for building clickers, management si
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 20+ (22 recommended)
+- [Node.js](https://nodejs.org/) 22+ (24 LTS recommended)
 
 ### Install & Run
 
@@ -87,5 +97,5 @@ This repository is pre-configured for GitHub Pages with a relative Vite asset ba
 
 ## License
 
-This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [https://www.gnu.org/licenses/gpl-3.0.en.html](https://www.gnu.org/licenses/gpl-3.0.en.html) for the full license terms.
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [`LICENSE`](./LICENSE) file for the full license text.
 

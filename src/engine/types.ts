@@ -59,7 +59,13 @@ export type StudioThemeId =
   | 'velvet_gold'
   | 'cyberpunk_volt'
   | 'paper';
-export type ProjectTemplateId = 'starter_agency' | 'visual_novel' | 'idle_clicker' | 'blank';
+export type ProjectTemplateId =
+  | 'starter_agency'
+  | 'visual_novel'
+  | 'idle_clicker'
+  | 'portrait_rpg_clicker'
+  | 'card_collector'
+  | 'blank';
 export type ScreenOrientation = 'landscape' | 'portrait';
 export type DevicePreviewMode = 'desktop' | 'tablet' | 'phone';
 
@@ -153,6 +159,18 @@ export interface ExportPolishConfig {
   splashSubtitle?: string;
   splashButtonLabel?: string;
   aspectRatioMode: 'responsive' | '16:9' | '4:3' | '9:16';
+  hapticFeedback?: boolean;
+  lockPinchZoom?: boolean;
+}
+
+export interface OfflineProgressConfig {
+  enabled: boolean;
+  targetVariable: string;
+  ratePerSecondExpr: string;
+  maxOfflineHours: number;
+  minAwaySeconds: number;
+  welcomeTitle: string;
+  currencyPrefix: string;
 }
 
 export type UniversalWidgetType =
@@ -704,6 +722,7 @@ export interface GameRuntimeState {
   stageStates?: Record<string, { activeSpeakerSlotId?: string; expressions: Record<string, string> }>;
   dialogueStates?: Record<string, { scriptId: string; currentNodeId: string | null }>;
   historyLog?: HistoryLogEntry[];
+  lastActiveAtMs?: number;
 }
 
 export interface SaveSlot {
@@ -753,6 +772,7 @@ export interface GameProject {
   achievements?: AchievementDef[];
   dialogueScripts?: DialogueScript[];
   exportPolish?: ExportPolishConfig;
+  offlineProgress?: OfflineProgressConfig;
   theme: GameThemeConfig;
   data: UniversalDataStore;
   audioTracks: AudioTrack[];

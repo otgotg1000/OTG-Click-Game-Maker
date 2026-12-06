@@ -170,15 +170,25 @@ export function generateStandaloneHtml(project: GameProject): string {
     )
     .join('\n  ');
 
+  const lockPinchZoom = polish.lockPinchZoom !== false;
+  const viewportContent = lockPinchZoom
+    ? 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no'
+    : 'width=device-width, initial-scale=1.0';
+  const touchLockCss = lockPinchZoom
+    ? 'html, body, button, .btn, .hotspot-btn, .choice-btn, .item-card { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }'
+    : '';
+  const hapticEnabled = Boolean(polish.hapticFeedback);
+
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="${viewportContent}" />
 <title>${titleEscaped}</title>${faviconTag}
 <style>
   ${customFontCss}
   *, *::before, *::after { box-sizing: border-box; }
+  ${touchLockCss}
   html, body { margin: 0; padding: 0; min-height: 100%; background: #0f172a; color: #0f172a; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
   body { display: flex; justify-content: center; align-items: flex-start; padding: 16px; }
   #stage-frame { position: relative; width: 100%; ${aspectCss} background: #f8fafc; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.38); padding: 24px; display: flex; flex-direction: column; gap: 16px; }
@@ -1524,6 +1534,7 @@ ${
           window.__scCooldowns[wid] = Date.now() + Math.round(cdSec * 1000);
           setTimeout(() => render(), Math.round(cdSec * 1000) + 40);
         }
+        if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
         fireEvents(scene, 'on_widget_click', { widgetId: wid }, {});
         render();
       });
@@ -1531,6 +1542,7 @@ ${
     root.querySelectorAll('[data-choice-widget]').forEach(el => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
         const wid = el.getAttribute('data-choice-widget'), cid = el.getAttribute('data-choice-id'), clbl = el.getAttribute('data-choice-label');
         fireEvents(scene, 'on_choice_click', { widgetId: wid, choiceId: cid }, { choiceId: cid, choiceLabel: clbl });
         render();
@@ -1546,6 +1558,7 @@ ${
     root.querySelectorAll('[data-hotspot-widget]').forEach(el => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
         const wid = el.getAttribute('data-hotspot-widget'), hid = el.getAttribute('data-hotspot-id'), hlbl = el.getAttribute('data-hotspot-label');
         fireEvents(scene, 'on_hotspot_click', { widgetId: wid, hotspotId: hid }, { hotspotId: hid, hotspotLabel: hlbl });
         render();
@@ -1734,6 +1747,62 @@ ${
     }));
   }
 
+  function formatAwaySec(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    if (h > 0) return m > 0 ? (h + 'h ' + m + 'm') : (h + 'h');
+    if (m > 0) return (r > 0 && m < 10) ? (m + 'm ' + r + 's') : (m + 'm');
+    return r + 's';
+  }
+
+  function recordLastActive() {
+    try { localStorage.setItem(SAVE_KEY + '_last_active', String(Date.now())); } catch (e) {}
+  }
+
+  function checkOfflineIdleEarnings() {
+    const cfg = PROJECT.offlineProgress;
+    if (!cfg || !cfg.enabled) { recordLastActive(); return; }
+    let prevMs = 0;
+    try { prevMs = Number(localStorage.getItem(SAVE_KEY + '_last_active') || 0); } catch (e) {}
+    const nowMs = Date.now();
+    recordLastActive();
+    if (!prevMs || !isFinite(prevMs)) return;
+    const elapsedSec = Math.max(0, Math.floor((nowMs - prevMs) / 1000));
+    const minAway = Math.max(5, Number(cfg.minAwaySeconds) || 60);
+    if (elapsedSec < minAway) return;
+    const maxSec = Math.floor(Math.max(0.1, Number(cfg.maxOfflineHours) || 8) * 3600);
+    const cappedSec = Math.min(elapsedSec, maxSec);
+    const rateTpl = tpl(cfg.ratePerSecondExpr || '0').replace(/\b(?:variables|arrays|dictionaries)\.[A-Za-z0-9_.]+\b/g, function(tok) {
+      const v = Number(resolvePath(tok));
+      return isFinite(v) ? String(v) : '0';
+    });
+    const rate = Math.max(0, Number(evalMath(rateTpl)) || 0);
+    const earned = Math.floor(rate * cappedSec);
+    if (earned <= 0) return;
+    const varName = (cfg.targetVariable || 'money').trim() || 'money';
+    const cur = Number(state.data.variables[varName] || 0) || 0;
+    state.data.variables[varName] = cur + earned;
+    evalAutoAchievements();
+    const ov = document.createElement('div');
+    ov.id = 'sc-offline-modal';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.78);padding:16px;';
+    ov.innerHTML =
+      '<div style="width:100%;max-width:380px;border-radius:16px;padding:24px;background:var(--sc-surface);color:var(--sc-text);border:1px solid rgba(148,163,184,0.28);text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.45);">' +
+      '<div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;opacity:0.75;margin-bottom:6px;">Offline Earnings</div>' +
+      '<h2 style="margin:0 0 8px;font-size:22px;font-weight:800;">' + esc(cfg.welcomeTitle || 'Welcome Back!') + '</h2>' +
+      '<p style="margin:0 0 14px;font-size:13px;opacity:0.85;">You were away for <strong>' + esc(formatAwaySec(cappedSec)) + '</strong>' + (elapsedSec > maxSec ? ' (capped)' : '') + '.</p>' +
+      '<div style="font-size:28px;font-weight:800;color:var(--sc-accent);margin-bottom:18px;">+' + esc(cfg.currencyPrefix || '') + earned.toLocaleString() + '</div>' +
+      '<button id="sc-offline-collect" type="button" style="width:100%;padding:11px 18px;border:none;border-radius:10px;background:var(--sc-accent);color:#fff;font-weight:700;font-size:14px;cursor:pointer;">Collect Earnings</button>' +
+      '</div>';
+    document.body.appendChild(ov);
+    const btn = document.getElementById('sc-offline-collect');
+    if (btn) btn.addEventListener('click', () => { ov.remove(); render(); });
+  }
+
+  window.addEventListener('pagehide', recordLastActive);
+  window.addEventListener('beforeunload', recordLastActive);
+  setInterval(recordLastActive, 10000);
+
   const splashBtn = document.getElementById('sc-splash-start');
   if (splashBtn) {
     splashBtn.addEventListener('click', () => {
@@ -1745,9 +1814,11 @@ ${
       } catch (e) {}
       const startSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
       if (startSc && startSc.bgmTrackId) playTrack(startSc.bgmTrackId);
+      checkOfflineIdleEarnings();
       render();
     });
   } else {
+    checkOfflineIdleEarnings();
     render();
   }
 })();
