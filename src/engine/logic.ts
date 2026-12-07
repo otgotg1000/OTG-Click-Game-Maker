@@ -3079,8 +3079,133 @@ export function filterDataListItems(
   return items.filter((it) => String(it[key] ?? '').trim() === expected);
 }
 
+/**
+ * Converts a camelCase or snake_case array field key into a readable label
+ * (e.g. "skillPoints" -> "Skill Points", "group_id" -> "Group ID").
+ */
+export function humanizeFieldKey(key: string): string {
+  const cleaned = key
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  return cleaned
+    .split(' ')
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (['ID', 'HP', 'MP', 'XP', 'SP', 'ATK', 'DEF', 'LV', 'LVL'].includes(upper)) {
+        return upper;
+      }
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(' ');
+}
 
+export interface ItemDetailFieldSpec {
+  label: string;
+  key: string;
+}
 
+/**
+ * Parses a comma- or newline-separated detail field list into { label, key } pairs.
+ * Supports both bare keys ("vocal, skillPoints") and custom labels ("Skill Points:skillPoints").
+ */
+export function parseItemDetailFields(spec?: string): ItemDetailFieldSpec[] {
+  const raw = String(spec ?? '').trim();
+  if (!raw) return [];
+  const entries = raw.split(/[,\n]+/);
+  const result: ItemDetailFieldSpec[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const token = entry.trim();
+    if (!token) continue;
+    const colonIdx = token.indexOf(':');
+    let label = '';
+    let key = '';
+    if (colonIdx !== -1) {
+      label = token.slice(0, colonIdx).trim();
+      key = token.slice(colonIdx + 1).trim();
+      if (!key) continue;
+      if (!label) label = humanizeFieldKey(key);
+    } else {
+      key = token;
+      label = humanizeFieldKey(key);
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ label, key });
+  }
+  return result;
+}
 
+export interface ExtractedRowDetailItem {
+  label: string;
+  key: string;
+  value: string;
+}
 
+/**
+ * Extracts formatted detail key/value pairs for a single Data List row item.
+ */
+export function extractRowDetailItems(
+  item: Record<string, unknown>,
+  spec?: string,
+  monetaryConfig?: MonetaryConfig,
+): ExtractedRowDetailItem[] {
+  const fields = parseItemDetailFields(spec);
+  const out: ExtractedRowDetailItem[] = [];
+  for (const field of fields) {
+    const val = item[field.key];
+    if (val === undefined || val === null) continue;
+    const str =
+      typeof val === 'number' &&
+      monetaryConfig &&
+      /fee|cost|salary|revenue|price|budget/i.test(field.key)
+        ? formatMoney(val, monetaryConfig)
+        : String(val).trim();
+    if (!str) continue;
+    out.push({ label: field.label, key: field.key, value: str });
+  }
+  return out;
+}
 
+/**
+ * Toggles a field key inside a comma-separated itemDetailFields string.
+ */
+export function toggleItemDetailField(currentSpec: string | undefined, fieldKey: string): string {
+  const trimmedKey = fieldKey.trim();
+  if (!trimmedKey) return currentSpec ?? '';
+  const entries = String(currentSpec ?? '')
+    .split(/[,\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const matchIdx = entries.findIndex((entry) => {
+    const colonIdx = entry.indexOf(':');
+    const keyPart = colonIdx !== -1 ? entry.slice(colonIdx + 1).trim() : entry;
+    return keyPart === trimmedKey;
+  });
+  if (matchIdx !== -1) {
+    entries.splice(matchIdx, 1);
+  } else {
+    entries.push(trimmedKey);
+  }
+  return entries.join(', ');
+}
+
+/**
+ * Resolves the corner radius CSS value for Horizontal Row / Compact list items.
+ */
+export function getRowCornerRadiusCss(
+  rowShape: WidgetProps['itemRowShape'],
+  customBorderRadius: number | undefined,
+  fallbackRadius = '12px',
+): string {
+  if (rowShape === 'pill') return '9999px';
+  if (rowShape === 'rounded') return '20px';
+  if (rowShape === 'square') return '4px';
+  if (typeof customBorderRadius === 'number' && Number.isFinite(customBorderRadius)) {
+    return `${Math.max(0, customBorderRadius)}px`;
+  }
+  return fallbackRadius;
+}

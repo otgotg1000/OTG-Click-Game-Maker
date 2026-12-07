@@ -22,6 +22,7 @@ import {
   evaluateConditions,
   evaluateMathExpression,
   extractChartData,
+  extractRowDetailItems,
   filterDataListItems,
   formatElapsedAwayDuration,
   formatMoney,
@@ -38,18 +39,22 @@ import {
   getImageObjectPositionCss,
   getImageRadiusCss,
   getProjectThemes,
+  getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
   HOVER_ANIMATION_OPTIONS,
+  humanizeFieldKey,
   isDarkGameTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
   moveItemInList,
   normalizeBindPath,
+  parseItemDetailFields,
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
   resolveLocalizedText,
   resolveSelectWidgetOptions,
   resolveTemplateString,
+  toggleItemDetailField,
   triggerAllEvents,
   triggerSceneEvents,
 } from './logic';
@@ -1507,3 +1512,43 @@ test('Manual engine update check detects offline, waiting service worker, newer 
   });
   assert.equal(newerHtmlRes.status, 'update-ready');
 });
+
+test('Horizontal Row additional profile details parsing, toggling, extraction, rounded row corners, and HTML export parity', () => {
+  assert.equal(humanizeFieldKey('skillPoints'), 'Skill Points');
+  assert.equal(humanizeFieldKey('group_id'), 'Group ID');
+  assert.equal(humanizeFieldKey('hp'), 'HP');
+
+  const specs = parseItemDetailFields('vocal, Skill Pts:skillPoints, salary, vocal');
+  assert.deepEqual(specs, [
+    { label: 'Vocal', key: 'vocal' },
+    { label: 'Skill Pts', key: 'skillPoints' },
+    { label: 'Salary', key: 'salary' },
+  ]);
+
+  const project = createDefaultProject();
+  const extracted = extractRowDetailItems(
+    { id: 'm1', name: 'Hana', vocal: 92, skillPoints: 18, salary: 5000, emptyField: '' },
+    'vocal, Skill Pts:skillPoints, salary, emptyField',
+    project.monetaryConfig,
+  );
+  assert.deepEqual(extracted, [
+    { label: 'Vocal', key: 'vocal', value: '92' },
+    { label: 'Skill Pts', key: 'skillPoints', value: '18' },
+    { label: 'Salary', key: 'salary', value: '$5,000' },
+  ]);
+
+  assert.equal(toggleItemDetailField('', 'vocal'), 'vocal');
+  assert.equal(toggleItemDetailField('vocal', 'skillPoints'), 'vocal, skillPoints');
+  assert.equal(toggleItemDetailField('vocal, Skill Pts:skillPoints', 'skillPoints'), 'vocal');
+
+  assert.equal(getRowCornerRadiusCss('rounded', undefined, '12px'), '20px');
+  assert.equal(getRowCornerRadiusCss('pill', undefined, '12px'), '9999px');
+  assert.equal(getRowCornerRadiusCss('square', undefined, '12px'), '4px');
+  assert.equal(getRowCornerRadiusCss('default', 16, '12px'), '16px');
+  assert.equal(getRowCornerRadiusCss('default', undefined, '12px'), '12px');
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('itemDetailFields'));
+  assert.ok(html.includes('itemRowShape'));
+});
+

@@ -45,6 +45,7 @@ import {
   evaluateSingleCondition,
   executeEventActions,
   extractChartData,
+  extractRowDetailItems,
   filterDataListItems,
   formatMoney,
   formatRealLifeDate,
@@ -58,6 +59,7 @@ import {
   getImageObjectPositionCss,
   getImageRadiusCss,
   getProjectThemes,
+  getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
   isDarkGameTheme,
   isUnlockableItemUnlocked,
@@ -2574,6 +2576,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 p.highlightKey &&
                 String(item[p.highlightKey] ?? '') === highlightExpected;
 
+              const compactRowRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '8px');
               return (
                 <div
                   key={String(item.id ?? idx)}
@@ -2583,10 +2586,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
                       color: p.textColor || theme.textColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      borderRadius: compactRowRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${hoverClass}`}
+                  className={`border py-1.5 flex items-center justify-between gap-2 transition-colors ${
+                    p.itemRowShape === 'pill' ? 'px-3.5' : 'px-2.5'
+                  } ${hoverClass}`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     {imgSrc && (
@@ -2653,10 +2659,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           {items.map((item, idx) => {
             const titleKey = p.itemTitleKey?.trim();
             const subtitleKey = p.itemSubtitleKey?.trim();
+            const badgeKey = p.itemBadgeKey?.trim();
             const metaKey = p.itemMetaKey?.trim();
             const imageKey = p.itemImageKey?.trim();
             const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
             const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+            const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
             const rawMeta = metaKey ? item[metaKey] : undefined;
             const metaText =
               rawMeta == null
@@ -2664,29 +2672,39 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
                   ? formatMoney(rawMeta, project.monetaryConfig)
                   : String(rawMeta);
+            const detailItems = extractRowDetailItems(
+              item,
+              p.itemDetailFields,
+              project.monetaryConfig,
+            );
             const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
             const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
             const isHighlighted =
               highlightExpected !== null &&
               p.highlightKey &&
               String(item[p.highlightKey] ?? '') === highlightExpected;
+            const rowRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, themeRadius);
+            const isPillRow = p.itemRowShape === 'pill';
 
             return (
               <div
                 key={String(item.id ?? idx)}
                 data-testid="runtime-row-item"
+                data-row-shape={p.itemRowShape ?? 'default'}
                 style={
                   {
                     backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
                     color: p.textColor || theme.textColor,
                     borderColor: isHighlighted ? theme.accentColor : themeBorder,
-                    borderRadius: themeRadius,
+                    borderRadius: rowRadius,
                     '--sc-hover-accent': theme.accentColor,
                   } as React.CSSProperties
                 }
-                className={`rounded-xl border p-3 flex items-center justify-between gap-3 transition-colors ${hoverClass}`}
+                className={`border py-3 flex items-center justify-between gap-3 transition-colors ${
+                  isPillRow ? 'px-5' : 'px-3.5'
+                } ${hoverClass}`}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   {imgSrc && (() => {
                     const lDims = getImageDisplayDimensions(
                       p.imageOrientation,
@@ -2696,13 +2714,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       p.imageWidth,
                       p.imageHeight,
                     );
-                    const lRadius = getImageRadiusCss(p.rounded, 'md');
+                    const lRadius =
+                      !p.rounded && isPillRow
+                        ? '9999px'
+                        : !p.rounded && p.itemRowShape === 'rounded'
+                          ? '14px'
+                          : getImageRadiusCss(p.rounded, 'md');
                     const lFit = getImageObjectFitCss(p.imageFit, 'cover');
                     const lPos = getImageObjectPositionCss(p.imagePosition, 'center');
                     return (
                       <div
                         data-image-orientation={lDims.orientation}
-                        data-image-rounded={p.rounded ?? 'md'}
+                        data-image-rounded={p.rounded ?? (isPillRow ? 'full' : 'md')}
                         data-image-fit={lFit}
                         data-image-position={p.imagePosition ?? 'center'}
                         style={{
@@ -2722,12 +2745,23 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       </div>
                     );
                   })()}
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold truncate">
-                      {title}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <div className="text-sm font-semibold truncate">{title}</div>
+                      {badgeText && (
+                        <span
+                          className="px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] shrink-0"
+                          style={{
+                            backgroundColor: themeAccentSoft,
+                            color: theme.accentColor,
+                          }}
+                        >
+                          {badgeText}
+                        </span>
+                      )}
                     </div>
                     {subtitle && (
-                      <div className="text-xs truncate opacity-70">
+                      <div className="text-xs truncate opacity-75">
                         {subtitle}
                       </div>
                     )}
@@ -2739,21 +2773,47 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {metaText}
                       </div>
                     )}
+                    {detailItems.length > 0 && (
+                      <div
+                        data-testid="runtime-row-details"
+                        className="mt-1.5 flex flex-wrap items-center gap-1.5 max-w-full"
+                      >
+                        {detailItems.map((det) => (
+                          <span
+                            key={det.key}
+                            style={{
+                              borderColor: themeBorder,
+                              backgroundColor: isDarkTheme
+                                ? 'rgba(255,255,255,0.05)'
+                                : 'rgba(15,23,42,0.04)',
+                            }}
+                            className="inline-flex items-center gap-1 max-w-full rounded-md border px-2 py-0.5 text-[11px] leading-tight tabular-nums overflow-hidden"
+                          >
+                            <span className="opacity-65 shrink-0">{det.label}:</span>
+                            <span className="font-semibold truncate">{det.value}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleItemClick(widget, item, idx)}
-                  style={
-                    isHighlighted
-                      ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
-                      : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
-                  }
-                  className="shrink-0 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors hover:brightness-95 cursor-pointer"
-                >
-                  {p.itemActionLabel || 'Select'}
-                </button>
+                {p.itemActionLabel !== '' && (
+                  <button
+                    type="button"
+                    onClick={() => handleItemClick(widget, item, idx)}
+                    style={
+                      isHighlighted
+                        ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                        : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
+                    }
+                    className={`shrink-0 py-1.5 border text-xs font-semibold transition-colors hover:brightness-95 cursor-pointer ${
+                      isPillRow ? 'px-4 rounded-full' : 'px-3 rounded-lg'
+                    }`}
+                  >
+                    {p.itemActionLabel || 'Select'}
+                  </button>
+                )}
               </div>
             );
           })}

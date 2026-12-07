@@ -420,11 +420,13 @@ export interface WidgetProps {
   clickSaveToVariable?: string;
   clickSaveField?: string;
   itemLayout?: 'card' | 'row' | 'compact' | 'portrait_card';
+  itemRowShape?: 'default' | 'rounded' | 'pill' | 'square';
   itemColumns?: number;
   itemTitleKey?: string;
   itemSubtitleKey?: string;
   itemBadgeKey?: string;
   itemMetaKey?: string;
+  itemDetailFields?: string;
   itemImageKey?: string;
   itemQtyKey?: string;
   itemActionLabel?: string;

@@ -48,6 +48,7 @@ import {
   copyEventToTarget,
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
+  extractRowDetailItems,
   getArrayFieldKeys,
   getButtonShapeRadius,
   getButtonSizeClasses,
@@ -58,8 +59,11 @@ import {
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getRowCornerRadiusCss,
   HOVER_ANIMATION_OPTIONS,
   moveItemInList,
+  parseItemDetailFields,
+  toggleItemDetailField,
 } from '../engine/logic';
 import type { ImageOrientation } from '../engine/logic';
 import { STUDIO_THEMES } from '../engine/studioThemes';
@@ -1293,11 +1297,15 @@ export function SceneEditor({
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const compactRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '6px');
                   return (
                     <div
                       key={String(row.id ?? idx)}
                       data-testid="canvas-compact-item"
-                      className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1 flex items-center gap-2"
+                      style={{ borderRadius: compactRadius }}
+                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-1 flex items-center gap-2 ${
+                        p.itemRowShape === 'pill' ? 'px-3' : 'px-2'
+                      }`}
                     >
                       {imgSrc && (
                         <SafeImage
@@ -1340,11 +1348,30 @@ export function SceneEditor({
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const detailItems = extractRowDetailItems(
+                    row,
+                    p.itemDetailFields,
+                    project.monetaryConfig,
+                  );
+                  const rowRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '8px');
+                  const isPillRow = p.itemRowShape === 'pill';
+                  const effectiveThumbRadius =
+                    !p.rounded && isPillRow
+                      ? '9999px'
+                      : !p.rounded && p.itemRowShape === 'rounded'
+                        ? '12px'
+                        : lRadius;
                   return (
                     <div
                       key={String(row.id ?? idx)}
                       data-testid="canvas-row-item"
-                      className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 flex items-center gap-2.5"
+                      data-row-shape={p.itemRowShape ?? 'default'}
+                      style={{ borderRadius: rowRadius }}
+                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-2 flex items-center gap-2.5 ${
+                        isPillRow ? 'px-4' : 'px-2.5'
+                      }`}
                     >
                       {imgSrc && (
                         <SafeImage
@@ -1354,25 +1381,63 @@ export function SceneEditor({
                           style={{
                             width: `${thumbW}px`,
                             height: `${thumbH}px`,
-                            borderRadius: lRadius,
+                            borderRadius: effectiveThumbRadius,
                             objectFit: lFit,
                             objectPosition: lPos,
                           }}
                           className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
                         />
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                          {title}
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                            {title}
+                          </div>
+                          {badge && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono text-[9px] font-bold uppercase shrink-0">
+                              {badge}
+                            </span>
+                          )}
                         </div>
-                        {subtitle && (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                            {subtitle}
+                        {(subtitle || meta) && (
+                          <div className="flex flex-wrap items-center gap-x-2 text-[10px] leading-snug">
+                            {subtitle && (
+                              <span className="text-slate-500 dark:text-slate-400 truncate">
+                                {subtitle}
+                              </span>
+                            )}
+                            {meta && (
+                              <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate">
+                                {meta}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {detailItems.length > 0 && (
+                          <div
+                            data-testid="canvas-row-details"
+                            className="mt-1 flex flex-wrap items-center gap-1 max-w-full"
+                          >
+                            {detailItems.map((det) => (
+                              <span
+                                key={det.key}
+                                className="inline-flex items-center gap-1 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 text-[9px] tabular-nums overflow-hidden"
+                              >
+                                <span className="text-slate-500 dark:text-slate-400 shrink-0">{det.label}:</span>
+                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                  {det.value}
+                                </span>
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>
                       {p.itemActionLabel !== '' && (
-                        <span className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[10px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 border border-slate-200 dark:border-slate-700 text-[10px] font-medium text-slate-600 dark:text-slate-300 shrink-0 ${
+                            isPillRow ? 'rounded-full px-2.5' : 'rounded'
+                          }`}
+                        >
                           {p.itemActionLabel || 'Select'}
                         </span>
                       )}
@@ -5369,6 +5434,122 @@ export function SceneEditor({
                                   />
                                 </div>
                               </div>
+
+                              {/* Additional Profile Details (Stats / Extra Fields) */}
+                              <div className="space-y-1.5">
+                                <label
+                                  htmlFor="insp-list-detail-fields"
+                                  className="block font-semibold text-slate-700 dark:text-slate-300"
+                                >
+                                  Additional Profile Details (Stats &amp; Extra Fields)
+                                </label>
+                                <input
+                                  id="insp-list-detail-fields"
+                                  data-testid="insp-list-detail-fields"
+                                  type="text"
+                                  placeholder="e.g. vocal, dance, Skill Points:skillPoints"
+                                  value={selectedWidget.props.itemDetailFields ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, itemDetailFields: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                                />
+                                {nonIdFieldKeys.length > 0 && (() => {
+                                  const selectedKeys = new Set(
+                                    parseItemDetailFields(selectedWidget.props.itemDetailFields).map(
+                                      (f) => f.key,
+                                    ),
+                                  );
+                                  const detailSuggestions = nonIdFieldKeys.filter(
+                                    (k) =>
+                                      k !== selectedWidget.props.itemImageKey &&
+                                      k !== 'photo' &&
+                                      k !== 'portrait' &&
+                                      k !== 'avatar' &&
+                                      k !== 'image',
+                                  );
+                                  if (detailSuggestions.length === 0) return null;
+                                  return (
+                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                      {detailSuggestions.slice(0, 12).map((fieldKey) => {
+                                        const active = selectedKeys.has(fieldKey);
+                                        return (
+                                          <button
+                                            key={fieldKey}
+                                            type="button"
+                                            data-testid={`insp-detail-chip-${fieldKey}`}
+                                            onClick={() =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: {
+                                                  ...w.props,
+                                                  itemDetailFields: toggleItemDetailField(
+                                                    w.props.itemDetailFields,
+                                                    fieldKey,
+                                                  ),
+                                                },
+                                              }))
+                                            }
+                                            className={`px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors cursor-pointer ${
+                                              active
+                                                ? 'border-blue-500 bg-blue-500/15 text-blue-600 dark:text-blue-400 font-semibold'
+                                                : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                                            }`}
+                                          >
+                                            {active ? '✓ ' : '+ '}
+                                            {fieldKey}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  );
+                                })()}
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                                  Click fields above or type comma-separated keys. Use{' '}
+                                  <code className="font-mono">Label:fieldKey</code> for custom labels (e.g.{' '}
+                                  <code className="font-mono">Skill Pts:skillPoints</code>).
+                                </p>
+                              </div>
+
+                              {/* Row Corner Style (Horizontal Row / Compact) */}
+                              {((selectedWidget.props.itemLayout ?? 'row') === 'row' ||
+                                selectedWidget.props.itemLayout === 'compact') && (
+                                <div>
+                                  <label
+                                    htmlFor="insp-list-row-shape"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Row Corner Style
+                                  </label>
+                                  <select
+                                    id="insp-list-row-shape"
+                                    data-testid="insp-list-row-shape"
+                                    value={selectedWidget.props.itemRowShape ?? 'default'}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          itemRowShape: e.target.value as
+                                            | 'default'
+                                            | 'rounded'
+                                            | 'pill'
+                                            | 'square',
+                                        },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                  >
+                                    <option value="default">Theme Default</option>
+                                    <option value="rounded">Rounded (Soft Corners)</option>
+                                    <option value="pill">Full Rounded (Pill Row)</option>
+                                    <option value="square">Sharp Corners</option>
+                                  </select>
+                                </div>
+                              )}
 
                               <div className="grid grid-cols-3 gap-2">
                                 <div className="col-span-2">
