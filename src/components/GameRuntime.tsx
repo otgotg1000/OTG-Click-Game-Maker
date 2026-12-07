@@ -2170,7 +2170,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     )}
                     {p.itemActionLabel !== '' && (
                       <div
-                        className="mt-auto pt-2.5 text-xs font-semibold inline-flex items-center gap-1 min-w-0"
+                        data-testid="portrait-card-cta"
+                        className="mt-auto pt-2.5 w-full text-xs font-semibold flex items-center justify-end gap-1 min-w-0"
                         style={{ color: theme.accentColor }}
                       >
                         <span className="truncate">{p.itemActionLabel || 'View Details'}</span>
@@ -2298,7 +2299,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       }
 
       const isPortraitCard = p.itemLayout === 'portrait_card';
-      const defaultCols = isPortraitCard ? 4 : 1;
+      const isCardGrid = p.itemLayout === 'card';
+      const isCompact = p.itemLayout === 'compact';
+      const defaultCols = isPortraitCard ? 4 : isCardGrid ? 2 : 1;
       const cols = Math.max(1, Math.min(4, p.itemColumns ?? defaultCols));
       const listGridClass =
         cols === 1
@@ -2402,15 +2405,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     {subtitle && (
                       <p className="text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
                     )}
-                    <div
-                      className="mt-auto pt-2.5 text-xs font-semibold inline-flex items-center gap-1 min-w-0"
-                      style={{ color: theme.accentColor }}
-                    >
-                      <span className="truncate">{p.itemActionLabel || 'Select'}</span>
-                      <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
-                        →
-                      </span>
-                    </div>
+                    {p.itemActionLabel !== '' && (
+                      <div
+                        data-testid="portrait-card-cta"
+                        className="mt-auto pt-2.5 w-full text-xs font-semibold flex items-center justify-end gap-1 min-w-0"
+                        style={{ color: theme.accentColor }}
+                      >
+                        <span className="truncate">{p.itemActionLabel || 'Select'}</span>
+                        <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
+                          →
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </button>
               );
@@ -2419,8 +2425,231 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         );
       }
 
+      if (isCardGrid) {
+        const cFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const cPos = getImageObjectPositionCss(p.imagePosition, 'top');
+        const cRadius = getImageRadiusCss(p.rounded, 'md');
+        const cardColsClass = cols === 1 ? 'grid-cols-1 sm:grid-cols-2' : listGridClass;
+        return (
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout="card"
+            className={`grid w-full gap-3.5 ${cardColsClass} ${animClass}`}
+            style={customStyle}
+          >
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+
+              return (
+                <div
+                  key={String(item.id ?? idx)}
+                  data-testid="runtime-card-grid-item"
+                  style={
+                    {
+                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
+                      color: p.textColor || theme.textColor,
+                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      borderRadius: themeRadius,
+                      '--sc-hover-accent': theme.accentColor,
+                    } as React.CSSProperties
+                  }
+                  className={`rounded-xl border p-4 flex flex-col gap-3 transition-all shadow-xs ${hoverClass}`}
+                >
+                  {imgSrc && (
+                    <div
+                      style={{
+                        height: `${p.imageHeight && p.imageHeight > 0 ? p.imageHeight : 120}px`,
+                        borderRadius: cRadius,
+                        borderColor: themeBorder,
+                      }}
+                      className="w-full overflow-hidden border shrink-0 bg-slate-900/20"
+                    >
+                      <SafeImage
+                        src={imgSrc}
+                        alt={title}
+                        style={{ objectFit: cFit, objectPosition: cPos }}
+                        className={`h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1 flex-1 min-w-0">
+                    {(badgeText || metaText) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        {badgeText && (
+                          <span
+                            className="px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px]"
+                            style={{
+                              backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
+                              color: theme.accentColor,
+                            }}
+                          >
+                            {badgeText}
+                          </span>
+                        )}
+                        {metaText && (
+                          <span
+                            className="font-semibold tabular-nums text-xs"
+                            style={{ color: theme.accentColor }}
+                          >
+                            {metaText}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <div className="text-base font-bold leading-snug break-words">{title}</div>
+                    {subtitle && (
+                      <div className="text-xs opacity-75 leading-relaxed line-clamp-2 break-words">
+                        {subtitle}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleItemClick(widget, item, idx)}
+                    style={
+                      isHighlighted
+                        ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                        : { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                    }
+                    className="mt-auto w-full px-3 py-2 rounded-lg border text-xs font-semibold transition-opacity hover:opacity-90 cursor-pointer"
+                  >
+                    {p.itemActionLabel || 'Select'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      }
+
+      if (isCompact) {
+        const cmpFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const cmpPos = getImageObjectPositionCss(p.imagePosition, 'center');
+        const cmpRadius = getImageRadiusCss(p.rounded, 'md');
+        return (
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout="compact"
+            className={`grid w-full gap-1.5 ${listGridClass} ${animClass}`}
+            style={customStyle}
+          >
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+
+              return (
+                <div
+                  key={String(item.id ?? idx)}
+                  data-testid="runtime-compact-item"
+                  style={
+                    {
+                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
+                      color: p.textColor || theme.textColor,
+                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      '--sc-hover-accent': theme.accentColor,
+                    } as React.CSSProperties
+                  }
+                  className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${hoverClass}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    {imgSrc && (
+                      <div
+                        style={{
+                          width: '28px',
+                          height: '28px',
+                          borderRadius: cmpRadius,
+                          borderColor: themeBorder,
+                        }}
+                        className="shrink-0 overflow-hidden border"
+                      >
+                        <SafeImage
+                          src={imgSrc}
+                          alt={title}
+                          style={{ objectFit: cmpFit, objectPosition: cmpPos }}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex items-baseline gap-1.5 truncate">
+                      <span className="text-xs font-semibold truncate">{title}</span>
+                      {subtitle && (
+                        <span className="text-[11px] opacity-65 truncate">· {subtitle}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {metaText && (
+                      <span
+                        className="text-[11px] font-mono font-semibold tabular-nums"
+                        style={{ color: theme.accentColor }}
+                      >
+                        {metaText}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleItemClick(widget, item, idx)}
+                      style={
+                        isHighlighted
+                          ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                          : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
+                      }
+                      className="shrink-0 px-2 py-0.5 rounded border text-[11px] font-semibold transition-colors hover:brightness-95 cursor-pointer"
+                    >
+                      {p.itemActionLabel || 'Select'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      }
+
       return (
-        <div className={`grid w-full gap-2.5 ${listGridClass} ${animClass}`} style={customStyle}>
+        <div
+          data-testid="runtime-data-list"
+          data-item-layout="row"
+          className={`grid w-full gap-2.5 ${listGridClass} ${animClass}`}
+          style={customStyle}
+        >
           {items.map((item, idx) => {
             const titleKey = p.itemTitleKey?.trim();
             const subtitleKey = p.itemSubtitleKey?.trim();
@@ -2445,6 +2674,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             return (
               <div
                 key={String(item.id ?? idx)}
+                data-testid="runtime-row-item"
                 style={
                   {
                     backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,

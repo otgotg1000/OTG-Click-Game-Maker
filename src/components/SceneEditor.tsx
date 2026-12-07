@@ -130,6 +130,11 @@ interface SceneEditorProps {
   } | null;
 }
 
+const INSPECTOR_SECTION_HEADING =
+  'text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400';
+const INSPECTOR_SECTION_WRAP =
+  'space-y-3.5 pt-5 border-t border-slate-200 dark:border-slate-800';
+
 export function SceneEditor({
   project,
   selectedSceneId,
@@ -899,10 +904,12 @@ export function SceneEditor({
                         {subtitle && (
                           <div className="text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
                         )}
-                        <div className="mt-auto pt-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                          {p.itemActionLabel || 'View Details'}{' '}
-                          <span className="sc-hover-cta-arrow">→</span>
-                        </div>
+                        {p.itemActionLabel !== '' && (
+                          <div className="mt-auto pt-1 w-full flex items-center justify-end gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                            <span>{p.itemActionLabel || 'View Details'}</span>
+                            <span className="sc-hover-cta-arrow">→</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1120,6 +1127,8 @@ export function SceneEditor({
 
       if (w.type === 'data_list') {
         const isPortraitCard = p.itemLayout === 'portrait_card';
+        const isCardGrid = p.itemLayout === 'card';
+        const isCompact = p.itemLayout === 'compact';
         const lDims = getImageDisplayDimensions(
           p.imageOrientation,
           'list',
@@ -1135,7 +1144,10 @@ export function SceneEditor({
             : '';
         const fitNote = p.imageFit === 'contain' ? ', contain' : '';
         const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
-        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, isPortraitCard ? 4 : 2);
+        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(
+          0,
+          isPortraitCard ? 4 : isCardGrid ? 2 : isCompact ? 3 : 2,
+        );
         const scale = Math.min(1, 56 / Math.max(lDims.widthPx, lDims.heightPx, 1));
         const thumbW = Math.max(24, Math.round(lDims.widthPx * scale));
         const thumbH = Math.max(24, Math.round(lDims.heightPx * scale));
@@ -1148,17 +1160,25 @@ export function SceneEditor({
         const metaKey = p.itemMetaKey || '';
         const imgKey = p.itemImageKey || '';
         const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none'));
+        const layoutLabel = isPortraitCard
+          ? 'Portrait Photo Card'
+          : isCardGrid
+            ? 'Card Grid'
+            : isCompact
+              ? 'Compact'
+              : 'Horizontal Row';
 
         return (
           <div
             data-testid="canvas-data-list-preview"
+            data-item-layout={p.itemLayout || 'row'}
             className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
             style={customStyle}
           >
             <div>
               <div className="font-semibold">Data List → {p.dataSource || 'arrays.items'}</div>
               <div className="mt-0.5 opacity-80">
-                Renders each item ({isPortraitCard ? 'Portrait Photo Card' : p.itemLayout || 'row'})
+                Renders each item ({layoutLabel})
                 {imgKey ? ` · Image: ${imgKey} (${lDims.orientation}${sizeNote}${roundNote}${fitNote})` : ''}
                 {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard ? ' · Hover: lift_zoom' : ''}
               </div>
@@ -1206,11 +1226,109 @@ export function SceneEditor({
                         {subtitle && (
                           <div className="text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
                         )}
-                        <div className="mt-auto pt-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                          {p.itemActionLabel || 'Select'}{' '}
-                          <span className="sc-hover-cta-arrow">→</span>
-                        </div>
+                        {p.itemActionLabel !== '' && (
+                          <div className="mt-auto pt-1 w-full flex items-center justify-end gap-1 text-right min-w-0 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                            <span className="truncate">{p.itemActionLabel || 'Select'}</span>
+                            <span className="sc-hover-cta-arrow shrink-0">→</span>
+                          </div>
+                        )}
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isCardGrid ? (
+              <div className="grid grid-cols-2 gap-2">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-card-grid-item"
+                      className={`rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 ${hoverClass}`}
+                    >
+                      {imgSrc && (
+                        <div className="w-full h-20 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                          <SafeImage
+                            src={imgSrc}
+                            alt={title}
+                            data-testid="canvas-list-thumb"
+                            style={{ objectFit: lFit, objectPosition: lPos }}
+                            className="h-full w-full sc-hover-img"
+                          />
+                        </div>
+                      )}
+                      <div className="min-w-0 space-y-0.5 flex-1">
+                        {badge && (
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono text-[9px] font-bold uppercase">
+                            {badge}
+                          </span>
+                        )}
+                        <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                          {title}
+                        </div>
+                        {subtitle && (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                            {subtitle}
+                          </div>
+                        )}
+                      </div>
+                      {p.itemActionLabel !== '' && (
+                        <div className="w-full text-center px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                          {p.itemActionLabel || 'Select'}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isCompact ? (
+              <div className="space-y-1">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-compact-item"
+                      className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1 flex items-center gap-2"
+                    >
+                      {imgSrc && (
+                        <SafeImage
+                          src={imgSrc}
+                          alt={title}
+                          data-testid="canvas-list-thumb"
+                          style={{
+                            width: '22px',
+                            height: '22px',
+                            borderRadius: lRadius,
+                            objectFit: lFit,
+                            objectPosition: lPos,
+                          }}
+                          className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 flex items-center gap-1.5 text-[10px]">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          {title}
+                        </span>
+                        {subtitle && (
+                          <span className="text-slate-400 dark:text-slate-500 truncate">
+                            · {subtitle}
+                          </span>
+                        )}
+                      </div>
+                      {p.itemActionLabel !== '' && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[9px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                          {p.itemActionLabel || 'Select'}
+                        </span>
+                      )}
                     </div>
                   );
                 })}
@@ -1225,7 +1343,8 @@ export function SceneEditor({
                   return (
                     <div
                       key={String(row.id ?? idx)}
-                      className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1.5 flex items-center gap-2.5"
+                      data-testid="canvas-row-item"
+                      className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 flex items-center gap-2.5"
                     >
                       {imgSrc && (
                         <SafeImage
@@ -1252,9 +1371,9 @@ export function SceneEditor({
                           </div>
                         )}
                       </div>
-                      {p.itemActionLabel && (
+                      {p.itemActionLabel !== '' && (
                         <span className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[10px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
-                          {p.itemActionLabel}
+                          {p.itemActionLabel || 'Select'}
                         </span>
                       )}
                     </div>
@@ -2600,95 +2719,103 @@ export function SceneEditor({
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+          <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-6 text-xs">
             {!selectedWidget ? (
               <>
-                <div>
-                  <label htmlFor="insp-sc-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Scene Name
-                  </label>
-                  <input
-                    id="insp-sc-name"
-                    type="text"
-                    value={activeScene.name}
-                    onChange={(e) => updateActiveScene((s) => ({ ...s, name: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
-                  />
+                <div className="space-y-3.5">
+                  <div className={INSPECTOR_SECTION_HEADING}>Scene Details</div>
+                  <div>
+                    <label htmlFor="insp-sc-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Scene Name
+                    </label>
+                    <input
+                      id="insp-sc-name"
+                      type="text"
+                      value={activeScene.name}
+                      onChange={(e) => updateActiveScene((s) => ({ ...s, name: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="insp-sc-trans" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Scene Transition Animation
+                    </label>
+                    <select
+                      id="insp-sc-trans"
+                      value={activeScene.transition ?? 'fade'}
+                      onChange={(e) =>
+                        updateActiveScene((s) => ({
+                          ...s,
+                          transition: e.target.value as SceneTransitionType,
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                    >
+                      <option value="none">Instant (None)</option>
+                      <option value="fade">Smooth Fade</option>
+                      <option value="slide">Slide In</option>
+                      <option value="pop">Pop-In Scale</option>
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="insp-sc-trans" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Scene Transition Animation
-                  </label>
-                  <select
-                    id="insp-sc-trans"
-                    value={activeScene.transition ?? 'fade'}
-                    onChange={(e) =>
-                      updateActiveScene((s) => ({
-                        ...s,
-                        transition: e.target.value as SceneTransitionType,
-                      }))
-                    }
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                  >
-                    <option value="none">Instant (None)</option>
-                    <option value="fade">Smooth Fade</option>
-                    <option value="slide">Slide In</option>
-                    <option value="pop">Pop-In Scale</option>
-                  </select>
+                <div className={INSPECTOR_SECTION_WRAP}>
+                  <div className={INSPECTOR_SECTION_HEADING}>Atmosphere &amp; Audio</div>
+                  <div>
+                    <label htmlFor="insp-sc-weather" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Ambient Weather / Particle Overlay
+                    </label>
+                    <select
+                      id="insp-sc-weather"
+                      value={activeScene.weatherEffect ?? 'none'}
+                      onChange={(e) =>
+                        updateActiveScene((s) => ({
+                          ...s,
+                          weatherEffect: e.target.value as ParticleEffectType,
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                    >
+                      <option value="none">None</option>
+                      <option value="rain">Rainfall</option>
+                      <option value="snow">Gentle Snowflakes</option>
+                      <option value="petals">Falling Cherry Petals</option>
+                      <option value="sparkles">Golden Sparkles</option>
+                      <option value="confetti">Celebration Confetti</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="insp-sc-bgm" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Scene Background Song
+                    </label>
+                    <select
+                      id="insp-sc-bgm"
+                      value={activeScene.bgmTrackId || ''}
+                      onChange={(e) =>
+                        updateActiveScene((s) => ({ ...s, bgmTrackId: e.target.value || undefined }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                    >
+                      <option value="">None</option>
+                      {project.audioTracks.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="insp-sc-weather" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Ambient Weather / Particle Overlay
-                  </label>
-                  <select
-                    id="insp-sc-weather"
-                    value={activeScene.weatherEffect ?? 'none'}
-                    onChange={(e) =>
-                      updateActiveScene((s) => ({
-                        ...s,
-                        weatherEffect: e.target.value as ParticleEffectType,
-                      }))
-                    }
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                  >
-                    <option value="none">None</option>
-                    <option value="rain">Rainfall</option>
-                    <option value="snow">Gentle Snowflakes</option>
-                    <option value="petals">Falling Cherry Petals</option>
-                    <option value="sparkles">Golden Sparkles</option>
-                    <option value="confetti">Celebration Confetti</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="insp-sc-bgm" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Scene Background Song
-                  </label>
-                  <select
-                    id="insp-sc-bgm"
-                    value={activeScene.bgmTrackId || ''}
-                    onChange={(e) =>
-                      updateActiveScene((s) => ({ ...s, bgmTrackId: e.target.value || undefined }))
-                    }
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                  >
-                    <option value="">None</option>
-                    {project.audioTracks.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <p className="text-slate-500 dark:text-slate-400 leading-relaxed pt-2 border-t border-slate-100 dark:border-slate-800">
+                <p className="text-slate-500 dark:text-slate-400 leading-relaxed pt-5 border-t border-slate-200 dark:border-slate-800">
                   Click <strong>Edit</strong> on any widget to configure its properties or save it as a reusable Prefab. Switch to <strong>Event Sheet</strong> or <strong>Global Events</strong> to build game rules.
                 </p>
               </>
             ) : (
               <>
-                <div>
-                  <label htmlFor="insp-w-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Widget Name ({selectedWidget.type})
-                  </label>
+                <div className="space-y-3">
+                  <div className={INSPECTOR_SECTION_HEADING}>Widget Identity</div>
+                  <div>
+                    <label htmlFor="insp-w-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Widget Name ({selectedWidget.type})
+                    </label>
                   <input
                     id="insp-w-name"
                     type="text"
@@ -2696,56 +2823,57 @@ export function SceneEditor({
                     onChange={(e) => updateSelectedWidget((w) => ({ ...w, name: e.target.value }))}
                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
                   />
-                </div>
+                  </div>
 
-                {/* Quick Event Link & Save as Prefab */}
-                <div className="space-y-2">
-                  {!isContainerWidget(selectedWidget.type) && selectedWidget.type !== 'prefab_instance' && (
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleCreateEventForWidget(selectedWidget)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
-                      >
-                        <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                        {selectedWidget.type === 'data_list' || selectedWidget.type === 'item_grid'
-                          ? 'On Item Click'
-                          : selectedWidget.type === 'choice_menu'
-                            ? 'On Choice Click'
-                            : selectedWidget.type === 'countdown_timer'
-                              ? 'On Timer End'
-                              : selectedWidget.type === 'image_map'
-                                ? 'On Hotspot Click'
-                                : 'On Click Event'}
-                      </button>
-                      {(selectedWidget.type === 'button' || selectedWidget.type === 'image') && (
+                  {/* Quick Event Link & Save as Prefab */}
+                  <div className="space-y-2">
+                    {!isContainerWidget(selectedWidget.type) && selectedWidget.type !== 'prefab_instance' && (
+                      <div className="flex gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleCreateEventForWidget(selectedWidget, 'on_widget_hover')}
-                          className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          onClick={() => handleCreateEventForWidget(selectedWidget)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
                         >
-                          On Hover
+                          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                          {selectedWidget.type === 'data_list' || selectedWidget.type === 'item_grid'
+                            ? 'On Item Click'
+                            : selectedWidget.type === 'choice_menu'
+                              ? 'On Choice Click'
+                              : selectedWidget.type === 'countdown_timer'
+                                ? 'On Timer End'
+                                : selectedWidget.type === 'image_map'
+                                  ? 'On Hotspot Click'
+                                  : 'On Click Event'}
                         </button>
-                      )}
-                    </div>
-                  )}
+                        {(selectedWidget.type === 'button' || selectedWidget.type === 'image') && (
+                          <button
+                            type="button"
+                            onClick={() => handleCreateEventForWidget(selectedWidget, 'on_widget_hover')}
+                            className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            On Hover
+                          </button>
+                        )}
+                      </div>
+                    )}
 
-                  {selectedWidget.type !== 'prefab_instance' && (
-                    <button
-                      type="button"
-                      onClick={() => handleSaveAsPrefab(selectedWidget)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <PackagePlus className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                      Save as Reusable Prefab
-                    </button>
-                  )}
+                    {selectedWidget.type !== 'prefab_instance' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveAsPrefab(selectedWidget)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <PackagePlus className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                        Save as Reusable Prefab
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Universal Per-Widget Appearance: Colors, Font, Opacity & Animation */}
-                <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Widget Styling & Appearance
+                <div className={INSPECTOR_SECTION_WRAP}>
+                  <div className={INSPECTOR_SECTION_HEADING}>
+                    Widget Styling &amp; Appearance
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
@@ -3113,11 +3241,11 @@ export function SceneEditor({
                   {/* Direct Conditional Visibility */}
                   <div
                     data-testid="conditional-visibility-card"
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-2.5 space-y-2"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-3 space-y-2.5 mt-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1">
-                        <Eye className="h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                      <span className={`${INSPECTOR_SECTION_HEADING} inline-flex items-center gap-1.5`}>
+                        <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         Conditional Visibility (Optional)
                       </span>
                       {selectedWidget.props.visibleCondition?.leftPath && (
@@ -3253,7 +3381,8 @@ export function SceneEditor({
 
                 {/* Container props */}
                 {isContainerWidget(selectedWidget.type) && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Container Layout &amp; Underlay</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-slate-600 dark:text-slate-400 mb-1">Gap (px)</label>
@@ -3485,7 +3614,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'spacer' && (
-                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Spacer &amp; Divider</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Height (px)</label>
                       <input
@@ -3520,7 +3650,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'dialogue_box' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Dialogue Box Settings</div>
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <label className="block font-semibold text-slate-700 dark:text-slate-300">Speaker Label (optional)</label>
@@ -3589,7 +3720,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'stat_counter' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Metric Counter</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Metric Label</label>
                       <input
@@ -3651,8 +3783,9 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'prefab_instance' && (
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Linked Prefab</label>
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Linked Prefab</div>
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Source Prefab</label>
                     <select
                       value={selectedWidget.props.prefabId ?? ''}
                       onChange={(e) =>
@@ -3673,7 +3806,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'text' && (
-                  <div className="space-y-3">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Text Content</div>
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <label className="block font-semibold text-slate-700 dark:text-slate-300">Text Content</label>
@@ -3727,7 +3861,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'button' && (
-                  <div className="space-y-3">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Button Settings</div>
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <label className="block font-semibold text-slate-700 dark:text-slate-300">Button Label</label>
@@ -3847,9 +3982,10 @@ export function SceneEditor({
                     </label>
 
                     {/* Button Click Cooldown */}
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <div className={INSPECTOR_SECTION_WRAP}>
+                      <div className={INSPECTOR_SECTION_HEADING}>Click Cooldown</div>
                       <label htmlFor="btn-cooldown-sec" className="block font-semibold text-slate-700 dark:text-slate-300">
-                        Click Cooldown (seconds, optional)
+                        Cooldown Duration (seconds, optional)
                       </label>
                       <input
                         id="btn-cooldown-sec"
@@ -3874,9 +4010,9 @@ export function SceneEditor({
                     </div>
 
                     {/* Button Disabled-When Condition */}
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <div className={INSPECTOR_SECTION_WRAP}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        <span className={INSPECTOR_SECTION_HEADING}>
                           Disable Button When (Condition)
                         </span>
                         {selectedWidget.props.disabledCondition?.leftPath && (
@@ -4008,7 +4144,8 @@ export function SceneEditor({
                 {(selectedWidget.type === 'image' ||
                   selectedWidget.type === 'banner' ||
                   selectedWidget.type === 'image_map') && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Image &amp; Media</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Image URL or Dynamic Path</label>
                       <input
@@ -4170,9 +4307,9 @@ export function SceneEditor({
                     })()}
 
                     {selectedWidget.type === 'image_map' && (
-                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className={INSPECTOR_SECTION_WRAP}>
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">Clickable Hotspots</span>
+                          <span className={INSPECTOR_SECTION_HEADING}>Clickable Hotspots</span>
                           <button
                             type="button"
                             onClick={() => {
@@ -4276,7 +4413,8 @@ export function SceneEditor({
                   selectedWidget.type === 'slider' ||
                   selectedWidget.type === 'checkbox' ||
                   selectedWidget.type === 'radio_group') && (
-                  <div className="space-y-3">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Input &amp; Data Binding</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Field Label</label>
                       <input
@@ -4359,9 +4497,9 @@ export function SceneEditor({
                     )}
 
                     {(selectedWidget.type === 'radio_group' || selectedWidget.type === 'select') && (
-                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className={INSPECTOR_SECTION_WRAP}>
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          <span className={INSPECTOR_SECTION_HEADING}>
                             {selectedWidget.type === 'radio_group' ? 'Radio Choices' : 'Dropdown Options'}
                           </span>
                           <button
@@ -4459,7 +4597,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'progress_bar' && (
-                  <div className="space-y-3">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Progress Bar Settings</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Bar Label</label>
                       <input
@@ -4498,9 +4637,9 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'choice_menu' && (
-                  <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">Branching Choice Options</span>
+                      <span className={INSPECTOR_SECTION_HEADING}>Branching Choice Options</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -4591,7 +4730,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'countdown_timer' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Countdown Timer</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Timer Label</label>
                       <input
@@ -4645,7 +4785,8 @@ export function SceneEditor({
                   );
                   const nonIdFieldKeys = boundFieldKeys.filter((k) => k !== 'id');
                   return (
-                    <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className={INSPECTOR_SECTION_WRAP}>
+                      <div className={INSPECTOR_SECTION_HEADING}>Data Source &amp; Card Display</div>
                       <div>
                         <label
                           htmlFor="insp-list-datasource"
@@ -5101,7 +5242,19 @@ export function SceneEditor({
                                                 imagePosition: w.props.imagePosition ?? 'top',
                                                 hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
                                               }
-                                            : {}),
+                                            : nextLayout === 'card'
+                                              ? {
+                                                  itemColumns:
+                                                    !w.props.itemColumns || w.props.itemColumns < 2
+                                                      ? 2
+                                                      : w.props.itemColumns,
+                                                }
+                                              : {
+                                                  itemColumns:
+                                                    w.props.itemColumns === 4 || !w.props.itemColumns
+                                                      ? 1
+                                                      : w.props.itemColumns,
+                                                }),
                                         },
                                       }));
                                     }}
@@ -5421,10 +5574,10 @@ export function SceneEditor({
                             };
 
                             return (
-                              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                              <div className="space-y-4 pt-5 border-t border-slate-200 dark:border-slate-800">
                                 {/* 1. When an Item is Clicked (Parent List Setup) */}
-                                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5 space-y-2">
-                                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2.5">
+                                  <div className={INSPECTOR_SECTION_HEADING}>
                                     When an Item is Clicked (Quick Link)
                                   </div>
                                   <div>
@@ -5550,9 +5703,9 @@ export function SceneEditor({
                                 </div>
 
                                 {/* 2. Show Only Matching Items (Child / Member List Filter) */}
-                                <div className="rounded-lg border border-blue-200 dark:border-blue-900/70 bg-blue-50/50 dark:bg-blue-950/30 p-2.5 space-y-2.5">
+                                <div className="rounded-lg border border-blue-200 dark:border-blue-900/70 bg-blue-50/50 dark:bg-blue-950/30 p-3 space-y-3">
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-bold uppercase tracking-wide text-blue-800 dark:text-blue-300">
+                                    <span className={INSPECTOR_SECTION_HEADING}>
                                       Show Only Matching Items (Filter)
                                     </span>
                                     {(selectedWidget.props.filterKey ||
@@ -5732,7 +5885,8 @@ export function SceneEditor({
                 })()}
 
                 {selectedWidget.type === 'stat_chart' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Chart Settings</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Chart Type</label>
@@ -5845,7 +5999,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'character_stage' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Character Stage</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Stage Height (px)</label>
@@ -6044,7 +6199,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'dialogue_runner' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Dialogue Tree Script</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Dialogue Script</label>
                       <select
@@ -6074,7 +6230,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'achievements_list' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Achievements &amp; Quests</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Gallery Title</label>
                       <input
@@ -6123,7 +6280,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'cg_gallery' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>CG Artwork Gallery</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Gallery Title</label>
                       <input
@@ -6353,7 +6511,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'music_jukebox' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Music Jukebox</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Jukebox Title</label>
                       <input
@@ -6521,7 +6680,8 @@ export function SceneEditor({
                 )}
 
                 {selectedWidget.type === 'reading_controls' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Reading &amp; Accessibility Controls</div>
                     <div>
                       <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">Section Title</label>
                       <input

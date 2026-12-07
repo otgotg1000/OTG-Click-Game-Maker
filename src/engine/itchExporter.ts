@@ -1285,7 +1285,7 @@ ${
             '<div class="portrait-card-thumb" style="aspect-ratio:'+asp+';">'+(img?'<img class="sc-hover-img" src="'+img+'" alt="'+title+'" style="width:100%;height:100%;object-fit:'+gFit+';object-position:'+gPos+';display:block;"/>':'')+(qty!=null?'<span class="item-qty" style="background:'+THEME.accentColor+';color:'+ACCENT_INK+';">×'+esc(qty)+'</span>':'')+'</div>'+
             '<div class="portrait-card-body">'+((badge||meta)?'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;">'+(badge?'<span class="portrait-card-badge" style="background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';">'+badge+'</span>':'')+(meta?'<span style="opacity:0.65;">'+meta+'</span>':'')+'</div>':'')+
             '<div style="font-size:15px;font-weight:700;line-height:1.3;">'+title+'</div>'+(sub?'<div style="font-size:12px;opacity:0.72;line-height:1.45;">'+sub+'</div>':'')+
-            '<div style="margin-top:auto;padding-top:8px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'View Details')+' <span class="sc-hover-cta-arrow">→</span></div></div></button>';
+            (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:8px;width:100%;display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'View Details')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+'</div></button>';
         }).join('')+'</div>';
       }
       const gOri = p.imageOrientation || 'square';
@@ -1413,7 +1413,38 @@ ${
               '<div class="portrait-card-thumb" style="aspect-ratio:'+asp+';">'+(img?'<img class="sc-hover-img" src="'+img+'" alt="'+title+'" style="width:100%;height:100%;object-fit:'+lFit+';object-position:'+lPos+';display:block;"/>':'')+'</div>'+
               '<div class="portrait-card-body">'+((badge||meta)?'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;">'+(badge?'<span class="portrait-card-badge" style="background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';">'+badge+'</span>':'')+(meta?'<span style="opacity:0.65;">'+meta+'</span>':'')+'</div>':'')+
               '<div style="font-size:15px;font-weight:700;line-height:1.3;">'+title+'</div>'+(sub?'<div style="font-size:12px;opacity:0.72;line-height:1.45;">'+sub+'</div>':'')+
-              '<div style="margin-top:auto;padding-top:8px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'Select')+' <span class="sc-hover-cta-arrow">→</span></div></div></button>';
+              (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:8px;width:100%;display:flex;justify-content:flex-end;align-items:center;gap:4px;text-align:right;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'Select')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+'</div></button>';
+          }).join('')+'</div>';
+      }
+      if (p.itemLayout === 'card') {
+        const cCols = Math.max(2, Math.min(4, Number(p.itemColumns) || 2));
+        const cH = typeof p.imageHeight === 'number' && p.imageHeight > 0 ? Math.round(p.imageHeight) : 120;
+        const cRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
+        const cPos = p.imagePosition ? lPos : 'center top';
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cCols>=3?200:240)+'px,1fr));gap:14px;'+cs+'">'+
+          items.map((it, idx) => {
+            const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
+            const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
+            const badge = p.itemBadgeKey && it[p.itemBadgeKey] ? esc(it[p.itemBadgeKey]) : '';
+            return '<button type="button" class="panel'+hCls+'" style="text-align:left;padding:14px;gap:10px;background:'+(p.bgColor||THEME.surfaceColor)+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';cursor:pointer;'+(active?'border-color:'+THEME.accentColor+';':'')+'--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
+              (img ? '<div style="width:100%;height:'+cH+'px;border-radius:'+cRad+';overflow:hidden;"><img class="'+(hCls?'sc-hover-img':'')+'" src="'+img+'" style="width:100%;height:100%;object-fit:'+lFit+';object-position:'+cPos+';display:block;"/></div>' : '')+
+              (badge ? '<span class="portrait-card-badge" style="align-self:flex-start;background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';">'+badge+'</span>' : '')+
+              '<div style="font-size:15px;font-weight:700;">'+esc(it[p.itemTitleKey||'name'])+'</div>'+
+              (p.itemSubtitleKey && it[p.itemSubtitleKey] ? '<div style="font-size:12px;opacity:0.75;line-height:1.45;">'+esc(it[p.itemSubtitleKey])+'</div>' : '')+
+              '<span class="btn btn-primary" style="margin-top:auto;width:100%;padding:8px 12px;font-size:12px;background:'+THEME.accentColor+';color:'+ACCENT_INK+';">'+esc(p.itemActionLabel||'Select')+'</span></button>';
+          }).join('')+'</div>';
+      }
+      if (p.itemLayout === 'compact') {
+        const cRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '6px';
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:1fr;gap:6px;'+cs+'">'+
+          items.map((it, idx) => {
+            const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
+            const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
+            const sub = p.itemSubtitleKey && it[p.itemSubtitleKey] ? esc(it[p.itemSubtitleKey]) : '';
+            return '<button type="button" class="list-item'+(active?' active':'')+hCls+'" style="padding:6px 10px;border-radius:8px;--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
+              '<div style="display:flex;align-items:center;gap:8px;min-width:0;">'+(img ? '<div style="width:28px;height:28px;border-radius:'+cRad+';overflow:hidden;flex-shrink:0;"><img src="'+img+'" style="width:100%;height:100%;object-fit:'+lFit+';object-position:'+lPos+';display:block;"/></div>' : '')+
+              '<div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><strong>'+esc(it[p.itemTitleKey||'name'])+'</strong>'+(sub ? ' <span style="opacity:0.65;">· '+sub+'</span>' : '')+'</div></div>'+
+              '<span class="btn btn-secondary" style="padding:3px 8px;font-size:11px;">'+esc(p.itemActionLabel||'Select')+'</span></button>';
           }).join('')+'</div>';
       }
       const lOri = p.imageOrientation || 'square';
@@ -1422,7 +1453,7 @@ ${
       const lW = lHasW ? Math.round(p.imageWidth) : lHasH ? Math.round(lOri === 'portrait' ? (p.imageHeight*3)/4 : lOri === 'landscape' ? (p.imageHeight*16)/9 : p.imageHeight) : (lOri === 'portrait' ? 42 : lOri === 'landscape' ? 84 : 48);
       const lH = lHasH ? Math.round(p.imageHeight) : lHasW ? Math.round(lOri === 'portrait' ? (p.imageWidth*4)/3 : lOri === 'landscape' ? (p.imageWidth*9)/16 : p.imageWidth) : (lOri === 'portrait' ? 56 : lOri === 'landscape' ? 48 : 48);
       const lRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
-      return '<div style="display:grid;grid-template-columns:'+(p.itemLayout==='card'?'repeat(auto-fit,minmax(240px,1fr))':'1fr')+';gap:8px;'+cs+'">'+
+      return '<div style="display:grid;grid-template-columns:1fr;gap:10px;'+cs+'">'+
         items.map((it, idx) => {
           const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
           const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
