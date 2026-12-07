@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { PROJECT_TEMPLATES, createProjectFromTemplate } from '../engine/projectTemplates';
 import {
+  ENGINE_SHORT_VERSION,
+  getCurrentEngineVersion,
+} from '../engine/engineVersion';
+import {
   PWA_UPDATE_EVENT,
   applyEngineUpdate,
   checkForEngineUpdate,
@@ -82,6 +86,7 @@ export function HomeScreen({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const currentEngineVersion = getCurrentEngineVersion();
   const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'applying' | EngineUpdateCheckStatus>(
     () => (isPwaUpdateAvailable() ? 'update-ready' : 'idle'),
   );
@@ -342,19 +347,27 @@ export function HomeScreen({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {updateState === 'checking'
-                          ? 'Checking for Engine Updates…'
-                          : updateState === 'applying'
-                            ? 'Updating Game Engine…'
-                            : updateState === 'update-ready'
-                              ? 'Update Available — Install & Reload'
-                              : updateState === 'up-to-date'
-                                ? 'Engine is Up to Date'
-                                : 'Update Game Engine'}
+                      <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="truncate">
+                          {updateState === 'checking'
+                            ? 'Checking for Engine Updates…'
+                            : updateState === 'applying'
+                              ? 'Updating Game Engine…'
+                              : updateState === 'update-ready'
+                                ? 'Update Available — Install & Reload'
+                                : updateState === 'up-to-date'
+                                  ? 'Engine is Up to Date'
+                                  : 'Update Game Engine'}
+                        </span>
+                        <span
+                          data-testid="home-engine-version"
+                          className="shrink-0 font-mono text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                        >
+                          {ENGINE_SHORT_VERSION}
+                        </span>
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                        {updateMessage || 'Check for the latest engine version (your saved projects stay safe).'}
+                        {updateMessage || `Running ${currentEngineVersion.releaseLabel}.`}
                       </p>
                     </div>
                   </div>
@@ -377,25 +390,28 @@ export function HomeScreen({
                   </span>
                 </button>
 
-                {updateState === 'up-to-date' && (
-                  <div
-                    role="status"
-                    data-testid="home-update-status"
-                    className="flex items-center justify-between gap-3 px-1 text-[11px] text-slate-500 dark:text-slate-400"
+                <div
+                  role="status"
+                  data-testid="home-update-status"
+                  className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400"
+                >
+                  <span>
+                    {updateState === 'up-to-date'
+                      ? 'Using an installed or shared link? Re-publish first to pull newer edits.'
+                      : 'Checks for newer builds without deleting your saved projects.'}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="home-force-refresh-btn"
+                    disabled={updateState === 'applying'}
+                    onClick={() => {
+                      void handleForceRefreshEngine();
+                    }}
+                    className="font-semibold text-blue-600 dark:text-blue-400 hover:underline underline-offset-4 cursor-pointer disabled:opacity-50"
                   >
-                    <span>Verified against the latest build.</span>
-                    <button
-                      type="button"
-                      data-testid="home-force-refresh-btn"
-                      onClick={() => {
-                        void handleForceRefreshEngine();
-                      }}
-                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline underline-offset-4 cursor-pointer"
-                    >
-                      Force refresh cache
-                    </button>
-                  </div>
-                )}
+                    Force refresh cache
+                  </button>
+                </div>
               </div>
 
               {/* Quiet Resume Link */}

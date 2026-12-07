@@ -1,3 +1,8 @@
+import {
+  getCurrentEngineVersion,
+  type EngineVersionManifest,
+} from './engineVersion';
+
 export const PWA_UPDATE_EVENT = 'otg:pwa-need-refresh';
 
 export type EngineUpdateCheckStatus =
@@ -9,6 +14,9 @@ export type EngineUpdateCheckStatus =
 export interface EngineUpdateCheckResult {
   status: EngineUpdateCheckStatus;
   message: string;
+  currentVersion?: string;
+  remoteVersion?: string;
+  remoteReleaseLabel?: string;
 }
 
 interface ServiceWorkerLike {
@@ -29,12 +37,15 @@ export interface EngineUpdateCheckDeps {
   getRegistrations?: () => Promise<ServiceWorkerRegistrationLike[]>;
   getCurrentModuleScripts?: () => string[];
   fetchLatestHtml?: () => Promise<string | null>;
+  getCurrentVersion?: () => EngineVersionManifest;
+  fetchRemoteVersion?: () => Promise<EngineVersionManifest | null>;
   hasPendingUpdate?: () => boolean;
 }
 
 let pendingUpdateFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
 let registeredSW: ServiceWorkerRegistrationLike | null = null;
 let updateAvailable = false;
+let updateRequiresHardRefresh = false;
 
 export function registerServiceWorkerController(
   updateFn?: (reloadPage?: boolean) => Promise<void>,
@@ -62,6 +73,42 @@ export function notifyPwaUpdateAvailable(
 
 export function isPwaUpdateAvailable(): boolean {
   return updateAvailable;
+}
+
+export function parseEngineVersionManifest(
+  raw: unknown,
+): EngineVersionManifest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const version = typeof rec.version === 'string' ? rec.version.trim() : '';
+  const buildId = typeof rec.buildId === 'string' ? rec.buildId.trim() : '';
+  const releaseLabel =
+    typeof rec.releaseLabel === 'string' && rec.releaseLabel.trim()
+      ? rec.releaseLabel.trim()
+      : version
+        ? `v${version}`
+        : '';
+
+  if (!version || !buildId) return null;
+  return { version, buildId, releaseLabel };
+}
+
+export function isRemoteVersionNewer(
+  current: EngineVersionManifest,
+  remote: EngineVersionManifest | null,
+): boolean {
+  if (!remote || !remote.version || !remote.buildId) return false;
+  return remote.version !== current.version || remote.buildId !== current.buildId;
+}
+
+export function buildCacheBustedReloadUrl(
+  href: string,
+  timestamp = Date.now(),
+): string {
+  const nextUrl = new URL(href);
+  nextUrl.searchParams.delete('_otg_check');
+  nextUrl.searchParams.set('_otg_r', String(timestamp));
+  return nextUrl.toString();
 }
 
 function normalizeScriptPath(rawSrc: string): string {
@@ -155,6 +202,32 @@ function getBrowserCurrentModuleScripts(): string[] {
     .filter(Boolean);
 }
 
+async function fetchRemoteEngineVersion(): Promise<EngineVersionManifest | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return null;
+  }
+  try {
+    const manifestUrl = new URL('./engine-version.json', window.location.href);
+    manifestUrl.searchParams.set('_otg_v', String(Date.now()));
+    const res = await fetch(manifestUrl.toString(), {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('json')) {
+      return null;
+    }
+    const json: unknown = await res.json();
+    return parseEngineVersionManifest(json);
+  } catch {
+    return null;
+  }
+}
+
 async function fetchFreshIndexHtml(): Promise<string | null> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') {
     return null;
@@ -175,6 +248,7 @@ async function fetchFreshIndexHtml(): Promise<string | null> {
 export async function checkForEngineUpdate(
   deps?: EngineUpdateCheckDeps,
 ): Promise<EngineUpdateCheckResult> {
+  const currentVersion = (deps?.getCurrentVersion ?? getCurrentEngineVersion)();
   const isOnline =
     deps?.isOnline ??
     (() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
@@ -183,6 +257,7 @@ export async function checkForEngineUpdate(
     return {
       status: 'offline',
       message: 'You are offline. Connect to the internet to check for engine updates.',
+      currentVersion: currentVersion.version,
     };
   }
 
@@ -191,6 +266,7 @@ export async function checkForEngineUpdate(
     return {
       status: 'update-ready',
       message: 'A newer version of the game engine is ready to install.',
+      currentVersion: currentVersion.version,
     };
   }
 
@@ -218,12 +294,13 @@ export async function checkForEngineUpdate(
         return {
           status: 'update-ready',
           message: 'A newer version of the game engine is ready to install.',
+          currentVersion: currentVersion.version,
         };
       }
       try {
         await reg.update();
       } catch {
-        // Ignore transient SW update errors and fall back to HTML bundle check.
+        // Ignore transient SW update errors and fall back to version manifest & HTML checks.
       }
       if (reg.installing) {
         const installed = await waitForWorkerInstall(reg.installing);
@@ -232,6 +309,7 @@ export async function checkForEngineUpdate(
           return {
             status: 'update-ready',
             message: 'A newer version of the game engine was downloaded and is ready.',
+            currentVersion: currentVersion.version,
           };
         }
       }
@@ -240,49 +318,71 @@ export async function checkForEngineUpdate(
         return {
           status: 'update-ready',
           message: 'A newer version of the game engine is ready to install.',
+          currentVersion: currentVersion.version,
         };
       }
+    }
+
+    const remoteVersion = await (deps?.fetchRemoteVersion ?? fetchRemoteEngineVersion)();
+    if (isRemoteVersionNewer(currentVersion, remoteVersion)) {
+      updateRequiresHardRefresh = true;
+      notifyPwaUpdateAvailable();
+      return {
+        status: 'update-ready',
+        message: `Newer build available (${remoteVersion!.releaseLabel}). Click Update Now to install & reload.`,
+        currentVersion: currentVersion.version,
+        remoteVersion: remoteVersion!.version,
+        remoteReleaseLabel: remoteVersion!.releaseLabel,
+      };
     }
 
     const currentSrcs = (deps?.getCurrentModuleScripts ?? getBrowserCurrentModuleScripts)();
     const latestHtml = await (deps?.fetchLatestHtml ?? fetchFreshIndexHtml)();
     if (latestHtml && hasNewerBundleInHtml(currentSrcs, latestHtml)) {
+      updateRequiresHardRefresh = true;
       notifyPwaUpdateAvailable();
       return {
         status: 'update-ready',
-        message: 'A newer engine build is available. Click to update and reload.',
+        message: 'A newer engine build is available. Click Update Now to install & reload.',
+        currentVersion: currentVersion.version,
       };
     }
 
     return {
       status: 'up-to-date',
-      message: 'You are already running the latest version of OTG Click Game Maker.',
+      message: `Running ${currentVersion.releaseLabel}.`,
+      currentVersion: currentVersion.version,
     };
   } catch {
     return {
       status: 'error',
       message: 'Could not check for updates right now. Please try again.',
+      currentVersion: currentVersion.version,
     };
   }
 }
 
 export async function applyPwaUpdate(): Promise<void> {
   updateAvailable = false;
+  updateRequiresHardRefresh = false;
   if (pendingUpdateFn) {
     await pendingUpdateFn(true);
     return;
   }
   if (typeof window !== 'undefined') {
-    window.location.reload();
+    window.location.replace(buildCacheBustedReloadUrl(window.location.href));
   }
 }
 
 export async function applyEngineUpdate(options?: {
   forceClearCache?: boolean;
 }): Promise<void> {
-  const forceClear = options?.forceClearCache === true;
+  const shouldHardClear =
+    options?.forceClearCache === true ||
+    updateRequiresHardRefresh ||
+    !pendingUpdateFn;
 
-  if (!forceClear && pendingUpdateFn && updateAvailable) {
+  if (!shouldHardClear && pendingUpdateFn && updateAvailable) {
     await applyPwaUpdate();
     return;
   }
@@ -296,20 +396,15 @@ export async function applyEngineUpdate(options?: {
     }
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(
-        regs.map((reg) =>
-          forceClear ? reg.unregister().catch(() => false) : reg.update().catch(() => undefined),
-        ),
-      );
+      await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
     }
   } catch {
     // Proceed to reload even if cache cleanup is restricted in the current browser context.
   }
 
   updateAvailable = false;
+  updateRequiresHardRefresh = false;
   if (typeof window !== 'undefined') {
-    const nextUrl = new URL(window.location.href);
-    nextUrl.searchParams.delete('_otg_check');
-    window.location.replace(nextUrl.toString());
+    window.location.replace(buildCacheBustedReloadUrl(window.location.href));
   }
 }

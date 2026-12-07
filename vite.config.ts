@@ -4,13 +4,56 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import {ENGINE_RELEASE_LABEL, ENGINE_VERSION} from './src/engine/engineVersion';
 
 export default defineConfig(() => {
+  const engineBuildId = `${ENGINE_VERSION}-${Date.now()}`;
+  const versionManifestJson = JSON.stringify(
+    {
+      version: ENGINE_VERSION,
+      buildId: engineBuildId,
+      releaseLabel: ENGINE_RELEASE_LABEL,
+    },
+    null,
+    2,
+  );
+
   return {
     base: process.env.VITE_BASE_PATH || './',
+    define: {
+      __OTG_ENGINE_VERSION__: JSON.stringify(ENGINE_VERSION),
+      __OTG_ENGINE_BUILD_ID__: JSON.stringify(engineBuildId),
+      __OTG_ENGINE_RELEASE_LABEL__: JSON.stringify(ENGINE_RELEASE_LABEL),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'emit-engine-version-manifest',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const rawUrl = req.url ?? '';
+            const pathname = rawUrl.split('?')[0];
+            if (pathname === '/engine-version.json' || pathname.endsWith('/engine-version.json')) {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+              res.setHeader('Pragma', 'no-cache');
+              res.setHeader('Expires', '0');
+              res.end(versionManifestJson);
+              return;
+            }
+            next();
+          });
+        },
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'engine-version.json',
+            source: versionManifestJson,
+          });
+        },
+      },
       VitePWA({
         registerType: 'prompt',
         includeAssets: [
@@ -54,8 +97,14 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}'],
+          globIgnores: ['**/engine-version.json'],
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: /engine-version\.json/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'StaleWhileRevalidate',

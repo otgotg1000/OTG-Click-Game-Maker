@@ -75,9 +75,12 @@ import { generateStandaloneHtml } from './itchExporter';
 import { validateGameProject } from './projectHealth';
 import { createProjectFromTemplate } from './projectTemplates';
 import {
+  buildCacheBustedReloadUrl,
   checkForEngineUpdate,
   extractModuleScriptSrcs,
   hasNewerBundleInHtml,
+  isRemoteVersionNewer,
+  parseEngineVersionManifest,
 } from './pwaController';
 import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption } from './studioThemes';
 import {
@@ -1618,5 +1621,87 @@ test('Card/Compact pill cap, Button hover styles, Glassmorphism UI presets/surfa
   assert.ok(html.includes('renderDetailsChips'));
   assert.ok(html.includes('o.imageUrl'));
 });
+
+test('Remote engine-version.json manifest parsing, newer build detection, and cache-busted reload URLs work reliably', async () => {
+  // Parsing validation
+  assert.equal(parseEngineVersionManifest(null), null);
+  assert.equal(parseEngineVersionManifest({ version: '2.4.0' }), null);
+  assert.deepEqual(
+    parseEngineVersionManifest({
+      version: '2.4.0',
+      buildId: '2.4.0-1700000001',
+      releaseLabel: 'v2.4 · Glassmorphism UI',
+    }),
+    {
+      version: '2.4.0',
+      buildId: '2.4.0-1700000001',
+      releaseLabel: 'v2.4 · Glassmorphism UI',
+    },
+  );
+
+  // Version & buildId comparison
+  const cur = {
+    version: '2.3.0',
+    buildId: '2.3.0-100',
+    releaseLabel: 'v2.3 · Prior Build',
+  };
+  assert.equal(isRemoteVersionNewer(cur, null), false);
+  assert.equal(isRemoteVersionNewer(cur, { ...cur }), false);
+  assert.equal(
+    isRemoteVersionNewer(cur, {
+      version: '2.3.0',
+      buildId: '2.3.0-200',
+      releaseLabel: 'v2.3 · Patched Build',
+    }),
+    true,
+  );
+  assert.equal(
+    isRemoteVersionNewer(cur, {
+      version: '2.4.0',
+      buildId: '2.4.0-300',
+      releaseLabel: 'v2.4 · Glassmorphism UI',
+    }),
+    true,
+  );
+
+  // Cache-busted reload URL replaces _otg_check with _otg_r while preserving path & other params
+  const busted = buildCacheBustedReloadUrl(
+    'https://example.com/app/?project=abc&_otg_check=123#home',
+    99999,
+  );
+  assert.equal(busted, 'https://example.com/app/?project=abc&_otg_r=99999#home');
+
+  // checkForEngineUpdate detects a newer remote engine-version.json even when module script paths match (e.g. dev / cached SW)
+  const newerManifestRes = await checkForEngineUpdate({
+    isOnline: () => true,
+    hasPendingUpdate: () => false,
+    getRegistrations: async () => [{ update: async () => {}, waiting: null, installing: null }],
+    getCurrentVersion: () => cur,
+    fetchRemoteVersion: async () => ({
+      version: '2.4.0',
+      buildId: '2.4.0-300',
+      releaseLabel: 'v2.4 · Glassmorphism UI',
+    }),
+    getCurrentModuleScripts: () => ['/src/main.tsx'],
+    fetchLatestHtml: async () => '<html><script type="module" src="/src/main.tsx"></script></html>',
+  });
+  assert.equal(newerManifestRes.status, 'update-ready');
+  assert.equal(newerManifestRes.remoteVersion, '2.4.0');
+  assert.ok(newerManifestRes.message.includes('v2.4 · Glassmorphism UI'));
+
+  // Matching remote manifest reports up-to-date with current version label
+  const sameManifestRes = await checkForEngineUpdate({
+    isOnline: () => true,
+    hasPendingUpdate: () => false,
+    getRegistrations: async () => [{ update: async () => {}, waiting: null, installing: null }],
+    getCurrentVersion: () => cur,
+    fetchRemoteVersion: async () => ({ ...cur }),
+    getCurrentModuleScripts: () => ['/src/main.tsx'],
+    fetchLatestHtml: async () => '<html><script type="module" src="/src/main.tsx"></script></html>',
+  });
+  assert.equal(sameManifestRes.status, 'up-to-date');
+  assert.ok(sameManifestRes.message.includes('v2.3 · Prior Build'));
+});
+
 
 
