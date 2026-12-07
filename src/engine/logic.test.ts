@@ -81,6 +81,7 @@ import {
   hasNewerBundleInHtml,
   isRemoteVersionNewer,
   parseEngineVersionManifest,
+  resolveAppRelativeUrl,
 } from './pwaController';
 import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption } from './studioThemes';
 import {
@@ -1670,6 +1671,20 @@ test('Remote engine-version.json manifest parsing, newer build detection, and ca
     99999,
   );
   assert.equal(busted, 'https://example.com/app/?project=abc&_otg_r=99999#home');
+
+  // GitHub Pages subpath resolution works with or without trailing slash
+  assert.equal(
+    resolveAppRelativeUrl('https://otgotg1000.github.io/OTG-Click-Game-Maker/', 'engine-version.json'),
+    'https://otgotg1000.github.io/OTG-Click-Game-Maker/engine-version.json',
+  );
+  assert.equal(
+    resolveAppRelativeUrl('https://otgotg1000.github.io/OTG-Click-Game-Maker', 'engine-version.json'),
+    'https://otgotg1000.github.io/OTG-Click-Game-Maker/engine-version.json',
+  );
+  assert.equal(
+    resolveAppRelativeUrl('https://otgotg1000.github.io/OTG-Click-Game-Maker/index.html', './engine-version.json'),
+    'https://otgotg1000.github.io/OTG-Click-Game-Maker/engine-version.json',
+  );
 
   // checkForEngineUpdate detects a newer remote engine-version.json even when module script paths match (e.g. dev / cached SW)
   const newerManifestRes = await checkForEngineUpdate({

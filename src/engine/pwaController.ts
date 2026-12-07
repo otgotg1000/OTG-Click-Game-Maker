@@ -111,6 +111,17 @@ export function buildCacheBustedReloadUrl(
   return nextUrl.toString();
 }
 
+export function resolveAppRelativeUrl(href: string, relativePath: string): string {
+  const baseUrl = new URL(href);
+  const lastSegment = baseUrl.pathname.split('/').pop() ?? '';
+  if (!baseUrl.pathname.endsWith('/') && !lastSegment.includes('.')) {
+    baseUrl.pathname = `${baseUrl.pathname}/`;
+  }
+  baseUrl.search = '';
+  baseUrl.hash = '';
+  return new URL(relativePath.replace(/^\.\//, ''), baseUrl).toString();
+}
+
 function normalizeScriptPath(rawSrc: string): string {
   const trimmed = rawSrc.trim();
   if (!trimmed) return '';
@@ -207,7 +218,9 @@ async function fetchRemoteEngineVersion(): Promise<EngineVersionManifest | null>
     return null;
   }
   try {
-    const manifestUrl = new URL('./engine-version.json', window.location.href);
+    const manifestUrl = new URL(
+      resolveAppRelativeUrl(window.location.href, 'engine-version.json'),
+    );
     manifestUrl.searchParams.set('_otg_v', String(Date.now()));
     const res = await fetch(manifestUrl.toString(), {
       cache: 'no-store',

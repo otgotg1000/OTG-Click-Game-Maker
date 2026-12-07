@@ -397,7 +397,7 @@ export function HomeScreen({
                 >
                   <span>
                     {updateState === 'up-to-date'
-                      ? 'Using an installed or shared link? Re-publish first to pull newer edits.'
+                      ? 'Using GitHub Pages or an installed app? Push & deploy first, then tap Force refresh cache.'
                       : 'Checks for newer builds without deleting your saved projects.'}
                   </span>
                   <button
