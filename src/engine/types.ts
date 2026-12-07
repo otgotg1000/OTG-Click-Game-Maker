@@ -54,7 +54,9 @@ export type ThemePresetId =
   | 'sunset'
   | 'cotton_candy'
   | 'velvet_gold'
-  | 'cyberpunk_volt';
+  | 'cyberpunk_volt'
+  | 'glass_frost'
+  | 'glass_aurora';
 export type StudioThemeId =
   | 'dark'
   | 'light'
@@ -79,6 +81,8 @@ export interface GameThemeConfig {
   surfaceColor: string;
   textColor: string;
   borderRadius: 'sharp' | 'rounded' | 'pill';
+  glassmorphism?: boolean;
+  glassBlurPx?: number;
 }
 
 export interface NamedGameTheme {
@@ -260,6 +264,7 @@ export interface TableColumnDef {
 export interface SelectOptionDef {
   label: string;
   value: string;
+  imageUrl?: string;
 }
 
 export interface ImageHotspot {
@@ -346,6 +351,7 @@ export interface WidgetProps {
   visible?: boolean;
   enterAnimation?: WidgetAnimationType;
   hoverEffect?: HoverAnimationType;
+  glassmorphism?: boolean;
 
   // Tabs & Modal & Spacer
   tabLabels?: string[];
@@ -374,6 +380,10 @@ export interface WidgetProps {
   buttonVariant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   buttonSize?: 'sm' | 'md' | 'lg';
   buttonShape?: 'theme' | 'square' | 'rounded' | 'pill';
+  hoverBgColor?: string;
+  hoverTextColor?: string;
+  hoverButtonSize?: '' | 'sm' | 'md' | 'lg' | 'xl';
+  hoverButtonShape?: '' | 'square' | 'rounded' | 'pill';
   fullWidth?: boolean;
   cooldownSec?: number;
   disabledHint?: string;

@@ -372,6 +372,26 @@ export const DEFAULT_THEME_PRESETS: Record<ThemePresetId, GameThemeConfig> = {
     textColor: '#f8fafc',
     borderRadius: 'sharp',
   },
+  glass_frost: {
+    preset: 'glass_frost',
+    accentColor: '#38bdf8',
+    backgroundColor: '#0b1024',
+    surfaceColor: '#1e2948',
+    textColor: '#f8fafc',
+    borderRadius: 'pill',
+    glassmorphism: true,
+    glassBlurPx: 16,
+  },
+  glass_aurora: {
+    preset: 'glass_aurora',
+    accentColor: '#6366f1',
+    backgroundColor: '#e0ecff',
+    surfaceColor: '#ffffff',
+    textColor: '#0f172a',
+    borderRadius: 'pill',
+    glassmorphism: true,
+    glassBlurPx: 16,
+  },
 };
 
 export const THEME_PRESET_LABELS: Record<ThemePresetId, string> = {
@@ -386,6 +406,8 @@ export const THEME_PRESET_LABELS: Record<ThemePresetId, string> = {
   cotton_candy: 'Cotton Candy',
   velvet_gold: 'Velvet Noir & Gold',
   cyberpunk_volt: 'Cyberpunk Volt',
+  glass_frost: 'Frosted Glass (Dark)',
+  glass_aurora: 'Aurora Glass (Light)',
 };
 
 function parseHexColorRgb(hex: string): [number, number, number] | null {
@@ -3194,14 +3216,16 @@ export function toggleItemDetailField(currentSpec: string | undefined, fieldKey:
 }
 
 /**
- * Resolves the corner radius CSS value for Horizontal Row / Compact list items.
+ * Resolves the corner radius CSS value for Horizontal Row, Card Grid, and Compact list items.
+ * When isTallCard is true (vertical Card Grid), 'pill' caps at 28px so card content isn't clipped.
  */
 export function getRowCornerRadiusCss(
   rowShape: WidgetProps['itemRowShape'],
   customBorderRadius: number | undefined,
   fallbackRadius = '12px',
+  isTallCard = false,
 ): string {
-  if (rowShape === 'pill') return '9999px';
+  if (rowShape === 'pill') return isTallCard ? '28px' : '9999px';
   if (rowShape === 'rounded') return '20px';
   if (rowShape === 'square') return '4px';
   if (typeof customBorderRadius === 'number' && Number.isFinite(customBorderRadius)) {
@@ -3209,3 +3233,123 @@ export function getRowCornerRadiusCss(
   }
   return fallbackRadius;
 }
+
+/**
+ * Computes the hover scale multiplier for a Button given its base size and hoverButtonSize.
+ */
+export function getButtonHoverScale(
+  baseSize?: 'sm' | 'md' | 'lg',
+  hoverSize?: '' | 'sm' | 'md' | 'lg' | 'xl',
+): number {
+  if (!hoverSize) return 1;
+  const baseRank = baseSize === 'sm' ? 1 : baseSize === 'lg' ? 3 : 2;
+  const targetRank =
+    hoverSize === 'sm' ? 1 : hoverSize === 'md' ? 2 : hoverSize === 'lg' ? 3 : 4;
+  if (targetRank === baseRank) {
+    return hoverSize === 'sm' ? 0.94 : hoverSize === 'lg' ? 1.07 : 1;
+  }
+  const diff = targetRank - baseRank;
+  return Math.round((1 + diff * 0.075) * 1000) / 1000;
+}
+
+export interface ButtonHoverCssVars {
+  hasCustomHover: boolean;
+  vars: Record<string, string>;
+}
+
+/**
+ * Builds CSS custom properties for smooth custom Button hover color, size, and shape transitions.
+ */
+export function getButtonHoverStyleVars(
+  props: Pick<
+    WidgetProps,
+    | 'buttonSize'
+    | 'buttonShape'
+    | 'hoverBgColor'
+    | 'hoverTextColor'
+    | 'hoverButtonSize'
+    | 'hoverButtonShape'
+  >,
+  fallbackRadius = '12px',
+): ButtonHoverCssVars {
+  const vars: Record<string, string> = {};
+  let hasCustomHover = false;
+
+  if (props.hoverBgColor?.trim()) {
+    vars['--sc-btn-hover-bg'] = props.hoverBgColor.trim();
+    hasCustomHover = true;
+  }
+  if (props.hoverTextColor?.trim()) {
+    vars['--sc-btn-hover-text'] = props.hoverTextColor.trim();
+    hasCustomHover = true;
+  }
+  if (props.hoverButtonShape) {
+    vars['--sc-btn-hover-radius'] = getButtonShapeRadius(props.hoverButtonShape, fallbackRadius);
+    hasCustomHover = true;
+  }
+  if (props.hoverButtonSize) {
+    vars['--sc-btn-hover-scale'] = String(
+      getButtonHoverScale(props.buttonSize, props.hoverButtonSize),
+    );
+    hasCustomHover = true;
+  }
+
+  return { hasCustomHover, vars };
+}
+
+/**
+ * Checks whether a GameThemeConfig has Glassmorphism enabled.
+ */
+export function isGlassTheme(theme?: GameThemeConfig): boolean {
+  if (!theme) return false;
+  return Boolean(
+    theme.glassmorphism || theme.preset === 'glass_frost' || theme.preset === 'glass_aurora',
+  );
+}
+
+/**
+ * Returns frosted-glass CSS properties for surfaces when Glassmorphism is enabled
+ * (either via the active Game Theme or a per-widget glassmorphism toggle).
+ */
+export function getGlassSurfaceCssProps(
+  isDark: boolean,
+  baseColor?: string,
+  blurPx = 14,
+): {
+  backgroundColor: string;
+  backdropFilter: string;
+  WebkitBackdropFilter: string;
+  borderColor: string;
+  boxShadow: string;
+} {
+  const safeBlur = Math.max(4, Math.min(32, Math.round(blurPx)));
+  const filter = `blur(${safeBlur}px) saturate(165%)`;
+  const fill = baseColor
+    ? `color-mix(in srgb, ${baseColor} ${isDark ? 32 : 58}%, transparent)`
+    : isDark
+      ? 'rgba(255, 255, 255, 0.09)'
+      : 'rgba(255, 255, 255, 0.56)';
+  return {
+    backgroundColor: fill,
+    backdropFilter: filter,
+    WebkitBackdropFilter: filter,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.20)' : 'rgba(255, 255, 255, 0.72)',
+    boxShadow: isDark
+      ? '0 8px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16)'
+      : '0 8px 30px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+  };
+}
+
+/**
+ * Returns an atmospheric radial gradient backdrop for Glassmorphism game themes so
+ * frosted panels visibly refract color and depth even without a custom background image.
+ */
+export function getGlassStageBackdrop(theme: GameThemeConfig): string | undefined {
+  if (!isGlassTheme(theme)) return undefined;
+  const dark = isDarkGameTheme(theme);
+  if (dark) {
+    return `radial-gradient(circle at 14% 18%, color-mix(in srgb, ${theme.accentColor} 36%, transparent) 0%, transparent 48%), radial-gradient(circle at 86% 22%, rgba(139, 92, 246, 0.34) 0%, transparent 50%), radial-gradient(circle at 52% 88%, rgba(14, 165, 233, 0.26) 0%, transparent 52%), ${theme.backgroundColor}`;
+  }
+  return `radial-gradient(circle at 16% 18%, color-mix(in srgb, ${theme.accentColor} 30%, transparent) 0%, transparent 50%), radial-gradient(circle at 84% 16%, rgba(236, 72, 153, 0.24) 0%, transparent 48%), radial-gradient(circle at 50% 88%, rgba(56, 189, 248, 0.28) 0%, transparent 54%), ${theme.backgroundColor}`;
+}
+

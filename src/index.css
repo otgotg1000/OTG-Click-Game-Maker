@@ -309,4 +309,33 @@
 .sc-stage-root .text-\[13px\] { font-size: calc(13px * var(--sc-font-scale)); }
 .sc-stage-root .text-\[15px\] { font-size: calc(15px * var(--sc-font-scale)); }
 
+/* Custom Button Hover (Color, Size & Shape) */
+.sc-custom-hover-btn {
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease,
+    border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease;
+}
+
+.sc-custom-hover-btn[data-has-hover-bg="true"]:hover:not(:disabled) {
+  background-color: var(--sc-btn-hover-bg) !important;
+  border-color: var(--sc-btn-hover-bg) !important;
+}
+
+.sc-custom-hover-btn[data-has-hover-text="true"]:hover:not(:disabled) {
+  color: var(--sc-btn-hover-text) !important;
+}
+
+.sc-custom-hover-btn[data-has-hover-radius="true"]:hover:not(:disabled) {
+  border-radius: var(--sc-btn-hover-radius) !important;
+}
+
+.sc-custom-hover-btn[data-has-hover-scale="true"]:hover:not(:disabled) {
+  transform: scale(var(--sc-btn-hover-scale, 1)) !important;
+}
+
+
 

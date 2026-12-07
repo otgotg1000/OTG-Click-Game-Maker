@@ -49,10 +49,13 @@ import {
   filterDataListItems,
   formatMoney,
   formatRealLifeDate,
+  getButtonHoverStyleVars,
   getButtonShapeRadius,
   getButtonSizeClasses,
   getContrastTextColor,
   getFontSizeScale,
+  getGlassStageBackdrop,
+  getGlassSurfaceCssProps,
   getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
@@ -62,6 +65,7 @@ import {
   getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
   isDarkGameTheme,
+  isGlassTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
   normalizeBindPath,
@@ -214,14 +218,24 @@ function getWidgetAnimClass(anim?: string): string {
   }
 }
 
-function getCustomWidgetStyle(p: SceneWidget['props']): React.CSSProperties {
+function getCustomWidgetStyle(
+  p: SceneWidget['props'],
+  glassCtx?: { isDark: boolean; blurPx: number },
+): React.CSSProperties {
   const shadowMap: Record<string, string> = {
     sm: '0 1px 3px rgba(15,23,42,0.14)',
     md: '0 6px 18px -3px rgba(15,23,42,0.22)',
     lg: '0 14px 32px -6px rgba(15,23,42,0.32)',
   };
+  const glassStyle: React.CSSProperties =
+    p.glassmorphism && glassCtx
+      ? getGlassSurfaceCssProps(glassCtx.isDark, p.bgColor, glassCtx.blurPx)
+      : {};
   return {
-    ...(p.bgColor ? { backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity) } : {}),
+    ...glassStyle,
+    ...(!p.glassmorphism && p.bgColor
+      ? { backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity) }
+      : {}),
     ...(p.textColor ? { color: p.textColor } : {}),
     ...(p.fontFamily ? { fontFamily: `"${p.fontFamily}", sans-serif` } : {}),
     ...(p.opacity != null && p.opacity < 100
@@ -511,6 +525,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const themeAccentSoft = `color-mix(in srgb, ${theme.accentColor} 16%, transparent)`;
   const availableThemes = useMemo(() => getProjectThemes(project), [project]);
   const themeRadius = getThemeRadiusPx(theme.borderRadius);
+  const glassActive = isGlassTheme(theme);
+  const glassBlurPx = theme.glassBlurPx ?? 16;
+  const glassStageBg = getGlassStageBackdrop(theme);
+  const themeGlassSurface: React.CSSProperties = glassActive
+    ? getGlassSurfaceCssProps(isDarkTheme, theme.surfaceColor, glassBlurPx)
+    : {};
   const localization = project.localization ?? DEFAULT_LOCALIZATION;
 
   const stateRef = useRef<GameRuntimeState>(state);
@@ -1172,7 +1192,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     const animClass = getWidgetAnimClass(p.enterAnimation);
-    const customStyle = getCustomWidgetStyle(p);
+    const customStyle = getCustomWidgetStyle(p, { isDark: isDarkTheme, blurPx: glassBlurPx });
     const hoverHandler = hasWidgetHoverEvent(widget.id)
       ? () => handleWidgetHover(widget)
       : undefined;
@@ -1187,6 +1207,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const getRuntimeContainerUnderlay = (defaultSurface?: string): React.CSSProperties => {
       const surface = p.surface ?? defaultSurface;
       const hasBgOp = p.bgOpacity != null && p.bgOpacity < 100;
+      if (p.glassmorphism) {
+        return {
+          ...getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx),
+          color: p.textColor || theme.textColor,
+          borderRadius: themeRadius,
+        };
+      }
       if (p.bgColor) {
         return {
           backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity),
@@ -1206,6 +1233,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 ? theme.surfaceColor
                 : undefined;
       if (!baseBg) return {};
+      if (glassActive && !hasBgOp && surface !== 'dark') {
+        return {
+          ...getGlassSurfaceCssProps(isDarkTheme, baseBg, glassBlurPx),
+          color: theme.textColor,
+          borderRadius: themeRadius,
+        };
+      }
       return {
         backgroundColor: applyBackgroundOpacity(baseBg, p.bgOpacity),
         color: surface === 'dark' ? '#ffffff' : theme.textColor,
@@ -1327,6 +1361,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             color: theme.textColor,
             borderColor: themeBorder,
             borderRadius: themeRadius,
+            ...themeGlassSurface,
             ...customStyle,
           }}
         >
@@ -1541,7 +1576,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             clickable={clickable}
             accentColor={theme.accentColor}
             surfaceColor={theme.surfaceColor}
-            customStyle={customStyle}
+            customStyle={{ ...themeGlassSurface, ...customStyle }}
             onWidgetClick={() => handleWidgetClick(widget)}
             onHover={hoverHandler}
           />
@@ -1635,10 +1670,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           style={{
             backgroundColor: theme.surfaceColor,
             color: theme.textColor,
+            borderColor: themeBorder,
             borderRadius: themeRadius,
+            ...themeGlassSurface,
             ...customStyle,
           }}
-          className={`w-full rounded-xl border border-slate-200/80 px-4 py-3.5 ${animClass}`}
+          className={`w-full rounded-xl border px-4 py-3.5 ${animClass}`}
         >
           <div className="text-xs font-semibold uppercase tracking-wide opacity-65">
             {p.fieldLabel || widget.name}
@@ -1701,23 +1738,32 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         handleWidgetClick(widget);
       };
 
+      const btnBaseRadius = getButtonShapeRadius(p.buttonShape, themeRadius);
+      const hoverCfg = getButtonHoverStyleVars(p, btnBaseRadius);
+
       return (
         <button
           type="button"
+          data-testid="runtime-button"
+          data-has-hover-bg={p.hoverBgColor ? 'true' : undefined}
+          data-has-hover-text={p.hoverTextColor ? 'true' : undefined}
+          data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
+          data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
           disabled={isDisabled}
           title={condDisabled && p.disabledHint ? resolveTemplateString(p.disabledHint, state, project) : undefined}
           onClick={handleBtnClick}
           onMouseEnter={hoverHandler}
           style={{
-            borderRadius: getButtonShapeRadius(p.buttonShape, themeRadius),
+            borderRadius: btnBaseRadius,
             ...defaultPrimaryBg,
             ...customStyle,
+            ...(hoverCfg.vars as React.CSSProperties),
           }}
           className={`relative overflow-hidden inline-flex items-center justify-center gap-2 ${getButtonSizeClasses(
             p.buttonSize,
           )} font-semibold transition-all ${
             p.fullWidth ? 'w-full' : ''
-          } ${variantClass} ${animClass} ${
+          } ${variantClass} ${hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''} ${animClass} ${
             isDisabled ? 'opacity-50 cursor-not-allowed pointer-events-auto' : 'cursor-pointer'
           }`}
         >
@@ -1940,30 +1986,90 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         ? String(resolvePathValue(normPath, state, project) ?? '')
         : (localInputValues[widget.id] ?? '');
       const isHorizontal = p.radioDirection !== 'vertical';
+      const opts = p.options ?? [];
+      const hasAnyPhoto = opts.some((opt) => Boolean(opt.imageUrl?.trim()));
       return (
-        <fieldset className={`w-full space-y-1.5 ${animClass}`} style={customStyle}>
+        <fieldset className={`w-full space-y-2 ${animClass}`} style={customStyle}>
           {p.fieldLabel && (
             <legend className="text-xs font-semibold opacity-80">{p.fieldLabel}</legend>
           )}
-          <div className={`flex ${isHorizontal ? 'flex-row flex-wrap gap-3' : 'flex-col gap-2'}`}>
-            {(p.options ?? []).map((opt) => {
+          <div
+            className={
+              hasAnyPhoto
+                ? isHorizontal
+                  ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+                  : 'flex flex-col gap-2.5'
+                : `flex ${isHorizontal ? 'flex-row flex-wrap gap-3' : 'flex-col gap-2'}`
+            }
+          >
+            {opts.map((opt, optIdx) => {
               const selected = currentVal === opt.value;
+              const resolvedPhoto = opt.imageUrl
+                ? resolveTemplateString(opt.imageUrl, state, project)
+                : '';
+              const baseCardStyle: React.CSSProperties = selected
+                ? {
+                    ...themeGlassSurface,
+                    borderColor: theme.accentColor,
+                    backgroundColor: themeAccentSoft,
+                    color: theme.textColor,
+                  }
+                : {
+                    backgroundColor: theme.surfaceColor,
+                    color: theme.textColor,
+                    borderColor: themeBorder,
+                    ...themeGlassSurface,
+                  };
+              if (hasAnyPhoto) {
+                return (
+                  <label
+                    key={`${opt.value}-${optIdx}`}
+                    data-testid="runtime-radio-option-card"
+                    style={{
+                      ...baseCardStyle,
+                      borderRadius: themeRadius,
+                    }}
+                    className="flex flex-col gap-2 border p-2.5 text-xs font-medium cursor-pointer transition-all hover:brightness-105"
+                  >
+                    {resolvedPhoto ? (
+                      <div
+                        className="w-full h-24 overflow-hidden rounded-lg border"
+                        style={{ borderColor: themeBorder }}
+                      >
+                        <SafeImage
+                          src={resolvedPhoto}
+                          alt={opt.label}
+                          data-testid="runtime-radio-photo"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className="w-full h-24 rounded-lg border border-dashed flex items-center justify-center text-[11px] opacity-55"
+                        style={{ borderColor: themeBorder }}
+                      >
+                        No photo
+                      </div>
+                    )}
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <input
+                        type="radio"
+                        name={`rt-radio-${widget.id}`}
+                        value={opt.value}
+                        checked={selected}
+                        onChange={() => handleInputChange(widget, opt.value)}
+                        style={{ accentColor: theme.accentColor }}
+                        className="shrink-0"
+                      />
+                      <span className="truncate font-semibold">{opt.label}</span>
+                    </span>
+                  </label>
+                );
+              }
               return (
                 <label
-                  key={opt.value}
-                  style={
-                    selected
-                      ? {
-                          borderColor: theme.accentColor,
-                          backgroundColor: themeAccentSoft,
-                          color: theme.textColor,
-                        }
-                      : {
-                          borderColor: themeBorder,
-                          backgroundColor: theme.surfaceColor,
-                          color: theme.textColor,
-                        }
-                  }
+                  key={`${opt.value}-${optIdx}`}
+                  style={baseCardStyle}
                   className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors"
                 >
                   <input
@@ -2432,6 +2538,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const cPos = getImageObjectPositionCss(p.imagePosition, 'top');
         const cRadius = getImageRadiusCss(p.rounded, 'md');
         const cardColsClass = cols === 1 ? 'grid-cols-1 sm:grid-cols-2' : listGridClass;
+        const itemGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            : {};
         return (
           <div
             data-testid="runtime-data-list"
@@ -2455,33 +2565,51 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
                     ? formatMoney(rawMeta, project.monetaryConfig)
                     : String(rawMeta);
+              const detailItems = extractRowDetailItems(
+                item,
+                p.itemDetailFields,
+                project.monetaryConfig,
+              );
               const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
                 highlightExpected !== null &&
                 p.highlightKey &&
                 String(item[p.highlightKey] ?? '') === highlightExpected;
+              const cardRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, themeRadius, true);
+              const isPillCard = p.itemRowShape === 'pill';
+              const cardThumbRadius =
+                !p.rounded && p.itemRowShape === 'square'
+                  ? '0px'
+                  : !p.rounded && isPillCard
+                    ? '18px'
+                    : !p.rounded && p.itemRowShape === 'rounded'
+                      ? '14px'
+                      : cRadius;
 
               return (
                 <div
                   key={String(item.id ?? idx)}
                   data-testid="runtime-card-grid-item"
+                  data-row-shape={p.itemRowShape ?? 'default'}
                   style={
                     {
                       backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
                       color: p.textColor || theme.textColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
-                      borderRadius: themeRadius,
+                      ...itemGlass,
+                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                      borderRadius: cardRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`rounded-xl border p-4 flex flex-col gap-3 transition-all shadow-xs ${hoverClass}`}
+                  className={`border p-4 flex flex-col gap-3 transition-all shadow-xs overflow-hidden ${hoverClass}`}
                 >
                   {imgSrc && (
                     <div
                       style={{
                         height: `${p.imageHeight && p.imageHeight > 0 ? p.imageHeight : 120}px`,
-                        borderRadius: cRadius,
+                        borderRadius: cardThumbRadius,
                         borderColor: themeBorder,
                       }}
                       className="w-full overflow-hidden border shrink-0 bg-slate-900/20"
@@ -2524,19 +2652,45 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {subtitle}
                       </div>
                     )}
+                    {detailItems.length > 0 && (
+                      <div
+                        data-testid="runtime-card-details"
+                        className="mt-1.5 flex flex-wrap items-center gap-1.5 max-w-full"
+                      >
+                        {detailItems.map((det) => (
+                          <span
+                            key={det.key}
+                            style={{
+                              borderColor: themeBorder,
+                              backgroundColor: isDarkTheme
+                                ? 'rgba(255,255,255,0.06)'
+                                : 'rgba(15,23,42,0.04)',
+                            }}
+                            className="inline-flex items-center gap-1 max-w-full rounded-md border px-2 py-0.5 text-[11px] leading-tight tabular-nums overflow-hidden"
+                          >
+                            <span className="opacity-65 shrink-0">{det.label}:</span>
+                            <span className="font-semibold truncate">{det.value}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleItemClick(widget, item, idx)}
-                    style={
-                      isHighlighted
-                        ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
-                        : { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
-                    }
-                    className="mt-auto w-full px-3 py-2 rounded-lg border text-xs font-semibold transition-opacity hover:opacity-90 cursor-pointer"
-                  >
-                    {p.itemActionLabel || 'Select'}
-                  </button>
+                  {p.itemActionLabel !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => handleItemClick(widget, item, idx)}
+                      style={{
+                        backgroundColor: theme.accentColor,
+                        color: accentInk,
+                        borderColor: theme.accentColor,
+                      }}
+                      className={`mt-auto w-full px-3 py-2 border text-xs font-semibold transition-opacity hover:opacity-90 cursor-pointer ${
+                        isPillCard ? 'rounded-full' : 'rounded-lg'
+                      }`}
+                    >
+                      {p.itemActionLabel || 'Select'}
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -2548,6 +2702,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const cmpFit = getImageObjectFitCss(p.imageFit, 'cover');
         const cmpPos = getImageObjectPositionCss(p.imagePosition, 'center');
         const cmpRadius = getImageRadiusCss(p.rounded, 'md');
+        const itemGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            : {};
         return (
           <div
             data-testid="runtime-data-list"
@@ -2558,10 +2716,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
               const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
               const metaKey = p.itemMetaKey?.trim();
               const imageKey = p.itemImageKey?.trim();
               const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
               const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
               const rawMeta = metaKey ? item[metaKey] : undefined;
               const metaText =
                 rawMeta == null
@@ -2569,6 +2729,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
                     ? formatMoney(rawMeta, project.monetaryConfig)
                     : String(rawMeta);
+              const detailItems = extractRowDetailItems(
+                item,
+                p.itemDetailFields,
+                project.monetaryConfig,
+              );
               const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
@@ -2577,21 +2742,25 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 String(item[p.highlightKey] ?? '') === highlightExpected;
 
               const compactRowRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '8px');
+              const isPillCompact = p.itemRowShape === 'pill';
               return (
                 <div
                   key={String(item.id ?? idx)}
                   data-testid="runtime-compact-item"
+                  data-row-shape={p.itemRowShape ?? 'default'}
                   style={
                     {
                       backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
                       color: p.textColor || theme.textColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      ...itemGlass,
+                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
                       borderRadius: compactRowRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`border py-1.5 flex items-center justify-between gap-2 transition-colors ${
-                    p.itemRowShape === 'pill' ? 'px-3.5' : 'px-2.5'
+                  className={`border py-2 flex items-center justify-between gap-2 transition-colors ${
+                    isPillCompact ? 'px-4' : 'px-2.5'
                   } ${hoverClass}`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2600,7 +2769,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         style={{
                           width: '28px',
                           height: '28px',
-                          borderRadius: cmpRadius,
+                          borderRadius: !p.rounded && isPillCompact ? '9999px' : cmpRadius,
                           borderColor: themeBorder,
                         }}
                         className="shrink-0 overflow-hidden border"
@@ -2613,10 +2782,45 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         />
                       </div>
                     )}
-                    <div className="min-w-0 flex items-baseline gap-1.5 truncate">
-                      <span className="text-xs font-semibold truncate">{title}</span>
-                      {subtitle && (
-                        <span className="text-[11px] opacity-65 truncate">· {subtitle}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex items-center gap-1.5">
+                        <span className="text-xs font-semibold truncate">{title}</span>
+                        {badgeText && (
+                          <span
+                            className="px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[9px] shrink-0"
+                            style={{
+                              backgroundColor: themeAccentSoft,
+                              color: theme.accentColor,
+                            }}
+                          >
+                            {badgeText}
+                          </span>
+                        )}
+                        {subtitle && (
+                          <span className="text-[11px] opacity-65 truncate">· {subtitle}</span>
+                        )}
+                      </div>
+                      {detailItems.length > 0 && (
+                        <div
+                          data-testid="runtime-compact-details"
+                          className="mt-1 flex flex-wrap items-center gap-1 max-w-full"
+                        >
+                          {detailItems.map((det) => (
+                            <span
+                              key={det.key}
+                              style={{
+                                borderColor: themeBorder,
+                                backgroundColor: isDarkTheme
+                                  ? 'rgba(255,255,255,0.06)'
+                                  : 'rgba(15,23,42,0.04)',
+                              }}
+                              className="inline-flex items-center gap-1 max-w-full rounded border px-1.5 py-0.5 text-[10px] leading-tight tabular-nums overflow-hidden"
+                            >
+                              <span className="opacity-65 shrink-0">{det.label}:</span>
+                              <span className="font-semibold truncate">{det.value}</span>
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -2629,18 +2833,22 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {metaText}
                       </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleItemClick(widget, item, idx)}
-                      style={
-                        isHighlighted
-                          ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
-                          : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
-                      }
-                      className="shrink-0 px-2 py-0.5 rounded border text-[11px] font-semibold transition-colors hover:brightness-95 cursor-pointer"
-                    >
-                      {p.itemActionLabel || 'Select'}
-                    </button>
+                    {p.itemActionLabel !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => handleItemClick(widget, item, idx)}
+                        style={
+                          isHighlighted
+                            ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
+                            : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
+                        }
+                        className={`shrink-0 py-0.5 border text-[11px] font-semibold transition-colors hover:brightness-95 cursor-pointer ${
+                          isPillCompact ? 'px-3 rounded-full' : 'px-2 rounded'
+                        }`}
+                      >
+                        {p.itemActionLabel || 'Select'}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -2696,6 +2904,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
                     color: p.textColor || theme.textColor,
                     borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                    ...(glassActive || p.glassmorphism
+                      ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+                      : {}),
+                    ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
                     borderRadius: rowRadius,
                     '--sc-hover-accent': theme.accentColor,
                   } as React.CSSProperties
@@ -4637,6 +4849,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
           <div
             data-testid="game-runtime-stage"
+            data-glass-theme={glassActive ? 'true' : 'false'}
             className={`sc-stage-root min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
               state.settings.highContrast ? 'sc-high-contrast' : ''
             } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${
@@ -4646,6 +4859,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             }`}
             style={
               {
+                background: glassStageBg ?? theme.backgroundColor,
                 backgroundColor: theme.backgroundColor,
                 color: theme.textColor,
                 colorScheme: isDarkTheme ? 'dark' : 'light',

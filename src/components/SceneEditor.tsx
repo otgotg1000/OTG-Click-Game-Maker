@@ -50,10 +50,12 @@ import {
   duplicateSceneWithNewIds,
   extractRowDetailItems,
   getArrayFieldKeys,
+  getButtonHoverStyleVars,
   getButtonShapeRadius,
   getButtonSizeClasses,
   getFontSizeScale,
   getGameScreenFrameConfig,
+  getGlassSurfaceCssProps,
   getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
@@ -61,6 +63,8 @@ import {
   getImageRadiusCss,
   getRowCornerRadiusCss,
   HOVER_ANIMATION_OPTIONS,
+  isDarkGameTheme,
+  isGlassTheme,
   moveItemInList,
   parseItemDetailFields,
   toggleItemDetailField,
@@ -490,8 +494,16 @@ export function SceneEditor({
         md: '0 6px 16px -3px rgba(15,23,42,0.18)',
         lg: '0 14px 30px -6px rgba(15,23,42,0.26)',
       };
+      const glassStyle: React.CSSProperties = p.glassmorphism
+        ? getGlassSurfaceCssProps(
+            isDarkGameTheme(project.theme),
+            p.bgColor,
+            project.theme?.glassBlurPx ?? 14,
+          )
+        : {};
       return {
-        ...(p.bgColor
+        ...glassStyle,
+        ...(!p.glassmorphism && p.bgColor
           ? { backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity) }
           : {}),
         ...(p.textColor ? { color: p.textColor } : {}),
@@ -758,12 +770,18 @@ export function SceneEditor({
                 : 'bg-blue-600 text-white';
         const sizeCls = getButtonSizeClasses(p.buttonSize);
         const btnRadius = getButtonShapeRadius(p.buttonShape, '8px');
+        const hoverCfg = getButtonHoverStyleVars(p, btnRadius);
         return (
           <div
+            data-testid="canvas-button-preview"
+            data-has-hover-bg={p.hoverBgColor ? 'true' : undefined}
+            data-has-hover-text={p.hoverTextColor ? 'true' : undefined}
+            data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
+            data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
             className={`inline-flex items-center justify-center font-semibold ${sizeCls} ${
               p.fullWidth ? 'w-full' : ''
-            } ${btnCls}`}
-            style={{ borderRadius: btnRadius, ...customStyle }}
+            } ${btnCls} ${hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''}`}
+            style={{ borderRadius: btnRadius, ...customStyle, ...(hoverCfg.vars as React.CSSProperties) }}
           >
             {p.label || 'Button'}
           </div>
@@ -1070,16 +1088,48 @@ export function SceneEditor({
       }
 
       if (w.type === 'radio_group') {
+        const opts = p.options ?? [{ label: 'Option A', value: 'a' }];
+        const hasAnyPhoto = opts.some((opt) => Boolean(opt.imageUrl?.trim()));
         return (
-          <div className="space-y-1 px-1 py-1 rounded" style={customStyle}>
+          <div className="space-y-1.5 px-1 py-1 rounded" style={customStyle}>
             <div className="text-xs font-semibold">{p.fieldLabel || 'Radio Group'}</div>
-            <div className="flex flex-wrap gap-3 text-xs opacity-85">
-              {(p.options ?? [{ label: 'Option A', value: 'a' }]).map((opt) => (
-                <span key={opt.value} className="inline-flex items-center gap-1.5">
-                  <span className="h-3.5 w-3.5 rounded-full border border-slate-400 inline-block" />
-                  {opt.label}
-                </span>
-              ))}
+            <div className={hasAnyPhoto ? 'grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs' : 'flex flex-wrap gap-3 text-xs opacity-85'}>
+              {opts.map((opt, optIdx) => {
+                const optPhoto = opt.imageUrl ? resolvePreviewImage(opt.imageUrl, '') : '';
+                if (hasAnyPhoto) {
+                  return (
+                    <div
+                      key={`${opt.value}-${optIdx}`}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 flex flex-col gap-1.5"
+                    >
+                      {optPhoto ? (
+                        <div className="w-full h-16 overflow-hidden rounded-md border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                          <SafeImage
+                            src={optPhoto}
+                            alt={opt.label}
+                            data-testid="canvas-radio-photo"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-full h-16 rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-center text-[10px] text-slate-400">
+                          No Photo
+                        </div>
+                      )}
+                      <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                        <span className="h-3.5 w-3.5 rounded-full border border-slate-400 inline-block shrink-0" />
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                    </div>
+                  );
+                }
+                return (
+                  <span key={`${opt.value}-${optIdx}`} className="inline-flex items-center gap-1.5">
+                    <span className="h-3.5 w-3.5 rounded-full border border-slate-400 inline-block" />
+                    {opt.label}
+                  </span>
+                );
+              })}
             </div>
           </div>
         );
@@ -1249,14 +1299,36 @@ export function SceneEditor({
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
                   const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const detailItems = extractRowDetailItems(
+                    row,
+                    p.itemDetailFields,
+                    project.monetaryConfig,
+                  );
+                  const cardRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '12px', true);
+                  const isPillCard = p.itemRowShape === 'pill';
                   return (
                     <div
                       key={String(row.id ?? idx)}
                       data-testid="canvas-card-grid-item"
-                      className={`rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 ${hoverClass}`}
+                      data-row-shape={p.itemRowShape ?? 'default'}
+                      style={{ borderRadius: cardRadius }}
+                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
                     >
                       {imgSrc && (
-                        <div className="w-full h-20 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                        <div
+                          className="w-full h-20 overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
+                          style={{
+                            borderRadius:
+                              p.itemRowShape === 'square'
+                                ? '0px'
+                                : isPillCard
+                                  ? '18px'
+                                  : p.itemRowShape === 'rounded'
+                                    ? '12px'
+                                    : '8px',
+                          }}
+                        >
                           <SafeImage
                             src={imgSrc}
                             alt={title}
@@ -1266,7 +1338,7 @@ export function SceneEditor({
                           />
                         </div>
                       )}
-                      <div className="min-w-0 space-y-0.5 flex-1">
+                      <div className="min-w-0 space-y-0.5 flex-1 overflow-hidden">
                         {badge && (
                           <span className="inline-block px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono text-[9px] font-bold uppercase">
                             {badge}
@@ -1275,14 +1347,45 @@ export function SceneEditor({
                         <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
                           {title}
                         </div>
-                        {subtitle && (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                            {subtitle}
+                        {(subtitle || meta) && (
+                          <div className="flex flex-wrap items-center gap-x-1.5 text-[10px] leading-snug">
+                            {subtitle && (
+                              <span className="text-slate-500 dark:text-slate-400 line-clamp-2">
+                                {subtitle}
+                              </span>
+                            )}
+                            {meta && (
+                              <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate">
+                                {meta}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {detailItems.length > 0 && (
+                          <div
+                            data-testid="canvas-card-details"
+                            className="pt-1 flex flex-wrap items-center gap-1 max-w-full"
+                          >
+                            {detailItems.map((det) => (
+                              <span
+                                key={det.key}
+                                className="inline-flex items-center gap-1 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 text-[9px] tabular-nums overflow-hidden"
+                              >
+                                <span className="text-slate-500 dark:text-slate-400 shrink-0">{det.label}:</span>
+                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                  {det.value}
+                                </span>
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>
                       {p.itemActionLabel !== '' && (
-                        <div className="w-full text-center px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                        <div
+                          className={`w-full text-center px-2 py-1 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[10px] font-semibold text-slate-700 dark:text-slate-200 ${
+                            isPillCard ? 'rounded-full' : 'rounded-md'
+                          }`}
+                        >
                           {p.itemActionLabel || 'Select'}
                         </div>
                       )}
@@ -1297,14 +1400,23 @@ export function SceneEditor({
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const detailItems = extractRowDetailItems(
+                    row,
+                    p.itemDetailFields,
+                    project.monetaryConfig,
+                  );
                   const compactRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '6px');
+                  const isPillCompact = p.itemRowShape === 'pill';
                   return (
                     <div
                       key={String(row.id ?? idx)}
                       data-testid="canvas-compact-item"
+                      data-row-shape={p.itemRowShape ?? 'default'}
                       style={{ borderRadius: compactRadius }}
-                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-1 flex items-center gap-2 ${
-                        p.itemRowShape === 'pill' ? 'px-3' : 'px-2'
+                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-1.5 flex items-center gap-2 ${
+                        isPillCompact ? 'px-3.5' : 'px-2'
                       }`}
                     >
                       {imgSrc && (
@@ -1315,25 +1427,59 @@ export function SceneEditor({
                           style={{
                             width: '22px',
                             height: '22px',
-                            borderRadius: lRadius,
+                            borderRadius: !p.rounded && isPillCompact ? '9999px' : lRadius,
                             objectFit: lFit,
                             objectPosition: lPos,
                           }}
                           className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
                         />
                       )}
-                      <div className="min-w-0 flex-1 flex items-center gap-1.5 text-[10px]">
-                        <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                          {title}
-                        </span>
-                        {subtitle && (
-                          <span className="text-slate-400 dark:text-slate-500 truncate">
-                            · {subtitle}
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className="flex items-center gap-1.5 text-[10px] min-w-0">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                            {title}
                           </span>
+                          {badge && (
+                            <span className="px-1 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono text-[8px] font-bold uppercase shrink-0">
+                              {badge}
+                            </span>
+                          )}
+                          {subtitle && (
+                            <span className="text-slate-400 dark:text-slate-500 truncate">
+                              · {subtitle}
+                            </span>
+                          )}
+                          {meta && (
+                            <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate shrink-0">
+                              · {meta}
+                            </span>
+                          )}
+                        </div>
+                        {detailItems.length > 0 && (
+                          <div
+                            data-testid="canvas-compact-details"
+                            className="mt-0.5 flex flex-wrap items-center gap-1 max-w-full"
+                          >
+                            {detailItems.map((det) => (
+                              <span
+                                key={det.key}
+                                className="inline-flex items-center gap-0.5 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1 py-0.5 text-[8.5px] tabular-nums overflow-hidden"
+                              >
+                                <span className="text-slate-500 dark:text-slate-400 shrink-0">{det.label}:</span>
+                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                  {det.value}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
                       {p.itemActionLabel !== '' && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[9px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-[9px] font-semibold text-slate-600 dark:text-slate-300 shrink-0 ${
+                            isPillCompact ? 'rounded-full' : 'rounded'
+                          }`}
+                        >
                           {p.itemActionLabel || 'Select'}
                         </span>
                       )}
@@ -3303,6 +3449,31 @@ export function SceneEditor({
                     </select>
                   </div>
 
+                  {/* Per-Widget Glassmorphism Toggle */}
+                  <div className="rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 p-2.5">
+                    <label className="flex items-start gap-2 text-xs text-slate-800 dark:text-slate-100 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid="insp-w-glassmorphism"
+                        checked={Boolean(selectedWidget.props.glassmorphism)}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, glassmorphism: e.target.checked || undefined },
+                          }))
+                        }
+                        className="mt-0.5 accent-sky-600"
+                      />
+                      <span>
+                        <span className="font-semibold block">Glassmorphism (Frosted Glass)</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Translucent frosted glass surface with backdrop blur &amp; crisp specular rim.
+                          {isGlassTheme(project.theme) ? ' (Your game theme also applies Glassmorphism globally.)' : ''}
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
                   {/* Direct Conditional Visibility */}
                   <div
                     data-testid="conditional-visibility-card"
@@ -4046,6 +4217,183 @@ export function SceneEditor({
                       Full Width Button
                     </label>
 
+                    {/* Button Hover Style (Color, Size & Shape) */}
+                    <div className={INSPECTOR_SECTION_WRAP}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className={INSPECTOR_SECTION_HEADING}>Hover Style (Color, Size &amp; Shape)</div>
+                        {(selectedWidget.props.hoverBgColor ||
+                          selectedWidget.props.hoverTextColor ||
+                          selectedWidget.props.hoverButtonSize ||
+                          selectedWidget.props.hoverButtonShape) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  hoverBgColor: undefined,
+                                  hoverTextColor: undefined,
+                                  hoverButtonSize: undefined,
+                                  hoverButtonShape: undefined,
+                                },
+                              }))
+                            }
+                            className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            Reset Hover
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Customize how this button looks when players hover over it.
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label
+                            htmlFor="insp-btn-hover-bg"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]"
+                          >
+                            Hover Background
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              id="insp-btn-hover-bg"
+                              data-testid="insp-btn-hover-bg"
+                              type="color"
+                              value={selectedWidget.props.hoverBgColor || '#1d4ed8'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, hoverBgColor: e.target.value },
+                                }))
+                              }
+                              className="h-7 w-9 rounded border border-slate-300 dark:border-slate-700 cursor-pointer shrink-0"
+                            />
+                            <input
+                              type="text"
+                              aria-label="Hover background hex"
+                              value={selectedWidget.props.hoverBgColor ?? ''}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, hoverBgColor: e.target.value || undefined },
+                                }))
+                              }
+                              placeholder="Same"
+                              className="w-full min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[11px] font-mono"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="insp-btn-hover-text"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]"
+                          >
+                            Hover Text Color
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              id="insp-btn-hover-text"
+                              data-testid="insp-btn-hover-text"
+                              type="color"
+                              value={selectedWidget.props.hoverTextColor || '#ffffff'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, hoverTextColor: e.target.value },
+                                }))
+                              }
+                              className="h-7 w-9 rounded border border-slate-300 dark:border-slate-700 cursor-pointer shrink-0"
+                            />
+                            <input
+                              type="text"
+                              aria-label="Hover text color hex"
+                              value={selectedWidget.props.hoverTextColor ?? ''}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, hoverTextColor: e.target.value || undefined },
+                                }))
+                              }
+                              placeholder="Same"
+                              className="w-full min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[11px] font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label
+                            htmlFor="insp-btn-hover-size"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]"
+                          >
+                            Hover Size
+                          </label>
+                          <select
+                            id="insp-btn-hover-size"
+                            data-testid="insp-btn-hover-size"
+                            value={selectedWidget.props.hoverButtonSize ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  hoverButtonSize: (e.target.value || undefined) as
+                                    | ''
+                                    | 'sm'
+                                    | 'md'
+                                    | 'lg'
+                                    | 'xl'
+                                    | undefined,
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                          >
+                            <option value="">Same Size</option>
+                            <option value="sm">Shrink (Small)</option>
+                            <option value="md">Medium</option>
+                            <option value="lg">Grow (Large)</option>
+                            <option value="xl">Pop (Extra Large)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="insp-btn-hover-shape"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]"
+                          >
+                            Hover Shape
+                          </label>
+                          <select
+                            id="insp-btn-hover-shape"
+                            data-testid="insp-btn-hover-shape"
+                            value={selectedWidget.props.hoverButtonShape ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  hoverButtonShape: (e.target.value || undefined) as
+                                    | ''
+                                    | 'square'
+                                    | 'rounded'
+                                    | 'pill'
+                                    | undefined,
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                          >
+                            <option value="">Same Shape</option>
+                            <option value="square">Square (Sharp)</option>
+                            <option value="rounded">Rounded</option>
+                            <option value="pill">Pill (Full Round)</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Button Click Cooldown */}
                     <div className={INSPECTOR_SECTION_WRAP}>
                       <div className={INSPECTOR_SECTION_HEADING}>Click Cooldown</div>
@@ -4652,6 +5000,66 @@ export function SceneEditor({
                                   placeholder="Saved value (e.g. easy)"
                                   className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
                                 />
+                                {selectedWidget.type === 'radio_group' && (
+                                  <div className="space-y-1 pt-0.5">
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="text"
+                                        data-testid={`insp-radio-opt-photo-${idx}`}
+                                        aria-label={`Choice ${idx + 1} photo URL or asset`}
+                                        value={opt.imageUrl ?? ''}
+                                        onChange={(e) => {
+                                          const next = [...(selectedWidget.props.options ?? [])];
+                                          next[idx] = { ...opt, imageUrl: e.target.value || undefined };
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, options: next },
+                                          }));
+                                        }}
+                                        placeholder="Photo above choice (URL or asset:...)"
+                                        className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                                      />
+                                      {opt.imageUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = [...(selectedWidget.props.options ?? [])];
+                                            next[idx] = { ...opt, imageUrl: undefined };
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, options: next },
+                                            }));
+                                          }}
+                                          className="text-[10px] text-slate-500 hover:text-red-600 px-1 cursor-pointer shrink-0"
+                                        >
+                                          Clear
+                                        </button>
+                                      )}
+                                    </div>
+                                    {(project.imageAssets ?? []).length > 0 && (
+                                      <select
+                                        aria-label={`Pick media asset for choice ${idx + 1}`}
+                                        value={opt.imageUrl?.startsWith('asset:') ? opt.imageUrl : ''}
+                                        onChange={(e) => {
+                                          const next = [...(selectedWidget.props.options ?? [])];
+                                          next[idx] = { ...opt, imageUrl: e.target.value || undefined };
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, options: next },
+                                          }));
+                                        }}
+                                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                                      >
+                                        <option value="">Or pick uploaded image asset…</option>
+                                        {(project.imageAssets ?? []).map((a) => (
+                                          <option key={a.id} value={`asset:${a.id}`}>
+                                            {a.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -5514,15 +5922,14 @@ export function SceneEditor({
                                 </p>
                               </div>
 
-                              {/* Row Corner Style (Horizontal Row / Compact) */}
-                              {((selectedWidget.props.itemLayout ?? 'row') === 'row' ||
-                                selectedWidget.props.itemLayout === 'compact') && (
+                              {/* Card / Row Corner Style (Horizontal Row, Card Grid & Compact) */}
+                              {(selectedWidget.props.itemLayout ?? 'row') !== 'portrait_card' && (
                                 <div>
                                   <label
                                     htmlFor="insp-list-row-shape"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
                                   >
-                                    Row Corner Style
+                                    Card / Row Corner Style
                                   </label>
                                   <select
                                     id="insp-list-row-shape"
@@ -5545,7 +5952,7 @@ export function SceneEditor({
                                   >
                                     <option value="default">Theme Default</option>
                                     <option value="rounded">Rounded (Soft Corners)</option>
-                                    <option value="pill">Full Rounded (Pill Row)</option>
+                                    <option value="pill">Full Rounded (Pill / Extra Soft)</option>
                                     <option value="square">Sharp Corners</option>
                                   </select>
                                 </div>

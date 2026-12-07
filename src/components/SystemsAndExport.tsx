@@ -42,7 +42,11 @@ import {
   formatMoney,
   formatRealLifeDate,
   getContrastTextColor,
+  getGlassStageBackdrop,
+  getGlassSurfaceCssProps,
   getTodayIsoDate,
+  isDarkGameTheme,
+  isGlassTheme,
 } from '../engine/logic';
 import {
   type ProjectHealthIssue,
@@ -392,6 +396,8 @@ export function SystemsAndExport({
                   ['cotton_candy', 'Cotton Candy'],
                   ['velvet_gold', 'Velvet Noir & Gold'],
                   ['cyberpunk_volt', 'Cyberpunk Volt'],
+                  ['glass_frost', 'Frosted Glass (Dark)'],
+                  ['glass_aurora', 'Aurora Glass (Light)'],
                   ['sakura', 'Sakura Bloom'],
                   ['sunset', 'Amber Sunset'],
                 ] as const
@@ -489,21 +495,77 @@ export function SystemsAndExport({
                   <option value="pill">Soft Rounded (20px)</option>
                 </select>
               </label>
+
+              {/* Glassmorphism UI Style Toggle */}
+              <div className="sm:col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 p-3 flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="game-theme-glass-toggle"
+                    checked={isGlassTheme(theme)}
+                    onChange={(e) => {
+                      const nextGlass = e.target.checked;
+                      onUpdateProject((p) => ({
+                        ...p,
+                        theme: {
+                          ...(p.theme ?? DEFAULT_THEME_PRESETS.light),
+                          glassmorphism: nextGlass,
+                          glassBlurPx: p.theme?.glassBlurPx ?? 16,
+                        },
+                      }));
+                    }}
+                    className="h-4 w-4 accent-blue-600 cursor-pointer"
+                  />
+                  <div>
+                    <span className="block font-semibold text-slate-800 dark:text-slate-100">
+                      Glassmorphism UI (Frosted Glass Panels &amp; Cards)
+                    </span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                      Applies translucent blur, luminous borders, and an ambient backdrop across your game.
+                    </span>
+                  </div>
+                </label>
+                {isGlassTheme(theme) && (
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    <span>Blur ({theme.glassBlurPx ?? 16}px)</span>
+                    <input
+                      type="range"
+                      data-testid="game-theme-glass-blur"
+                      min={6}
+                      max={28}
+                      step={2}
+                      value={theme.glassBlurPx ?? 16}
+                      onChange={(e) => updateThemeField('glassBlurPx', Number(e.target.value))}
+                      className="w-24 accent-blue-600 cursor-pointer"
+                    />
+                  </label>
+                )}
+              </div>
             </div>
 
             {/* Live Mini Theme Preview */}
             <div
+              data-testid="theme-preview-stage"
               className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3"
               style={{
-                backgroundColor: theme.backgroundColor,
+                background: getGlassStageBackdrop(theme) ?? theme.backgroundColor,
                 color: theme.textColor,
                 fontFamily: `"${project.defaultSettings.fontFamily}", sans-serif`,
               }}
             >
               <div
-                className="p-4 border border-black/10 space-y-2.5"
+                data-testid="theme-preview-surface"
+                className="p-4 border space-y-2.5"
                 style={{
                   backgroundColor: theme.surfaceColor,
+                  borderColor: 'rgba(148, 163, 184, 0.25)',
+                  ...(isGlassTheme(theme)
+                    ? getGlassSurfaceCssProps(
+                        isDarkGameTheme(theme),
+                        theme.surfaceColor,
+                        theme.glassBlurPx ?? 16,
+                      )
+                    : {}),
                   borderRadius:
                     theme.borderRadius === 'sharp'
                       ? '4px'

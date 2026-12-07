@@ -28,11 +28,15 @@ import {
   formatMoney,
   formatRealLifeDate,
   getArrayFieldKeys,
+  getButtonHoverScale,
+  getButtonHoverStyleVars,
   getButtonShapeRadius,
   getButtonSizeClasses,
   getContrastTextColor,
   getFontSizeScale,
   getGameScreenFrameConfig,
+  getGlassStageBackdrop,
+  getGlassSurfaceCssProps,
   getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
@@ -44,6 +48,7 @@ import {
   HOVER_ANIMATION_OPTIONS,
   humanizeFieldKey,
   isDarkGameTheme,
+  isGlassTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
   moveItemInList,
@@ -1551,4 +1556,67 @@ test('Horizontal Row additional profile details parsing, toggling, extraction, r
   assert.ok(html.includes('itemDetailFields'));
   assert.ok(html.includes('itemRowShape'));
 });
+
+test('Card/Compact pill cap, Button hover styles, Glassmorphism UI presets/surfaces, and standalone HTML export parity', () => {
+  // Tall Card Grid caps pill radius at 28px instead of 9999px
+  assert.equal(getRowCornerRadiusCss('pill', undefined, '12px', true), '28px');
+  assert.equal(getRowCornerRadiusCss('rounded', undefined, '12px', true), '20px');
+  assert.equal(getRowCornerRadiusCss('square', undefined, '12px', true), '4px');
+
+  // Button hover scale & CSS variable generation
+  assert.equal(getButtonHoverScale('md', undefined), 1);
+  assert.equal(getButtonHoverScale('md', 'lg'), 1.075);
+  assert.equal(getButtonHoverScale('md', 'xl'), 1.15);
+  assert.ok((getButtonHoverScale('lg', 'sm') ?? 1) < 1);
+
+  const noHover = getButtonHoverStyleVars({}, '8px');
+  assert.equal(noHover.hasCustomHover, false);
+  assert.deepEqual(noHover.vars, {});
+
+  const fullHover = getButtonHoverStyleVars(
+    {
+      buttonSize: 'md',
+      hoverBgColor: '#10b981',
+      hoverTextColor: '#022c22',
+      hoverButtonSize: 'lg',
+      hoverButtonShape: 'pill',
+    },
+    '8px',
+  );
+  assert.equal(fullHover.hasCustomHover, true);
+  assert.equal(fullHover.vars['--sc-btn-hover-bg'], '#10b981');
+  assert.equal(fullHover.vars['--sc-btn-hover-text'], '#022c22');
+  assert.equal(fullHover.vars['--sc-btn-hover-radius'], '9999px');
+  assert.equal(fullHover.vars['--sc-btn-hover-scale'], '1.075');
+
+  // Glassmorphism themes & surface helpers
+  assert.equal(isGlassTheme(DEFAULT_THEME_PRESETS.glass_frost), true);
+  assert.equal(isGlassTheme(DEFAULT_THEME_PRESETS.glass_aurora), true);
+  assert.equal(isGlassTheme(DEFAULT_THEME_PRESETS.dark), false);
+  assert.equal(isGlassTheme({ ...DEFAULT_THEME_PRESETS.dark, glassmorphism: true }), true);
+
+  const darkGlass = getGlassSurfaceCssProps(true, '#16233d', 18);
+  assert.ok(darkGlass.backdropFilter.includes('blur(18px)'));
+  assert.ok(darkGlass.backgroundColor.startsWith('color-mix('));
+  const darkDefaultGlass = getGlassSurfaceCssProps(true, undefined, 16);
+  assert.ok(darkDefaultGlass.backgroundColor.startsWith('rgba('));
+  const lightGlass = getGlassSurfaceCssProps(false, '#ffffff', 14);
+  assert.ok(lightGlass.backdropFilter.includes('blur(14px)'));
+
+  const frostBackdrop = getGlassStageBackdrop(DEFAULT_THEME_PRESETS.glass_frost);
+  assert.ok(frostBackdrop && frostBackdrop.includes('radial-gradient'));
+  assert.equal(getGlassStageBackdrop(DEFAULT_THEME_PRESETS.light), undefined);
+
+  // Standalone HTML export parity for all 4 features
+  const project = createDefaultProject();
+  project.theme = { ...DEFAULT_THEME_PRESETS.glass_frost };
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('sc-custom-hover-btn'));
+  assert.ok(html.includes('sc-glass-theme'));
+  assert.ok(html.includes('glass_frost'));
+  assert.ok(html.includes('glass_aurora'));
+  assert.ok(html.includes('renderDetailsChips'));
+  assert.ok(html.includes('o.imageUrl'));
+});
+
 
