@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.4.0';
-export const ENGINE_SHORT_VERSION = 'v2.4';
-export const ENGINE_RELEASE_SUMMARY = 'Glassmorphism UI, Button Hover & Card Details';
+export const ENGINE_VERSION = '2.5.0';
+export const ENGINE_SHORT_VERSION = 'v2.5';
+export const ENGINE_RELEASE_SUMMARY = 'Portrait Text Align, Square Profile & Fade Banner Cards';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

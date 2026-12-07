@@ -1327,6 +1327,9 @@ ${
       if (isPC) {
         const cols = Math.max(2, Math.min(6, Number(p.itemColumns) || 4));
         const asp = p.imageOrientation === 'landscape' ? '16/9' : p.imageOrientation === 'square' ? '1/1' : '3/4';
+        const pcAlign = p.textAlign === 'center' ? 'center' : p.textAlign === 'right' ? 'right' : 'left';
+        const pcJust = pcAlign === 'center' ? 'center' : pcAlign === 'right' ? 'flex-end' : 'flex-start';
+        const pcCtaJust = pcAlign === 'center' ? 'center' : 'flex-end';
         return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=4?200:240)+'px,1fr));gap:16px;'+cs+'">'+arr.map((it, idx) => {
           const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
           const sub = p.itemSubtitleKey && it[p.itemSubtitleKey] ? esc(it[p.itemSubtitleKey]) : '';
@@ -1334,11 +1337,11 @@ ${
           const meta = p.itemMetaKey && it[p.itemMetaKey] != null ? esc(it[p.itemMetaKey]) : '';
           const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
           const qty = p.itemQtyKey ? it[p.itemQtyKey] : null;
-          return '<button type="button" class="portrait-card'+hCls+'" style="background:'+(p.bgColor||THEME.surfaceColor)+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
+          return '<button type="button" class="portrait-card'+hCls+'" style="text-align:'+pcAlign+';background:'+(p.bgColor||'var(--sc-surface,'+THEME.surfaceColor+')')+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
             '<div class="portrait-card-thumb" style="aspect-ratio:'+asp+';">'+(img?'<img class="sc-hover-img" src="'+img+'" alt="'+title+'" style="width:100%;height:100%;object-fit:'+gFit+';object-position:'+gPos+';display:block;"/>':'')+(qty!=null?'<span class="item-qty" style="background:'+THEME.accentColor+';color:'+ACCENT_INK+';">×'+esc(qty)+'</span>':'')+'</div>'+
-            '<div class="portrait-card-body">'+((badge||meta)?'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;">'+(badge?'<span class="portrait-card-badge" style="background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';">'+badge+'</span>':'')+(meta?'<span style="opacity:0.65;">'+meta+'</span>':'')+'</div>':'')+
-            '<div style="font-size:15px;font-weight:700;line-height:1.3;">'+title+'</div>'+(sub?'<div style="font-size:12px;opacity:0.72;line-height:1.45;">'+sub+'</div>':'')+
-            (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:8px;width:100%;display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'View Details')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+'</div></button>';
+            '<div class="portrait-card-body" style="text-align:'+pcAlign+';align-items:'+pcJust+';">'+((badge||meta)?'<div style="width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:'+pcJust+';gap:8px;font-size:11px;">'+(badge?'<span class="portrait-card-badge" style="background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';">'+badge+'</span>':'')+(meta?'<span style="opacity:0.65;">'+meta+'</span>':'')+'</div>':'')+
+            '<div style="width:100%;font-size:15px;font-weight:700;line-height:1.3;">'+title+'</div>'+(sub?'<div style="width:100%;font-size:12px;opacity:0.72;line-height:1.45;">'+sub+'</div>':'')+
+            (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:8px;width:100%;display:flex;justify-content:'+pcCtaJust+';align-items:center;gap:4px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'View Details')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+'</div></button>';
         }).join('')+'</div>';
       }
       const gOri = p.imageOrientation || 'square';
@@ -1482,6 +1485,9 @@ ${
       if (isPC) {
         const cols = Math.max(1, Math.min(4, Number(p.itemColumns) || 4));
         const asp = p.imageOrientation === 'landscape' ? '16/9' : p.imageOrientation === 'square' ? '1/1' : '3/4';
+        const pcAlign = p.textAlign === 'center' ? 'center' : p.textAlign === 'right' ? 'right' : 'left';
+        const pcJust = pcAlign === 'center' ? 'center' : pcAlign === 'right' ? 'flex-end' : 'flex-start';
+        const pcCtaJust = pcAlign === 'center' ? 'center' : 'flex-end';
         return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=4?200:240)+'px,1fr));gap:16px;'+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
@@ -1490,11 +1496,11 @@ ${
             const badge = p.itemBadgeKey && it[p.itemBadgeKey] ? esc(it[p.itemBadgeKey]) : '';
             const meta = p.itemMetaKey && it[p.itemMetaKey] != null ? esc(it[p.itemMetaKey]) : '';
             const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
-            return '<button type="button" class="portrait-card'+hCls+'" style="background:'+(p.bgColor||THEME.surfaceColor)+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';'+(active?'border-color:'+THEME.accentColor+';':'')+'--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
+            return '<button type="button" class="portrait-card'+hCls+'" style="text-align:'+pcAlign+';background:'+(p.bgColor||'var(--sc-surface,'+THEME.surfaceColor+')')+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';'+(active?'border-color:'+THEME.accentColor+';':'')+'--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
               '<div class="portrait-card-thumb" style="aspect-ratio:'+asp+';">'+(img?'<img class="sc-hover-img" src="'+img+'" alt="'+title+'" style="width:100%;height:100%;object-fit:'+lFit+';object-position:'+lPos+';display:block;"/>':'')+'</div>'+
-              '<div class="portrait-card-body">'+((badge||meta)?'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;">'+(badge?'<span class="portrait-card-badge" style="background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';">'+badge+'</span>':'')+(meta?'<span style="opacity:0.65;">'+meta+'</span>':'')+'</div>':'')+
-              '<div style="font-size:15px;font-weight:700;line-height:1.3;">'+title+'</div>'+(sub?'<div style="font-size:12px;opacity:0.72;line-height:1.45;">'+sub+'</div>':'')+
-              (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:8px;width:100%;display:flex;justify-content:flex-end;align-items:center;gap:4px;text-align:right;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'Select')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+'</div></button>';
+              '<div class="portrait-card-body" style="text-align:'+pcAlign+';align-items:'+pcJust+';">'+((badge||meta)?'<div style="width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:'+pcJust+';gap:8px;font-size:11px;">'+(badge?'<span class="portrait-card-badge" style="background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';">'+badge+'</span>':'')+(meta?'<span style="opacity:0.65;">'+meta+'</span>':'')+'</div>':'')+
+              '<div style="width:100%;font-size:15px;font-weight:700;line-height:1.3;">'+title+'</div>'+(sub?'<div style="width:100%;font-size:12px;opacity:0.72;line-height:1.45;">'+sub+'</div>':'')+
+              (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:8px;width:100%;display:flex;justify-content:'+pcCtaJust+';align-items:center;gap:4px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'Select')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+'</div></button>';
           }).join('')+'</div>';
       }
       const detailSpecsAll = String(p.itemDetailFields || '').split(/[,\\n]+/).map(s => s.trim()).filter(Boolean).map(tok => {
@@ -1503,12 +1509,93 @@ ${
         const lbl = ci !== -1 && tok.slice(0, ci).trim() ? tok.slice(0, ci).trim() : key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\\b\\w/g, c => c.toUpperCase());
         return key ? { label: lbl, key } : null;
       }).filter(Boolean);
+      const getProfileDetails = (it, limit) => {
+        if (detailSpecsAll.length) {
+          return detailSpecsAll.map(d => {
+            const v = it[d.key];
+            if (v == null || String(v).trim() === '') return null;
+            const txt = typeof v === 'number' && /fee|cost|salary|revenue|price|budget/i.test(d.key) ? formatMoney(v) : String(v);
+            return { label: d.label, value: txt };
+          }).filter(Boolean);
+        }
+        const skip = new Set(['id', p.itemTitleKey || 'name', p.itemSubtitleKey || '', p.itemBadgeKey || '', p.itemMetaKey || '', p.itemImageKey || '']);
+        const primary = [];
+        const secondary = [];
+        for (const k of Object.keys(it || {})) {
+          if (skip.has(k) || /(image|photo|portrait|avatar|logo|icon|banner|cover|thumb|url)$/i.test(k)) continue;
+          const v = it[k];
+          if (v == null || typeof v === 'object') continue;
+          const s = String(v).trim();
+          if (!s || s.startsWith('asset:') || s.startsWith('data:') || s.startsWith('http')) continue;
+          const lbl = k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\\b\\w/g, c => c.toUpperCase());
+          const txt = typeof v === 'number' && /fee|cost|salary|revenue|price|budget/i.test(k) ? formatMoney(v) : s;
+          if (/(bio|description|notes|summary|story|lore)$/i.test(k) || /Id$/i.test(k) || s.length > 32) {
+            secondary.push({ label: lbl, value: txt });
+          } else {
+            primary.push({ label: lbl, value: txt });
+          }
+        }
+        return primary.concat(secondary).slice(0, limit);
+      };
       const renderDetailsChips = (it, small) => detailSpecsAll.length ? '<div style="display:flex;flex-wrap:wrap;gap:'+(small?'4px':'6px')+';margin-top:'+(small?'4px':'6px')+';">'+detailSpecsAll.map(d => {
         const v = it[d.key];
         if (v == null || String(v).trim() === '') return '';
         const txt = typeof v === 'number' && /fee|cost|salary|revenue|price|budget/i.test(d.key) ? formatMoney(v) : String(v);
         return '<span style="display:inline-flex;align-items:center;gap:4px;padding:'+(small?'1px 6px':'2px 8px')+';border-radius:6px;border:1px solid var(--sc-border,#cbd5e1);background:rgba(128,128,128,0.08);font-size:'+(small?'10px':'11px')+';"><span style="opacity:0.65;">'+esc(d.label)+':</span><strong>'+esc(txt)+'</strong></span>';
       }).join('')+'</div>' : '';
+      if (p.itemLayout === 'profile_grid') {
+        const pCols = Math.max(1, Math.min(4, Number(p.itemColumns) || 2));
+        const isPillCard = p.itemRowShape === 'pill';
+        const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
+        const pPos = p.imagePosition ? lPos : 'center top';
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(pCols>=3?210:240)+'px,1fr));gap:16px;'+cs+'">'+
+          items.map((it, idx) => {
+            const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
+            const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
+            const sub = p.itemSubtitleKey && it[p.itemSubtitleKey] ? esc(it[p.itemSubtitleKey]) : '';
+            const badge = p.itemBadgeKey && it[p.itemBadgeKey] ? esc(it[p.itemBadgeKey]) : '';
+            const metaRaw = p.itemMetaKey && it[p.itemMetaKey] != null ? it[p.itemMetaKey] : null;
+            const metaTxt = metaRaw == null ? '' : (typeof metaRaw === 'number' && /fee|cost|salary|revenue|price|budget/i.test(p.itemMetaKey||'') ? formatMoney(metaRaw) : String(metaRaw));
+            const inlineInfo = metaTxt || badge;
+            const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
+            const dets = getProfileDetails(it, 6);
+            return '<button type="button" class="panel'+hCls+'" style="text-align:left;padding:16px;gap:12px;background:'+(p.bgColor||'var(--sc-surface,'+THEME.surfaceColor+')')+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+cardRad+';cursor:pointer;'+(active?'border-color:'+THEME.accentColor+';':'')+'--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
+              '<div style="display:flex;align-items:center;gap:12px;width:100%;min-width:0;">'+
+              '<div style="width:56px;height:56px;border-radius:9999px;overflow:hidden;border:2px solid var(--sc-border,rgba(148,163,184,0.35));flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:700;">'+(img?'<img class="'+(hCls?'sc-hover-img':'')+'" src="'+img+'" alt="'+title+'" style="width:100%;height:100%;object-fit:'+lFit+';object-position:'+pPos+';display:block;"/>':title.slice(0,2).toUpperCase())+'</div>'+
+              '<div style="min-width:0;flex:1;"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;"><strong style="font-size:16px;line-height:1.25;">'+title+'</strong>'+(inlineInfo?'<span style="font-size:12px;opacity:0.65;">'+esc(inlineInfo)+'</span>':'')+'</div>'+(sub?'<div style="font-size:12px;opacity:0.7;margin-top:2px;">'+sub+'</div>':'')+'</div></div>'+
+              '<div style="width:100%;border-top:1px solid rgba(148,163,184,0.38);"></div>'+
+              (dets.length ? '<div style="width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;">'+dets.map(d=>'<div style="min-width:0;"><div style="font-size:10px;text-transform:uppercase;letter-spacing:0.04em;opacity:0.55;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(d.label)+'</div><div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(d.value)+'</div></div>').join('')+'</div>' : '')+
+              (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:4px;width:100%;display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'Select')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+
+              '</button>';
+          }).join('')+'</div>';
+      }
+      if (p.itemLayout === 'gradient_row') {
+        const gCols = Math.max(1, Math.min(2, Number(p.itemColumns) || 1));
+        const isPillBan = p.itemRowShape === 'pill';
+        const banRad = isPillBan ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
+        const gPos = p.imagePosition ? lPos : 'center top';
+        const maskCss = 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 54%, rgba(0,0,0,0.48) 80%, rgba(0,0,0,0) 100%)';
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:'+(gCols>1?'repeat(auto-fit,minmax(320px,1fr))':'1fr')+';gap:12px;'+cs+'">'+
+          items.map((it, idx) => {
+            const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
+            const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
+            const sub = p.itemSubtitleKey && it[p.itemSubtitleKey] ? esc(it[p.itemSubtitleKey]) : '';
+            const badge = p.itemBadgeKey && it[p.itemBadgeKey] ? esc(it[p.itemBadgeKey]) : '';
+            const metaRaw = p.itemMetaKey && it[p.itemMetaKey] != null ? it[p.itemMetaKey] : null;
+            const metaTxt = metaRaw == null ? '' : (typeof metaRaw === 'number' && /fee|cost|salary|revenue|price|budget/i.test(p.itemMetaKey||'') ? formatMoney(metaRaw) : String(metaRaw));
+            const inlineInfo = metaTxt || badge;
+            const img = p.itemImageKey && it[p.itemImageKey] ? tpl(String(it[p.itemImageKey])) : '';
+            const dets = getProfileDetails(it, 4);
+            return '<button type="button" class="panel'+hCls+'" style="position:relative;overflow:hidden;display:flex;flex-direction:row;align-items:stretch;min-height:100px;padding:0;gap:0;text-align:left;background:'+(p.bgColor||'var(--sc-surface,'+THEME.surfaceColor+')')+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+banRad+';cursor:pointer;'+(active?'border-color:'+THEME.accentColor+';':'')+'--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'">'+
+              (img ? '<div style="position:relative;width:34%;min-width:96px;max-width:168px;flex-shrink:0;overflow:hidden;mask-image:'+maskCss+';-webkit-mask-image:'+maskCss+';"><img class="'+(hCls?'sc-hover-img':'')+'" src="'+img+'" alt="'+title+'" style="position:absolute;inset:0;width:100%;height:100%;object-fit:'+lFit+';object-position:'+gPos+';display:block;"/></div>' : '')+
+              '<div style="position:relative;z-index:1;flex:1;min-width:0;padding:12px 16px 12px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">'+
+              '<div><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;"><strong style="font-size:18px;line-height:1.25;">'+title+'</strong>'+(inlineInfo?'<span style="font-size:13px;opacity:0.65;">'+esc(inlineInfo)+'</span>':'')+'</div>'+(sub?'<div style="font-size:13px;opacity:0.7;margin-top:2px;">'+sub+'</div>':'')+'</div>'+
+              '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;">'+
+              (dets.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;">'+dets.map(d=>'<span style="max-width:175px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span style="opacity:0.6;">'+esc(d.label)+':</span> <strong>'+esc(d.value)+'</strong></span>').join('')+'</div>' : '<span></span>')+
+              (p.itemActionLabel !== '' ? '<span style="font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'Select')+' <span class="sc-hover-cta-arrow">→</span></span>' : '')+
+              '</div></div></button>';
+          }).join('')+'</div>';
+      }
       if (p.itemLayout === 'card') {
         const cCols = Math.max(2, Math.min(4, Number(p.itemColumns) || 2));
         const cH = typeof p.imageHeight === 'number' && p.imageHeight > 0 ? Math.round(p.imageHeight) : 120;

@@ -429,7 +429,7 @@ export interface WidgetProps {
   clickNavigateSceneId?: string;
   clickSaveToVariable?: string;
   clickSaveField?: string;
-  itemLayout?: 'card' | 'row' | 'compact' | 'portrait_card';
+  itemLayout?: 'card' | 'row' | 'compact' | 'portrait_card' | 'profile_grid' | 'gradient_row';
   itemRowShape?: 'default' | 'rounded' | 'pill' | 'square';
   itemColumns?: number;
   itemTitleKey?: string;

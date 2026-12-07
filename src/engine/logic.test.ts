@@ -32,16 +32,19 @@ import {
   getButtonHoverStyleVars,
   getButtonShapeRadius,
   getButtonSizeClasses,
+  getCardTextAlignStyles,
   getContrastTextColor,
   getFontSizeScale,
   getGameScreenFrameConfig,
   getGlassStageBackdrop,
   getGlassSurfaceCssProps,
+  getGradientBannerMaskCss,
   getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getProfileCardDetailItems,
   getProjectThemes,
   getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
@@ -1717,6 +1720,118 @@ test('Remote engine-version.json manifest parsing, newer build detection, and ca
   assert.equal(sameManifestRes.status, 'up-to-date');
   assert.ok(sameManifestRes.message.includes('v2.3 · Prior Build'));
 });
+
+test('Portrait Photo Card textAlign helper, Square Profile Grid & Gradient Fade Banner Row helpers, and HTML export parity', () => {
+  // 1. Text alignment mapping for Portrait Photo Cards
+  const alignLeft = getCardTextAlignStyles('left');
+  assert.equal(alignLeft.textClass, 'text-left');
+  assert.equal(alignLeft.itemsClass, 'items-start');
+  assert.equal(alignLeft.justifyClass, 'justify-start');
+  assert.equal(alignLeft.ctaJustifyClass, 'justify-end');
+
+  const alignCenter = getCardTextAlignStyles('center');
+  assert.equal(alignCenter.textClass, 'text-center');
+  assert.equal(alignCenter.itemsClass, 'items-center');
+  assert.equal(alignCenter.justifyClass, 'justify-center');
+  assert.equal(alignCenter.ctaJustifyClass, 'justify-center');
+
+  const alignRight = getCardTextAlignStyles('right');
+  assert.equal(alignRight.textClass, 'text-right');
+  assert.equal(alignRight.itemsClass, 'items-end');
+  assert.equal(alignRight.justifyClass, 'justify-end');
+  assert.equal(alignRight.ctaJustifyClass, 'justify-end');
+
+  // 2. Gradient fade banner CSS mask
+  const mask = getGradientBannerMaskCss();
+  assert.ok(mask.includes('linear-gradient(to right'));
+  assert.ok(mask.includes('rgba(0, 0, 0, 0) 100%'));
+
+  // 3. Profile card detail extraction (auto fallback skips id, photo, header fields)
+  const project = createDefaultProject();
+  const sampleRec = {
+    id: 'm1',
+    name: 'Karina',
+    role: 'Leader',
+    group: 'aespa',
+    photo: 'asset:img_1',
+    vocal: 95,
+    dance: 96,
+    visual: 99,
+    salary: 8000,
+  };
+  const autoDetails = getProfileCardDetailItems(
+    sampleRec,
+    '',
+    ['name', 'role', 'group', 'photo'],
+    project.monetaryConfig,
+    6,
+  );
+  assert.deepEqual(
+    autoDetails.map((d) => `${d.label}:${d.value}`),
+    ['Vocal:95', 'Dance:96', 'Visual:99', 'Salary:$8,000'],
+  );
+
+  // Explicit detail fields override auto-pick
+  const explicitDetails = getProfileCardDetailItems(
+    sampleRec,
+    'Vocal Power:vocal, Salary:salary',
+    ['name', 'role', 'group', 'photo'],
+    project.monetaryConfig,
+    6,
+  );
+  assert.deepEqual(explicitDetails, [
+    { label: 'Vocal Power', key: 'vocal', value: '95' },
+    { label: 'Salary', key: 'salary', value: '$8,000' },
+  ]);
+
+  // 4. Standalone HTML export includes text-align on portrait_card plus profile_grid & gradient_row layouts
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_pc_center',
+      type: 'data_list',
+      name: 'Centered Portrait Cards',
+      props: {
+        dataSource: 'arrays.scoutMembers',
+        itemLayout: 'portrait_card',
+        textAlign: 'center',
+        itemTitleKey: 'name',
+        itemImageKey: 'photo',
+      },
+    },
+    {
+      id: 'w_prof_grid',
+      type: 'data_list',
+      name: 'Square Profile Grid',
+      props: {
+        dataSource: 'arrays.scoutMembers',
+        itemLayout: 'profile_grid',
+        itemTitleKey: 'name',
+        itemSubtitleKey: 'role',
+        itemImageKey: 'photo',
+        itemDetailFields: 'vocal, dance, visual',
+      },
+    },
+    {
+      id: 'w_grad_row',
+      type: 'data_list',
+      name: 'Gradient Fade Row',
+      props: {
+        dataSource: 'arrays.scoutMembers',
+        itemLayout: 'gradient_row',
+        itemTitleKey: 'name',
+        itemSubtitleKey: 'role',
+        itemImageKey: 'photo',
+        itemDetailFields: 'vocal, dance',
+      },
+    },
+  );
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('pcAlign'));
+  assert.ok(html.includes("p.itemLayout === 'profile_grid'"));
+  assert.ok(html.includes("p.itemLayout === 'gradient_row'"));
+  assert.ok(html.includes('-webkit-mask-image'));
+});
+
 
 
 

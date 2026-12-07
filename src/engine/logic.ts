@@ -3353,3 +3353,118 @@ export function getGlassStageBackdrop(theme: GameThemeConfig): string | undefine
   return `radial-gradient(circle at 16% 18%, color-mix(in srgb, ${theme.accentColor} 30%, transparent) 0%, transparent 50%), radial-gradient(circle at 84% 16%, rgba(236, 72, 153, 0.24) 0%, transparent 48%), radial-gradient(circle at 50% 88%, rgba(56, 189, 248, 0.28) 0%, transparent 54%), ${theme.backgroundColor}`;
 }
 
+export interface CardTextAlignStyles {
+  align: 'left' | 'center' | 'right';
+  textClass: 'text-left' | 'text-center' | 'text-right';
+  itemsClass: 'items-start' | 'items-center' | 'items-end';
+  justifyClass: 'justify-start' | 'justify-center' | 'justify-end';
+  ctaJustifyClass: 'justify-center' | 'justify-end';
+  cssTextAlign: 'left' | 'center' | 'right';
+  cssJustifyContent: 'flex-start' | 'center' | 'flex-end';
+  cssCtaJustifyContent: 'center' | 'flex-end';
+}
+
+/**
+ * Maps WidgetProps.textAlign ('left' | 'center' | 'right') to consistent alignment
+ * classes and CSS properties for Portrait Photo Cards and Data List cards.
+ * Keeps the Portrait Photo Card action link right-aligned on 'left' (and 'right')
+ * and centered when 'center' is explicitly chosen.
+ */
+export function getCardTextAlignStyles(
+  align?: 'left' | 'center' | 'right',
+): CardTextAlignStyles {
+  if (align === 'center') {
+    return {
+      align: 'center',
+      textClass: 'text-center',
+      itemsClass: 'items-center',
+      justifyClass: 'justify-center',
+      ctaJustifyClass: 'justify-center',
+      cssTextAlign: 'center',
+      cssJustifyContent: 'center',
+      cssCtaJustifyContent: 'center',
+    };
+  }
+  if (align === 'right') {
+    return {
+      align: 'right',
+      textClass: 'text-right',
+      itemsClass: 'items-end',
+      justifyClass: 'justify-end',
+      ctaJustifyClass: 'justify-end',
+      cssTextAlign: 'right',
+      cssJustifyContent: 'flex-end',
+      cssCtaJustifyContent: 'flex-end',
+    };
+  }
+  return {
+    align: 'left',
+    textClass: 'text-left',
+    itemsClass: 'items-start',
+    justifyClass: 'justify-start',
+    ctaJustifyClass: 'justify-end',
+    cssTextAlign: 'left',
+    cssJustifyContent: 'flex-start',
+    cssCtaJustifyContent: 'flex-end',
+  };
+}
+
+/**
+ * Returns the horizontal fade-to-transparent CSS mask gradient used on the
+ * Gradient Fade Banner Row card photo so it blends smoothly into any card surface.
+ */
+export function getGradientBannerMaskCss(): string {
+  return 'linear-gradient(to right, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 1) 54%, rgba(0, 0, 0, 0.48) 80%, rgba(0, 0, 0, 0) 100%)';
+}
+
+const IMAGE_LIKE_KEY_PATTERN = /(image|photo|portrait|avatar|logo|icon|banner|cover|thumb|url)$/i;
+
+const VERBOSE_KEY_PATTERN = /(bio|description|notes|summary|story|lore)$/i;
+
+/**
+ * Extracts detail items for Square Profile Grid and Gradient Fade Banner Row cards.
+ * Uses explicit `itemDetailFields` when configured; otherwise gracefully auto-picks
+ * up to `autoLimit` concise scalar fields (excluding id, image keys, and already-shown header keys)
+ * so the layout looks populated and balanced out of the box.
+ */
+export function getProfileCardDetailItems(
+  record: DataRecord,
+  detailSpec: string | undefined,
+  excludeKeys: Array<string | undefined>,
+  monetaryConfig?: MonetaryConfig,
+  autoLimit = 6,
+): ExtractedRowDetailItem[] {
+  const explicit = extractRowDetailItems(record, detailSpec, monetaryConfig);
+  if (String(detailSpec ?? '').trim()) {
+    return explicit;
+  }
+  const excluded = new Set(
+    excludeKeys
+      .map((k) => (k ?? '').trim())
+      .filter(Boolean)
+      .concat(['id']),
+  );
+  const shortKeys: string[] = [];
+  const secondaryKeys: string[] = [];
+  for (const key of Object.keys(record)) {
+    if (excluded.has(key) || IMAGE_LIKE_KEY_PATTERN.test(key)) continue;
+    const raw = record[key];
+    if (raw == null || typeof raw === 'object') continue;
+    const str = String(raw).trim();
+    if (!str || str.startsWith('asset:') || str.startsWith('data:') || str.startsWith('http')) {
+      continue;
+    }
+    const isInternalId = /Id$/i.test(key);
+    const isVerbose = VERBOSE_KEY_PATTERN.test(key) || str.length > 32;
+    if (isVerbose || isInternalId) {
+      secondaryKeys.push(key);
+    } else {
+      shortKeys.push(key);
+    }
+  }
+  const autoKeys = [...shortKeys, ...secondaryKeys].slice(0, autoLimit);
+  if (autoKeys.length === 0) return [];
+  return extractRowDetailItems(record, autoKeys.join(', '), monetaryConfig);
+}
+
+

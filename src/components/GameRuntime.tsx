@@ -52,15 +52,18 @@ import {
   getButtonHoverStyleVars,
   getButtonShapeRadius,
   getButtonSizeClasses,
+  getCardTextAlignStyles,
   getContrastTextColor,
   getFontSizeScale,
   getGlassStageBackdrop,
   getGlassSurfaceCssProps,
+  getGradientBannerMaskCss,
   getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getProfileCardDetailItems,
   getProjectThemes,
   getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
@@ -2202,6 +2205,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           p.imagePosition ?? (p.imageOrientation === 'landscape' ? 'center' : 'top'),
           'top',
         );
+        const textAlignCfg = getCardTextAlignStyles(p.textAlign);
+        const itemGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            : {};
         return (
           <div className={`grid w-full gap-4 ${gridCols} ${animClass}`} style={customStyle}>
             {items.map((item, idx) => {
@@ -2220,16 +2228,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   type="button"
                   data-testid="runtime-portrait-card"
                   data-hover-effect={effectiveHover}
+                  data-text-align={textAlignCfg.align}
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
                       backgroundColor: p.bgColor || theme.surfaceColor,
                       color: p.textColor || theme.textColor,
+                      ...itemGlass,
                       borderRadius: themeRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`group relative overflow-hidden rounded-2xl border text-left flex flex-col cursor-pointer ${
+                  className={`group relative overflow-hidden rounded-2xl border ${textAlignCfg.textClass} flex flex-col cursor-pointer ${
                     isDarkTheme ? 'border-slate-800/90' : 'border-slate-200/90'
                   } ${hoverClass}`}
                 >
@@ -2255,9 +2265,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       </span>
                     )}
                   </div>
-                  <div className="p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words">
+                  <div className={`p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
                     {(badge || metaText) && (
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] min-w-0">
+                      <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
                         {badge && (
                           <span
                             className="px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full truncate"
@@ -2272,14 +2282,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
                       </div>
                     )}
-                    <div className="text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
+                    <div className="w-full text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
                     {subtitle && (
-                      <p className="text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
+                      <p className="w-full text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
                     )}
                     {p.itemActionLabel !== '' && (
                       <div
                         data-testid="portrait-card-cta"
-                        className="mt-auto pt-2.5 w-full text-xs font-semibold flex items-center justify-end gap-1 min-w-0"
+                        className={`mt-auto pt-2.5 w-full text-xs font-semibold flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 min-w-0`}
                         style={{ color: theme.accentColor }}
                       >
                         <span className="truncate">{p.itemActionLabel || 'View Details'}</span>
@@ -2407,9 +2417,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       }
 
       const isPortraitCard = p.itemLayout === 'portrait_card';
+      const isProfileGrid = p.itemLayout === 'profile_grid';
+      const isGradientRow = p.itemLayout === 'gradient_row';
       const isCardGrid = p.itemLayout === 'card';
       const isCompact = p.itemLayout === 'compact';
-      const defaultCols = isPortraitCard ? 4 : isCardGrid ? 2 : 1;
+      const defaultCols = isPortraitCard ? 4 : isCardGrid || isProfileGrid ? 2 : 1;
       const cols = Math.max(1, Math.min(4, p.itemColumns ?? defaultCols));
       const listGridClass =
         cols === 1
@@ -2421,6 +2433,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
       const effectiveHover = p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none');
       const hoverClass = getHoverEffectClass(effectiveHover);
+      const textAlignCfg = getCardTextAlignStyles(p.textAlign);
 
       if (isPortraitCard) {
         const aspectClass =
@@ -2434,9 +2447,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           p.imagePosition ?? (p.imageOrientation === 'landscape' ? 'center' : 'top'),
           'top',
         );
+        const itemGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            : {};
 
         return (
-          <div className={`grid w-full gap-4 ${listGridClass} ${animClass}`} style={customStyle}>
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout="portrait_card"
+            className={`grid w-full gap-4 ${listGridClass} ${animClass}`}
+            style={customStyle}
+          >
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
               const subtitleKey = p.itemSubtitleKey?.trim();
@@ -2466,17 +2488,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   type="button"
                   data-testid="runtime-portrait-card"
                   data-hover-effect={effectiveHover}
+                  data-text-align={textAlignCfg.align}
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
                       backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
                       color: p.textColor || theme.textColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      ...itemGlass,
+                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
                       borderRadius: themeRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`group relative overflow-hidden rounded-2xl border text-left flex flex-col cursor-pointer ${hoverClass}`}
+                  className={`group relative overflow-hidden rounded-2xl border ${textAlignCfg.textClass} flex flex-col cursor-pointer ${hoverClass}`}
                 >
                   <div className={`relative w-full overflow-hidden bg-slate-900/40 shrink-0 ${aspectClass}`}>
                     {imgSrc ? (
@@ -2492,9 +2517,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       </div>
                     )}
                   </div>
-                  <div className="p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words">
+                  <div className={`p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
                     {(badgeText || metaText) && (
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] min-w-0">
+                      <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
                         {badgeText && (
                           <span
                             className="px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full truncate"
@@ -2509,14 +2534,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
                       </div>
                     )}
-                    <div className="text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
+                    <div className="w-full text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
                     {subtitle && (
-                      <p className="text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
+                      <p className="w-full text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
                     )}
                     {p.itemActionLabel !== '' && (
                       <div
                         data-testid="portrait-card-cta"
-                        className="mt-auto pt-2.5 w-full text-xs font-semibold flex items-center justify-end gap-1 min-w-0"
+                        className={`mt-auto pt-2.5 w-full text-xs font-semibold flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 min-w-0`}
                         style={{ color: theme.accentColor }}
                       >
                         <span className="truncate">{p.itemActionLabel || 'Select'}</span>
@@ -2525,6 +2550,300 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         </span>
                       </div>
                     )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+
+      if (isProfileGrid) {
+        const pFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const pPos = getImageObjectPositionCss(p.imagePosition, 'top');
+        const profileColsClass = cols === 1 ? 'grid-cols-1' : listGridClass;
+        const itemGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            : {};
+        return (
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout="profile_grid"
+            className={`grid w-full gap-4 ${profileColsClass} ${animClass}`}
+            style={customStyle}
+          >
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const headerInlineInfo = metaText || badgeText;
+              const detailItems = getProfileCardDetailItems(
+                item,
+                p.itemDetailFields,
+                [titleKey || 'name', subtitleKey, badgeKey, metaKey, imageKey],
+                project.monetaryConfig,
+                6,
+              );
+              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+              const cardRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, themeRadius, true);
+              const dividerColor = isDarkTheme ? 'rgba(255,255,255,0.32)' : 'rgba(15,23,42,0.22)';
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid="runtime-profile-grid-item"
+                  data-row-shape={p.itemRowShape ?? 'default'}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={
+                    {
+                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
+                      color: p.textColor || theme.textColor,
+                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      ...itemGlass,
+                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                      borderRadius: cardRadius,
+                      '--sc-hover-accent': theme.accentColor,
+                    } as React.CSSProperties
+                  }
+                  className={`group border p-4 flex flex-col gap-3 text-left transition-all shadow-xs overflow-hidden cursor-pointer ${hoverClass}`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 w-full">
+                    <div
+                      style={{ borderColor: isHighlighted ? theme.accentColor : themeBorder }}
+                      className="h-14 w-14 rounded-full overflow-hidden border-2 shrink-0 bg-slate-900/20 flex items-center justify-center text-sm font-bold"
+                    >
+                      {imgSrc ? (
+                        <SafeImage
+                          src={imgSrc}
+                          alt={title}
+                          style={{ objectFit: pFit, objectPosition: pPos }}
+                          className={`h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
+                        />
+                      ) : (
+                        <span className="opacity-45">{title.slice(0, 2).toUpperCase()}</span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                        <span className="text-base font-bold tracking-tight leading-snug truncate">
+                          {title}
+                        </span>
+                        {headerInlineInfo && (
+                          <span className="text-xs font-medium opacity-65 tabular-nums truncate">
+                            {headerInlineInfo}
+                          </span>
+                        )}
+                      </div>
+                      {subtitle && (
+                        <div className="mt-0.5 text-xs opacity-70 truncate">
+                          {subtitle}
+                        </div>
+                      )}
+                      {badgeText && metaText && (
+                        <div className="mt-1">
+                          <span
+                            className="inline-block px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px]"
+                            style={{
+                              backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
+                              color: theme.accentColor,
+                            }}
+                          >
+                            {badgeText}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="w-full border-t" style={{ borderColor: dividerColor }} />
+
+                  {detailItems.length > 0 && (
+                    <div
+                      data-testid="runtime-profile-grid-details"
+                      className="w-full grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs tabular-nums"
+                    >
+                      {detailItems.map((det) => (
+                        <div key={det.key} className="min-w-0 flex flex-col gap-0.5">
+                          <span className="text-[10px] uppercase tracking-wider opacity-55 truncate">
+                            {det.label}
+                          </span>
+                          <span className="font-semibold truncate">{det.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {p.itemActionLabel !== '' && (
+                    <div
+                      className="mt-auto pt-1 w-full flex items-center justify-end gap-1 text-xs font-semibold"
+                      style={{ color: theme.accentColor }}
+                    >
+                      <span className="truncate">{p.itemActionLabel || 'Select'}</span>
+                      <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
+                        →
+                      </span>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+
+      if (isGradientRow) {
+        const gFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const gPos = getImageObjectPositionCss(p.imagePosition, 'top');
+        const fadeMask = getGradientBannerMaskCss();
+        const itemGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            : {};
+        return (
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout="gradient_row"
+            className={`grid w-full gap-3 ${listGridClass} ${animClass}`}
+            style={customStyle}
+          >
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const headerInlineInfo = metaText || badgeText;
+              const detailItems = getProfileCardDetailItems(
+                item,
+                p.itemDetailFields,
+                [titleKey || 'name', subtitleKey, badgeKey, metaKey, imageKey],
+                project.monetaryConfig,
+                4,
+              );
+              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+              const bannerRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, themeRadius, true);
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid="runtime-gradient-row-item"
+                  data-row-shape={p.itemRowShape ?? 'default'}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={
+                    {
+                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
+                      color: p.textColor || theme.textColor,
+                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
+                      ...itemGlass,
+                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                      borderRadius: bannerRadius,
+                      '--sc-hover-accent': theme.accentColor,
+                    } as React.CSSProperties
+                  }
+                  className={`group relative overflow-hidden border flex items-stretch min-h-[100px] w-full text-left transition-all shadow-xs cursor-pointer ${hoverClass}`}
+                >
+                  {imgSrc && (
+                    <div
+                      data-testid="runtime-gradient-row-photo"
+                      className="relative w-[34%] min-w-[96px] max-w-[168px] shrink-0 overflow-hidden"
+                      style={{
+                        maskImage: fadeMask,
+                        WebkitMaskImage: fadeMask,
+                      }}
+                    >
+                      <SafeImage
+                        src={imgSrc}
+                        alt={title}
+                        style={{ objectFit: gFit, objectPosition: gPos }}
+                        className={`absolute inset-0 h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
+                      />
+                    </div>
+                  )}
+                  <div className="relative z-10 flex-1 min-w-0 py-3 pr-4 pl-2 sm:pl-3 flex flex-col justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
+                        <span className="text-base sm:text-lg font-bold tracking-tight leading-snug truncate">
+                          {title}
+                        </span>
+                        {headerInlineInfo && (
+                          <span className="text-xs sm:text-sm font-medium opacity-65 tabular-nums truncate">
+                            {headerInlineInfo}
+                          </span>
+                        )}
+                      </div>
+                      {subtitle && (
+                        <div className="mt-0.5 text-xs sm:text-sm opacity-70 truncate">
+                          {subtitle}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1 min-w-0">
+                      {detailItems.length > 0 ? (
+                        <div
+                          data-testid="runtime-gradient-row-details"
+                          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs tabular-nums min-w-0"
+                        >
+                          {detailItems.map((det) => (
+                            <span
+                              key={det.key}
+                              className="inline-flex items-baseline gap-1 min-w-0 max-w-[175px]"
+                            >
+                              <span className="opacity-60 shrink-0">{det.label}:</span>
+                              <span className="font-semibold opacity-90 truncate">{det.value}</span>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span />
+                      )}
+                      {p.itemActionLabel !== '' && (
+                        <span
+                          className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold"
+                          style={{ color: theme.accentColor }}
+                        >
+                          <span>{p.itemActionLabel || 'Select'}</span>
+                          <span className="sc-hover-cta-arrow" aria-hidden="true">
+                            →
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </button>
               );

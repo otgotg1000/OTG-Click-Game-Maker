@@ -53,14 +53,17 @@ import {
   getButtonHoverStyleVars,
   getButtonShapeRadius,
   getButtonSizeClasses,
+  getCardTextAlignStyles,
   getFontSizeScale,
   getGameScreenFrameConfig,
   getGlassSurfaceCssProps,
+  getGradientBannerMaskCss,
   getHoverEffectClass,
   getImageDisplayDimensions,
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getProfileCardDetailItems,
   getRowCornerRadiusCss,
   HOVER_ANIMATION_OPTIONS,
   isDarkGameTheme,
@@ -893,11 +896,13 @@ export function SceneEditor({
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
                   const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
                   const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const textAlignCfg = getCardTextAlignStyles(p.textAlign);
                   return (
                     <div
                       key={String(row.id ?? idx)}
                       data-testid="canvas-portrait-card"
-                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${hoverClass}`}
+                      data-text-align={textAlignCfg.align}
+                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
                     >
                       <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
                         {imgSrc && (
@@ -909,9 +914,9 @@ export function SceneEditor({
                           />
                         )}
                       </div>
-                      <div className="p-2 flex flex-col gap-1 flex-1">
+                      <div className={`p-2 flex flex-col gap-1 flex-1 ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
                         {(badge || meta) && (
-                          <div className="flex items-center gap-1 text-[9px]">
+                          <div className={`w-full flex items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
                             {badge && (
                               <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase truncate">
                                 {badge}
@@ -920,14 +925,14 @@ export function SceneEditor({
                             {meta && <span className="opacity-60 truncate">{meta}</span>}
                           </div>
                         )}
-                        <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="w-full text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
                           {label}
                         </div>
                         {subtitle && (
-                          <div className="text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
+                          <div className="w-full text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
                         )}
                         {p.itemActionLabel !== '' && (
-                          <div className="mt-auto pt-1 w-full flex items-center justify-end gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                          <div className={`mt-auto pt-1 w-full flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400`}>
                             <span>{p.itemActionLabel || 'View Details'}</span>
                             <span className="sc-hover-cta-arrow">→</span>
                           </div>
@@ -1181,8 +1186,11 @@ export function SceneEditor({
 
       if (w.type === 'data_list') {
         const isPortraitCard = p.itemLayout === 'portrait_card';
+        const isProfileGrid = p.itemLayout === 'profile_grid';
+        const isGradientRow = p.itemLayout === 'gradient_row';
         const isCardGrid = p.itemLayout === 'card';
         const isCompact = p.itemLayout === 'compact';
+        const textAlignCfg = getCardTextAlignStyles(p.textAlign);
         const lDims = getImageDisplayDimensions(
           p.imageOrientation,
           'list',
@@ -1200,14 +1208,17 @@ export function SceneEditor({
         const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
         const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(
           0,
-          isPortraitCard ? 4 : isCardGrid ? 2 : isCompact ? 3 : 2,
+          isPortraitCard ? 4 : isCardGrid || isProfileGrid ? 2 : isCompact ? 3 : 2,
         );
         const scale = Math.min(1, 56 / Math.max(lDims.widthPx, lDims.heightPx, 1));
         const thumbW = Math.max(24, Math.round(lDims.widthPx * scale));
         const thumbH = Math.max(24, Math.round(lDims.heightPx * scale));
         const lRadius = getImageRadiusCss(p.rounded, 'md');
         const lFit = getImageObjectFitCss(p.imageFit, 'cover');
-        const lPos = getImageObjectPositionCss(p.imagePosition ?? (isPortraitCard ? 'top' : 'center'), isPortraitCard ? 'top' : 'center');
+        const lPos = getImageObjectPositionCss(
+          p.imagePosition ?? (isPortraitCard || isProfileGrid || isGradientRow ? 'top' : 'center'),
+          isPortraitCard || isProfileGrid || isGradientRow ? 'top' : 'center',
+        );
         const titleKey = p.itemTitleKey || 'name';
         const subKey = p.itemSubtitleKey || '';
         const badgeKey = p.itemBadgeKey || '';
@@ -1216,11 +1227,15 @@ export function SceneEditor({
         const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none'));
         const layoutLabel = isPortraitCard
           ? 'Portrait Photo Card'
-          : isCardGrid
-            ? 'Card Grid'
-            : isCompact
-              ? 'Compact'
-              : 'Horizontal Row';
+          : isProfileGrid
+            ? 'Square Profile Grid'
+            : isGradientRow
+              ? 'Gradient Fade Banner Row'
+              : isCardGrid
+                ? 'Card Grid'
+                : isCompact
+                  ? 'Compact'
+                  : 'Horizontal Row';
 
         return (
           <div
@@ -1250,7 +1265,8 @@ export function SceneEditor({
                     <div
                       key={String(row.id ?? idx)}
                       data-testid="canvas-portrait-card"
-                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${hoverClass}`}
+                      data-text-align={textAlignCfg.align}
+                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
                     >
                       <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
                         {imgSrc && (
@@ -1263,9 +1279,9 @@ export function SceneEditor({
                           />
                         )}
                       </div>
-                      <div className="p-2 flex flex-col gap-1 flex-1">
+                      <div className={`p-2 flex flex-col gap-1 flex-1 ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
                         {(badge || meta) && (
-                          <div className="flex items-center gap-1 text-[9px]">
+                          <div className={`w-full flex items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
                             {badge && (
                               <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase truncate">
                                 {badge}
@@ -1274,16 +1290,171 @@ export function SceneEditor({
                             {meta && <span className="opacity-60 truncate">{meta}</span>}
                           </div>
                         )}
-                        <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="w-full text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
                           {title}
                         </div>
                         {subtitle && (
-                          <div className="text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
+                          <div className="w-full text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
                         )}
                         {p.itemActionLabel !== '' && (
-                          <div className="mt-auto pt-1 w-full flex items-center justify-end gap-1 text-right min-w-0 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                          <div className={`mt-auto pt-1 w-full flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 min-w-0 text-[10px] font-semibold text-blue-600 dark:text-blue-400`}>
                             <span className="truncate">{p.itemActionLabel || 'Select'}</span>
                             <span className="sc-hover-cta-arrow shrink-0">→</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isProfileGrid ? (
+              <div className="grid grid-cols-2 gap-2">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const headerInlineInfo = meta || badge;
+                  const detailItems = getProfileCardDetailItems(
+                    row,
+                    p.itemDetailFields,
+                    [titleKey, subKey, badgeKey, metaKey, imgKey],
+                    project.monetaryConfig,
+                    6,
+                  );
+                  const cardRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '12px', true);
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-profile-grid-item"
+                      data-row-shape={p.itemRowShape ?? 'default'}
+                      style={{ borderRadius: cardRadius }}
+                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="h-10 w-10 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold">
+                          {imgSrc ? (
+                            <SafeImage
+                              src={imgSrc}
+                              alt={title}
+                              data-testid="canvas-list-thumb"
+                              style={{ objectFit: lFit, objectPosition: lPos }}
+                              className="h-full w-full sc-hover-img"
+                            />
+                          ) : (
+                            title.slice(0, 2).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-1.5 min-w-0">
+                            <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {title}
+                            </span>
+                            {headerInlineInfo && (
+                              <span className="text-[9px] text-slate-500 dark:text-slate-400 truncate shrink-0">
+                                {headerInlineInfo}
+                              </span>
+                            )}
+                          </div>
+                          {subtitle && (
+                            <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                              {subtitle}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="w-full border-t border-slate-300 dark:border-slate-700" />
+                      {detailItems.length > 0 && (
+                        <div
+                          data-testid="canvas-profile-grid-details"
+                          className="grid grid-cols-2 gap-x-2 gap-y-1 text-[9.5px] tabular-nums"
+                        >
+                          {detailItems.map((det) => (
+                            <div key={det.key} className="min-w-0 truncate">
+                              <span className="text-slate-500 dark:text-slate-400">{det.label}: </span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-100">{det.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isGradientRow ? (
+              <div className="space-y-1.5">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const headerInlineInfo = meta || badge;
+                  const detailItems = getProfileCardDetailItems(
+                    row,
+                    p.itemDetailFields,
+                    [titleKey, subKey, badgeKey, metaKey, imgKey],
+                    project.monetaryConfig,
+                    4,
+                  );
+                  const bannerRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '10px', true);
+                  const fadeMask = getGradientBannerMaskCss();
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-gradient-row-item"
+                      data-row-shape={p.itemRowShape ?? 'default'}
+                      style={{ borderRadius: bannerRadius }}
+                      className={`relative overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-stretch min-h-[68px] ${hoverClass}`}
+                    >
+                      {imgSrc && (
+                        <div
+                          className="relative w-20 shrink-0 overflow-hidden"
+                          style={{
+                            maskImage: fadeMask,
+                            WebkitMaskImage: fadeMask,
+                          }}
+                        >
+                          <SafeImage
+                            src={imgSrc}
+                            alt={title}
+                            data-testid="canvas-list-thumb"
+                            style={{ objectFit: lFit, objectPosition: lPos }}
+                            className="absolute inset-0 h-full w-full sc-hover-img"
+                          />
+                        </div>
+                      )}
+                      <div className="relative z-10 flex-1 min-w-0 py-2 pr-2.5 pl-1.5 flex flex-col justify-between gap-1">
+                        <div className="min-w-0">
+                          <div className="flex items-baseline gap-1.5 min-w-0">
+                            <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {title}
+                            </span>
+                            {headerInlineInfo && (
+                              <span className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate shrink-0">
+                                {headerInlineInfo}
+                              </span>
+                            )}
+                          </div>
+                          {subtitle && (
+                            <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                              {subtitle}
+                            </div>
+                          )}
+                        </div>
+                        {detailItems.length > 0 && (
+                          <div
+                            data-testid="canvas-gradient-row-details"
+                            className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[9px] text-slate-500 dark:text-slate-400 tabular-nums"
+                          >
+                            {detailItems.map((det) => (
+                              <span key={det.key} className="truncate">
+                                {det.label}: <strong className="text-slate-800 dark:text-slate-200">{det.value}</strong>
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>
@@ -5529,6 +5700,36 @@ export function SceneEditor({
                                       />
                                     </div>
                                   </div>
+                                  <div>
+                                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                      Card Text Align
+                                    </label>
+                                    <div className="grid grid-cols-3 gap-1">
+                                      {(['left', 'center', 'right'] as const).map((al) => {
+                                        const active = (selectedWidget.props.textAlign ?? 'left') === al;
+                                        return (
+                                          <button
+                                            key={al}
+                                            type="button"
+                                            data-testid={`insp-grid-portrait-align-${al}`}
+                                            onClick={() =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, textAlign: al },
+                                              }))
+                                            }
+                                            className={`px-2 py-1 rounded-md border text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                                              active
+                                                ? 'border-blue-500 bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                                                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                            }`}
+                                          >
+                                            {al}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
                                 </div>
                               )}
 
@@ -5699,7 +5900,9 @@ export function SceneEditor({
                                         | 'row'
                                         | 'card'
                                         | 'compact'
-                                        | 'portrait_card';
+                                        | 'portrait_card'
+                                        | 'profile_grid'
+                                        | 'gradient_row';
                                       updateSelectedWidget((w) => ({
                                         ...w,
                                         props: {
@@ -5715,19 +5918,24 @@ export function SceneEditor({
                                                 imagePosition: w.props.imagePosition ?? 'top',
                                                 hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
                                               }
-                                            : nextLayout === 'card'
+                                            : nextLayout === 'card' || nextLayout === 'profile_grid'
                                               ? {
                                                   itemColumns:
                                                     !w.props.itemColumns || w.props.itemColumns < 2
                                                       ? 2
                                                       : w.props.itemColumns,
+                                                  ...(nextLayout === 'profile_grid'
+                                                    ? { imagePosition: w.props.imagePosition ?? 'top' }
+                                                    : {}),
                                                 }
-                                              : {
-                                                  itemColumns:
-                                                    w.props.itemColumns === 4 || !w.props.itemColumns
-                                                      ? 1
-                                                      : w.props.itemColumns,
-                                                }),
+                                              : nextLayout === 'gradient_row'
+                                                ? {
+                                                    itemColumns: 1,
+                                                    imagePosition: w.props.imagePosition ?? 'top',
+                                                  }
+                                                : {
+                                                    itemColumns: 1,
+                                                  }),
                                         },
                                       }));
                                     }}
@@ -5735,6 +5943,8 @@ export function SceneEditor({
                                   >
                                     <option value="row">Horizontal Row</option>
                                     <option value="portrait_card">Portrait Photo Card (Showcase)</option>
+                                    <option value="profile_grid">Square Profile Grid (Avatar + Stats)</option>
+                                    <option value="gradient_row">Gradient Fade Banner Row</option>
                                     <option value="card">Card Grid</option>
                                     <option value="compact">Compact</option>
                                   </select>
@@ -5772,6 +5982,39 @@ export function SceneEditor({
                                   </select>
                                 </div>
                               </div>
+
+                              {selectedWidget.props.itemLayout === 'portrait_card' && (
+                                <div>
+                                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Portrait Card Text Align
+                                  </label>
+                                  <div className="grid grid-cols-3 gap-1.5">
+                                    {(['left', 'center', 'right'] as const).map((al) => {
+                                      const active = (selectedWidget.props.textAlign ?? 'left') === al;
+                                      return (
+                                        <button
+                                          key={al}
+                                          type="button"
+                                          data-testid={`insp-portrait-align-${al}`}
+                                          onClick={() =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, textAlign: al },
+                                            }))
+                                          }
+                                          className={`px-2 py-1.5 rounded-lg border text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                                            active
+                                              ? 'border-blue-500 bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                          }`}
+                                        >
+                                          {al}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
 
                               <div className="grid grid-cols-3 gap-2">
                                 <div>
