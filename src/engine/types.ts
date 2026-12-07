@@ -170,6 +170,7 @@ export interface ExportPolishConfig {
   aspectRatioMode: 'responsive' | '16:9' | '4:3' | '9:16';
   hapticFeedback?: boolean;
   lockPinchZoom?: boolean;
+  confirmExitOnBack?: boolean;
 }
 
 export interface OfflineProgressConfig {
@@ -315,6 +316,7 @@ export interface JukeboxTrackDef {
 export interface WidgetProps {
   // Per-widget custom appearance (supported across all widgets & containers)
   bgColor?: string;
+  bgOpacity?: number; // 0..100 background/underlay opacity (default 100)
   textColor?: string;
   fontFamily?: FontFamilyOption | '';
   opacity?: number; // 0..100 (default 100)
@@ -370,6 +372,8 @@ export interface WidgetProps {
   // Button
   label?: string;
   buttonVariant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  buttonSize?: 'sm' | 'md' | 'lg';
+  buttonShape?: 'theme' | 'square' | 'rounded' | 'pill';
   fullWidth?: boolean;
   cooldownSec?: number;
   disabledHint?: string;
@@ -412,6 +416,9 @@ export interface WidgetProps {
   dataSource?: string;
   filterKey?: string;
   filterEqualsExpr?: string;
+  clickNavigateSceneId?: string;
+  clickSaveToVariable?: string;
+  clickSaveField?: string;
   itemLayout?: 'card' | 'row' | 'compact' | 'portrait_card';
   itemColumns?: number;
   itemTitleKey?: string;

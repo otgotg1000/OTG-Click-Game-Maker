@@ -44,10 +44,13 @@ import {
 import { ARTWORK_GALLERY } from '../engine/assets';
 import { HotspotVisualEditor } from './HotspotVisualEditor';
 import {
+  applyBackgroundOpacity,
   copyEventToTarget,
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
   getArrayFieldKeys,
+  getButtonShapeRadius,
+  getButtonSizeClasses,
   getFontSizeScale,
   getGameScreenFrameConfig,
   getHoverEffectClass,
@@ -65,6 +68,7 @@ import {
   computeSceneFlowGraph,
   duplicateWidgetInTree,
   findWidgetById,
+  flattenWidgets,
   insertWidgetIntoTree,
   moveWidgetByDrag,
   moveWidgetInTree,
@@ -159,6 +163,7 @@ export function SceneEditor({
   const [confirmDeleteSceneId, setConfirmDeleteSceneId] = useState<string | null>(null);
   const [devicePreview, setDevicePreview] = useState<DevicePreviewMode>('desktop');
   const [cleanPreview, setCleanPreview] = useState(false);
+  const [autoLinkParentKey, setAutoLinkParentKey] = useState('');
 
   useEffect(() => {
     if (!externalJump) return;
@@ -477,7 +482,9 @@ export function SceneEditor({
         lg: '0 14px 30px -6px rgba(15,23,42,0.26)',
       };
       return {
-        ...(p.bgColor ? { backgroundColor: p.bgColor } : {}),
+        ...(p.bgColor
+          ? { backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity) }
+          : {}),
         ...(p.textColor ? { color: p.textColor } : {}),
         ...(p.fontFamily ? { fontFamily: `"${p.fontFamily}", sans-serif` } : {}),
         ...(p.opacity != null && p.opacity < 100
@@ -502,20 +509,51 @@ export function SceneEditor({
 
     const customStyle = getCustomPreviewStyle();
 
+    const getContainerUnderlayStyle = (
+      p: SceneWidget['props'],
+      defaultSurface: 'transparent' | 'white' = 'transparent',
+    ): React.CSSProperties => {
+      if (p.bgColor) {
+        return { backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity) };
+      }
+      const effSurface = p.surface ?? defaultSurface;
+      if (effSurface === 'transparent' && p.bgOpacity != null && p.bgOpacity < 100) {
+        return { backgroundColor: applyBackgroundOpacity(project.theme?.surfaceColor || '#ffffff', p.bgOpacity) };
+      }
+      if (p.bgOpacity != null && p.bgOpacity < 100) {
+        const baseColor =
+          effSurface === 'dark'
+            ? '#0f172a'
+            : effSurface === 'subtle'
+              ? '#f1f5f9'
+              : project.theme?.surfaceColor || '#ffffff';
+        return { backgroundColor: applyBackgroundOpacity(baseColor, p.bgOpacity) };
+      }
+      return {};
+    };
+
     const renderBody = () => {
       const p = w.props;
 
       if (w.type === 'vbox' || w.type === 'panel') {
+        const underlayStyle = getContainerUnderlayStyle(p, w.type === 'panel' ? 'white' : 'transparent');
         return (
           <div
             className={`flex flex-col rounded-lg ${
-              w.type === 'panel' || p.surface === 'white'
-                ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
-                : p.surface === 'subtle'
-                  ? 'bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800'
-                  : 'bg-slate-50/40 dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700'
+              p.surface === 'dark'
+                ? 'bg-slate-900 text-white border border-slate-700'
+                : w.type === 'panel' || p.surface === 'white'
+                  ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                  : p.surface === 'subtle'
+                    ? 'bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800'
+                    : 'bg-slate-50/40 dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700'
             }`}
-            style={{ gap: p.gap ?? 10, padding: Math.max(10, p.padding ?? 12), ...customStyle }}
+            style={{
+              gap: p.gap ?? 10,
+              padding: Math.max(10, p.padding ?? 12),
+              ...underlayStyle,
+              ...customStyle,
+            }}
           >
             {(w.children ?? []).length === 0 ? (
               <div className="text-[11px] text-slate-400 text-center py-3">
@@ -529,18 +567,24 @@ export function SceneEditor({
       }
 
       if (w.type === 'hbox') {
+        const underlayStyle = getContainerUnderlayStyle(p, 'transparent');
         return (
           <div
             className={`flex flex-wrap items-center rounded-lg ${
-              p.surface === 'white'
-                ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
-                : 'bg-slate-50/40 dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700'
+              p.surface === 'dark'
+                ? 'bg-slate-900 text-white border border-slate-700'
+                : p.surface === 'white'
+                  ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                  : p.surface === 'subtle'
+                    ? 'bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800'
+                    : 'bg-slate-50/40 dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700'
             }`}
             style={{
               gap: p.gap ?? 10,
               padding: Math.max(8, p.padding ?? 10),
               justifyContent:
                 p.justify === 'between' ? 'space-between' : p.justify === 'center' ? 'center' : 'flex-start',
+              ...underlayStyle,
               ...customStyle,
             }}
           >
@@ -559,12 +603,13 @@ export function SceneEditor({
 
       if (w.type === 'grid') {
         const cols = p.columns ?? 2;
+        const underlayStyle = getContainerUnderlayStyle(p, 'transparent');
         return (
           <div
             className={`grid rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-2.5 ${
               cols === 3 ? 'grid-cols-1 md:grid-cols-3' : cols === 4 ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-1 md:grid-cols-2'
             }`}
-            style={{ gap: p.gap ?? 12, ...customStyle }}
+            style={{ gap: p.gap ?? 12, ...underlayStyle, ...customStyle }}
           >
             {(w.children ?? []).length === 0 ? (
               <div className="col-span-full text-[11px] text-slate-400 text-center py-3">
@@ -702,10 +747,14 @@ export function SceneEditor({
               : p.buttonVariant === 'ghost'
                 ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200'
                 : 'bg-blue-600 text-white';
+        const sizeCls = getButtonSizeClasses(p.buttonSize);
+        const btnRadius = getButtonShapeRadius(p.buttonShape, '8px');
         return (
           <div
-            className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-xs font-semibold ${btnCls}`}
-            style={customStyle}
+            className={`inline-flex items-center justify-center font-semibold ${sizeCls} ${
+              p.fullWidth ? 'w-full' : ''
+            } ${btnCls}`}
+            style={{ borderRadius: btnRadius, ...customStyle }}
           >
             {p.label || 'Button'}
           </div>
@@ -3233,6 +3282,87 @@ export function SceneEditor({
                       </div>
                     </div>
 
+                    {(selectedWidget.type === 'vbox' ||
+                      selectedWidget.type === 'hbox' ||
+                      selectedWidget.type === 'panel' ||
+                      selectedWidget.type === 'grid' ||
+                      selectedWidget.type === 'scroll_box') && (
+                      <div className="space-y-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5">
+                        <div>
+                          <label
+                            htmlFor="insp-container-surface"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                          >
+                            Background / Underlay Style
+                          </label>
+                          <select
+                            id="insp-container-surface"
+                            data-testid="insp-container-surface"
+                            value={selectedWidget.props.surface ?? (selectedWidget.type === 'panel' || selectedWidget.type === 'scroll_box' ? 'white' : 'transparent')}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  surface: e.target.value as 'transparent' | 'white' | 'subtle' | 'dark',
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="transparent">Transparent (None)</option>
+                            <option value="white">Theme Surface / Card</option>
+                            <option value="subtle">Subtle Tinted Panel</option>
+                            <option value="dark">Dark Underlay</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              htmlFor="insp-bg-opacity"
+                              className="font-semibold text-slate-700 dark:text-slate-300"
+                            >
+                              Background / Underlay Opacity
+                            </label>
+                            <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                              {selectedWidget.props.bgOpacity ?? 100}%
+                            </span>
+                          </div>
+                          <input
+                            id="insp-bg-opacity"
+                            data-testid="insp-bg-opacity"
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={selectedWidget.props.bgOpacity ?? 100}
+                            onChange={(e) => {
+                              const nextOp = Number(e.target.value);
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  bgOpacity: nextOp,
+                                  // If container had no surface and no custom bgColor, switch to Theme Surface so transparency is immediately visible
+                                  ...(!w.props.bgColor &&
+                                  (!w.props.surface || w.props.surface === 'transparent') &&
+                                  nextOp > 0 &&
+                                  nextOp < 100
+                                    ? { surface: 'white' as const }
+                                    : {}),
+                                },
+                              }));
+                            }}
+                            className="w-full accent-blue-600 cursor-pointer"
+                          />
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            Fades only the container&apos;s background/underlay — child text &amp; buttons stay 100% crisp.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
                     {selectedWidget.type === 'grid' && (
                       <div>
                         <label className="block text-slate-600 dark:text-slate-400 mb-1">Grid Columns</label>
@@ -3636,12 +3766,85 @@ export function SceneEditor({
                         }
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
                       >
-                        <option value="primary">Primary Blue</option>
+                        <option value="primary">Primary Accent</option>
                         <option value="secondary">Secondary Outline</option>
                         <option value="danger">Danger Red</option>
                         <option value="ghost">Subtle Neutral</option>
                       </select>
                     </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          htmlFor="insp-btn-size"
+                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Button Size
+                        </label>
+                        <select
+                          id="insp-btn-size"
+                          data-testid="insp-btn-size"
+                          value={selectedWidget.props.buttonSize ?? 'md'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                buttonSize: e.target.value as 'sm' | 'md' | 'lg',
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="sm">Small</option>
+                          <option value="md">Medium (Default)</option>
+                          <option value="lg">Large</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="insp-btn-shape"
+                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Button Shape
+                        </label>
+                        <select
+                          id="insp-btn-shape"
+                          data-testid="insp-btn-shape"
+                          value={selectedWidget.props.buttonShape ?? 'theme'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                buttonShape: e.target.value as 'theme' | 'square' | 'rounded' | 'pill',
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="theme">Theme Default</option>
+                          <option value="square">Square (Sharp)</option>
+                          <option value="rounded">Rounded</option>
+                          <option value="pill">Pill (Full Round)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.props.fullWidth)}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, fullWidth: e.target.checked },
+                          }))
+                        }
+                        className="accent-blue-600"
+                      />
+                      Full Width Button
+                    </label>
 
                     {/* Button Click Cooldown */}
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
@@ -4085,8 +4288,37 @@ export function SceneEditor({
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
                       />
                     </div>
+                    {selectedWidget.type === 'input' && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Placeholder Text
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedWidget.props.placeholder ?? ''}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, placeholder: e.target.value } }))
+                          }
+                          placeholder="Enter text..."
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                    )}
                     <div>
-                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Bind to Data Path</label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                          Bind to Data Path
+                        </label>
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="path"
+                          label="Pick Var"
+                          onInsert={(path) =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, bindPath: path } }))
+                          }
+                        />
+                      </div>
                       <input
                         type="text"
                         value={selectedWidget.props.bindPath ?? ''}
@@ -4097,6 +4329,132 @@ export function SceneEditor({
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono"
                       />
                     </div>
+
+                    {selectedWidget.type === 'radio_group' && (
+                      <div>
+                        <label
+                          htmlFor="insp-radio-direction"
+                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Radio Layout Direction
+                        </label>
+                        <select
+                          id="insp-radio-direction"
+                          value={selectedWidget.props.radioDirection ?? 'horizontal'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                radioDirection: e.target.value as 'horizontal' | 'vertical',
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="horizontal">Horizontal (Row)</option>
+                          <option value="vertical">Vertical (Stacked)</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {(selectedWidget.type === 'radio_group' || selectedWidget.type === 'select') && (
+                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            {selectedWidget.type === 'radio_group' ? 'Radio Choices' : 'Dropdown Options'}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="insp-add-radio-option"
+                            onClick={() => {
+                              const existing = selectedWidget.props.options ?? [];
+                              const nextIdx = existing.length + 1;
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  options: [
+                                    ...(w.props.options ?? []),
+                                    { label: `Choice ${nextIdx}`, value: `choice_${nextIdx}` },
+                                  ],
+                                },
+                              }));
+                            }}
+                            className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                          >
+                            + Add Choice
+                          </button>
+                        </div>
+
+                        {(selectedWidget.props.options ?? []).length === 0 ? (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            No choices yet. Click &ldquo;+ Add Choice&rdquo; to add one.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {(selectedWidget.props.options ?? []).map((opt, idx) => (
+                              <div
+                                key={`opt-${idx}`}
+                                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 space-y-1.5"
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    data-testid={`insp-radio-opt-label-${idx}`}
+                                    aria-label={`Choice ${idx + 1} label`}
+                                    value={opt.label}
+                                    onChange={(e) => {
+                                      const nextLabel = e.target.value;
+                                      const next = [...(selectedWidget.props.options ?? [])];
+                                      next[idx] = { ...opt, label: nextLabel };
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, options: next },
+                                      }));
+                                    }}
+                                    placeholder="Display label"
+                                    className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-medium"
+                                  />
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove choice ${idx + 1}`}
+                                    onClick={() => {
+                                      const next = (selectedWidget.props.options ?? []).filter(
+                                        (_, i) => i !== idx,
+                                      );
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, options: next },
+                                      }));
+                                    }}
+                                    className="text-slate-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  data-testid={`insp-radio-opt-value-${idx}`}
+                                  aria-label={`Choice ${idx + 1} saved value`}
+                                  value={opt.value}
+                                  onChange={(e) => {
+                                    const next = [...(selectedWidget.props.options ?? [])];
+                                    next[idx] = { ...opt, value: e.target.value };
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, options: next },
+                                    }));
+                                  }}
+                                  placeholder="Saved value (e.g. easy)"
+                                  className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -4929,6 +5287,444 @@ export function SceneEditor({
                               </div>
                             </>
                           )}
+
+                          {/* Beginner-Friendly Quick Action & Cross-Scene Group -> Member Linking */}
+                          {(() => {
+                            const otherLists: Array<{
+                              key: string;
+                              sceneId: string;
+                              sceneName: string;
+                              widgetId: string;
+                              widgetName: string;
+                              dataSource: string;
+                              clickSaveToVariable?: string;
+                            }> = [];
+                            for (const sc of project.scenes) {
+                              for (const fw of flattenWidgets(sc.widgets)) {
+                                if (
+                                  (fw.type === 'data_list' || fw.type === 'item_grid') &&
+                                  fw.id !== selectedWidget.id
+                                ) {
+                                  otherLists.push({
+                                    key: `${sc.id}::${fw.id}`,
+                                    sceneId: sc.id,
+                                    sceneName: sc.name,
+                                    widgetId: fw.id,
+                                    widgetName: fw.name,
+                                    dataSource: fw.props.dataSource || '',
+                                    clickSaveToVariable: fw.props.clickSaveToVariable,
+                                  });
+                                }
+                              }
+                            }
+
+                            const allVarNames = Array.from(
+                              new Set([
+                                ...Object.keys(project.data.variables),
+                                ...otherLists
+                                  .map((l) => (l.clickSaveToVariable || '').trim())
+                                  .filter(Boolean),
+                              ]),
+                            );
+
+                            const thisArraySlug = (selectedWidget.props.dataSource ?? 'item')
+                              .replace(/^arrays\./, '')
+                              .replace(/[^a-zA-Z0-9_]/g, '_');
+
+                            const guessMemberMatchField = (
+                              parentSource: string,
+                              fields: string[],
+                            ): string => {
+                              const parentBase = parentSource
+                                .replace(/^arrays\./, '')
+                                .replace(/s$/i, '')
+                                .toLowerCase();
+                              const exactMatch = fields.find(
+                                (f) =>
+                                  f.toLowerCase() === `${parentBase}id` ||
+                                  f.toLowerCase() === `${parentBase}_id` ||
+                                  f.toLowerCase() === parentBase,
+                              );
+                              if (exactMatch) return exactMatch;
+                              const commonMatch = fields.find((f) =>
+                                /^(groupId|group_id|group|teamId|team_id|team|categoryId|category|parentId|parent_id)$/i.test(
+                                  f,
+                                ),
+                              );
+                              return commonMatch ?? fields.find((f) => f !== 'id') ?? fields[0] ?? 'groupId';
+                            };
+
+                            const effectiveParentKey =
+                              autoLinkParentKey && otherLists.some((l) => l.key === autoLinkParentKey)
+                                ? autoLinkParentKey
+                                : otherLists[0]?.key ?? '';
+
+                            const handleAutoLinkParent = () => {
+                              const chosen = otherLists.find((l) => l.key === effectiveParentKey);
+                              if (!chosen) return;
+                              const parentSlug = (chosen.dataSource || chosen.widgetName)
+                                .replace(/^arrays\./, '')
+                                .replace(/[^a-zA-Z0-9_]/g, '_');
+                              const varName =
+                                (chosen.clickSaveToVariable || '').trim() ||
+                                `selected_${parentSlug}_id`;
+                              const matchField =
+                                (selectedWidget.props.filterKey || '').trim() ||
+                                guessMemberMatchField(chosen.dataSource, boundFieldKeys);
+
+                              onUpdateProject((prev) => ({
+                                ...prev,
+                                data: {
+                                  ...prev.data,
+                                  variables: {
+                                    ...prev.data.variables,
+                                    ...(varName in prev.data.variables ? {} : { [varName]: '' }),
+                                  },
+                                },
+                                scenes: prev.scenes.map((sc) => {
+                                  let nextWidgets = sc.widgets;
+                                  if (sc.id === chosen.sceneId) {
+                                    nextWidgets = updateWidgetInTree(
+                                      nextWidgets,
+                                      chosen.widgetId,
+                                      (pw) => ({
+                                        ...pw,
+                                        props: {
+                                          ...pw.props,
+                                          clickNavigateSceneId: activeScene.id,
+                                          clickSaveToVariable: varName,
+                                          clickSaveField: pw.props.clickSaveField || 'id',
+                                        },
+                                      }),
+                                    );
+                                  }
+                                  if (sc.id === activeScene.id) {
+                                    nextWidgets = updateWidgetInTree(
+                                      nextWidgets,
+                                      selectedWidget.id,
+                                      (cw) => ({
+                                        ...cw,
+                                        props: {
+                                          ...cw.props,
+                                          filterKey: matchField,
+                                          filterEqualsExpr: `{{variables.${varName}}}`,
+                                        },
+                                      }),
+                                    );
+                                  }
+                                  return { ...sc, widgets: nextWidgets };
+                                }),
+                              }));
+                              showToast(
+                                `Linked! Clicking "${chosen.widgetName}" opens "${activeScene.name}" and shows only items where ${matchField} matches.`,
+                              );
+                            };
+
+                            return (
+                              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                {/* 1. When an Item is Clicked (Parent List Setup) */}
+                                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5 space-y-2">
+                                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                                    When an Item is Clicked (Quick Link)
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor="insp-list-click-scene"
+                                      className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                    >
+                                      Open Scene on Click
+                                    </label>
+                                    <select
+                                      id="insp-list-click-scene"
+                                      data-testid="insp-list-click-scene"
+                                      value={selectedWidget.props.clickNavigateSceneId ?? ''}
+                                      onChange={(e) => {
+                                        const nextSceneId = e.target.value || undefined;
+                                        const defaultVar =
+                                          selectedWidget.props.clickSaveToVariable ||
+                                          (nextSceneId ? `selected_${thisArraySlug}_id` : undefined);
+                                        if (defaultVar && !(defaultVar in project.data.variables)) {
+                                          onUpdateProject((prev) => ({
+                                            ...prev,
+                                            data: {
+                                              ...prev.data,
+                                              variables: {
+                                                ...prev.data.variables,
+                                                [defaultVar]: '',
+                                              },
+                                            },
+                                          }));
+                                        }
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            clickNavigateSceneId: nextSceneId,
+                                            clickSaveToVariable: defaultVar,
+                                            clickSaveField: w.props.clickSaveField || 'id',
+                                          },
+                                        }));
+                                      }}
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                    >
+                                      <option value="">Stay on current scene (Event Sheet only)</option>
+                                      {project.scenes.map((sc) => (
+                                        <option key={sc.id} value={sc.id}>
+                                          Go to: {sc.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label
+                                        htmlFor="insp-list-click-field"
+                                        className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                      >
+                                        Save Item Field
+                                      </label>
+                                      <select
+                                        id="insp-list-click-field"
+                                        data-testid="insp-list-click-field"
+                                        value={selectedWidget.props.clickSaveField ?? 'id'}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, clickSaveField: e.target.value },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                                      >
+                                        {(boundFieldKeys.length > 0 ? boundFieldKeys : ['id', 'name']).map(
+                                          (fk) => (
+                                            <option key={fk} value={fk}>
+                                              {fk}
+                                            </option>
+                                          ),
+                                        )}
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label
+                                        htmlFor="insp-list-click-var"
+                                        className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                      >
+                                        Into Variable
+                                      </label>
+                                      <input
+                                        id="insp-list-click-var"
+                                        data-testid="insp-list-click-var"
+                                        type="text"
+                                        placeholder="e.g. selectedGroupId"
+                                        value={selectedWidget.props.clickSaveToVariable ?? ''}
+                                        onChange={(e) => {
+                                          const cleanVar = e.target.value.replace(/[^a-zA-Z0-9_]/g, '');
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: {
+                                              ...w.props,
+                                              clickSaveToVariable: cleanVar || undefined,
+                                            },
+                                          }));
+                                        }}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                                      />
+                                    </div>
+                                  </div>
+                                  {selectedWidget.props.clickNavigateSceneId && (
+                                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                      Clicking any item saves its{' '}
+                                      <code className="font-mono">{selectedWidget.props.clickSaveField || 'id'}</code>{' '}
+                                      to{' '}
+                                      <code className="font-mono">
+                                        variables.{selectedWidget.props.clickSaveToVariable || `selected_${thisArraySlug}_id`}
+                                      </code>{' '}
+                                      and opens{' '}
+                                      <strong>
+                                        {project.scenes.find((s) => s.id === selectedWidget.props.clickNavigateSceneId)?.name}
+                                      </strong>
+                                      .
+                                    </p>
+                                  )}
+                                </div>
+
+                                {/* 2. Show Only Matching Items (Child / Member List Filter) */}
+                                <div className="rounded-lg border border-blue-200 dark:border-blue-900/70 bg-blue-50/50 dark:bg-blue-950/30 p-2.5 space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-bold uppercase tracking-wide text-blue-800 dark:text-blue-300">
+                                      Show Only Matching Items (Filter)
+                                    </span>
+                                    {(selectedWidget.props.filterKey ||
+                                      selectedWidget.props.filterEqualsExpr) && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: {
+                                              ...w.props,
+                                              filterKey: undefined,
+                                              filterEqualsExpr: undefined,
+                                            },
+                                          }))
+                                        }
+                                        className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                      >
+                                        Show All
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {otherLists.length > 0 && (
+                                    <div className="rounded-md border border-blue-200/80 dark:border-blue-800/70 bg-white dark:bg-slate-900 p-2 space-y-1.5">
+                                      <label
+                                        htmlFor="insp-auto-link-parent"
+                                        className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                      >
+                                        Easy Setup: Link from a Group/Category List
+                                      </label>
+                                      <select
+                                        id="insp-auto-link-parent"
+                                        data-testid="insp-auto-link-parent"
+                                        value={effectiveParentKey}
+                                        onChange={(e) => setAutoLinkParentKey(e.target.value)}
+                                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]"
+                                      >
+                                        {otherLists.map((ol) => (
+                                          <option key={ol.key} value={ol.key}>
+                                            {ol.sceneName} → {ol.widgetName} ({ol.dataSource || 'no array'})
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        data-testid="insp-auto-link-btn"
+                                        onClick={handleAutoLinkParent}
+                                        className="w-full rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold px-2.5 py-1.5 cursor-pointer transition-colors"
+                                      >
+                                        Auto-Link Both Lists (1 Click)
+                                      </button>
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                        Automatically makes clicking a group in that list open this scene and filter to only its matching members.
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label
+                                        htmlFor="insp-list-filter-key"
+                                        className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                      >
+                                        Item Field to Match
+                                      </label>
+                                      <select
+                                        id="insp-list-filter-key"
+                                        data-testid="insp-list-filter-key"
+                                        value={selectedWidget.props.filterKey ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: {
+                                              ...w.props,
+                                              filterKey: e.target.value || undefined,
+                                            },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                                      >
+                                        <option value="">(Show All Items)</option>
+                                        {boundFieldKeys.map((fk) => (
+                                          <option key={fk} value={fk}>
+                                            {fk}
+                                          </option>
+                                        ))}
+                                        {selectedWidget.props.filterKey &&
+                                          !boundFieldKeys.includes(selectedWidget.props.filterKey) && (
+                                            <option value={selectedWidget.props.filterKey}>
+                                              {selectedWidget.props.filterKey}
+                                            </option>
+                                          )}
+                                      </select>
+                                    </div>
+
+                                    <div>
+                                      <label
+                                        htmlFor="insp-list-filter-var-pick"
+                                        className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                      >
+                                        Pick Variable
+                                      </label>
+                                      <select
+                                        id="insp-list-filter-var-pick"
+                                        data-testid="insp-list-filter-var-pick"
+                                        value={
+                                          allVarNames.find(
+                                            (vn) =>
+                                              selectedWidget.props.filterEqualsExpr === `{{variables.${vn}}}` ||
+                                              selectedWidget.props.filterEqualsExpr === `variables.${vn}`,
+                                          ) ?? ''
+                                        }
+                                        onChange={(e) => {
+                                          const vn = e.target.value;
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: {
+                                              ...w.props,
+                                              filterEqualsExpr: vn ? `{{variables.${vn}}}` : undefined,
+                                            },
+                                          }));
+                                        }}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                                      >
+                                        <option value="">Custom / None</option>
+                                        {allVarNames.map((vn) => (
+                                          <option key={vn} value={vn}>
+                                            variables.{vn}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  </div>
+
+                                  {selectedWidget.props.filterKey && (
+                                    <div>
+                                      <label
+                                        htmlFor="insp-list-filter-expr"
+                                        className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                      >
+                                        Must Equal (Variable or Exact Value)
+                                      </label>
+                                      <input
+                                        id="insp-list-filter-expr"
+                                        data-testid="insp-list-filter-expr"
+                                        type="text"
+                                        placeholder="{{variables.selectedGroupId}} or exact value"
+                                        value={selectedWidget.props.filterEqualsExpr ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: {
+                                              ...w.props,
+                                              filterEqualsExpr: e.target.value || undefined,
+                                            },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                                      />
+                                      {!selectedWidget.props.filterEqualsExpr && (
+                                        <p className="text-[10px] text-amber-700 dark:text-amber-400 mt-1">
+                                          Pick a variable above (or type a value) so this list knows which{' '}
+                                          <code className="font-mono">{selectedWidget.props.filterKey}</code> to show.
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </>
                       )}
                     </div>

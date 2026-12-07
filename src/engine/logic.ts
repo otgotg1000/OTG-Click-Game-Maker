@@ -48,6 +48,7 @@ export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   aspectRatioMode: 'responsive',
   hapticFeedback: false,
   lockPinchZoom: true,
+  confirmExitOnBack: true,
 };
 
 export const DEFAULT_OFFLINE_PROGRESS: OfflineProgressConfig = {
@@ -2987,6 +2988,97 @@ export function getHoverEffectClass(effect?: import('./types').HoverAnimationTyp
       return '';
   }
 }
+
+/**
+ * Applies background/underlay opacity (0..100%) to any CSS color without
+ * fading child text or buttons inside a container (VBox / HBox / Panel / Grid).
+ */
+export function applyBackgroundOpacity(color: string, bgOpacity?: number): string {
+  const trimmed = (color ?? '').trim();
+  if (!trimmed) return '';
+  if (bgOpacity == null || !Number.isFinite(bgOpacity)) return trimmed;
+  const pct = Math.max(0, Math.min(100, Math.round(bgOpacity)));
+  if (pct >= 100) return trimmed;
+  if (pct <= 0) return 'transparent';
+  return `color-mix(in srgb, ${trimmed} ${pct}%, transparent)`;
+}
+
+/**
+ * Button size class presets (Small / Medium / Large).
+ */
+export function getButtonSizeClasses(size?: 'sm' | 'md' | 'lg'): string {
+  if (size === 'sm') return 'px-3 py-1.5 text-xs';
+  if (size === 'lg') return 'px-6 py-3.5 text-base';
+  return 'px-4 py-2.5 text-sm';
+}
+
+/**
+ * Button shape corner radius override (Square / Rounded / Pill / Theme Default).
+ */
+export function getButtonShapeRadius(
+  shape?: 'theme' | 'square' | 'rounded' | 'pill',
+  themeRadius = '12px',
+): string {
+  if (shape === 'square') return '0px';
+  if (shape === 'rounded') return '12px';
+  if (shape === 'pill') return '9999px';
+  return themeRadius;
+}
+
+/**
+ * Normalizes a widget bindPath so accidental template braces like "{{variables.name}}"
+ * still bind and update cleanly during Playtest and standalone HTML exports.
+ */
+export function normalizeBindPath(raw?: string): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/^\{\{\s*([^}]+?)\s*\}\}$/);
+  return match ? match[1].trim() : trimmed;
+}
+
+/**
+ * Resolves a Data List / Item Grid filter target expression.
+ * Accepts "{{variables.selectedGroupId}}", bare "variables.selectedGroupId",
+ * "dictionaries.*", "settings.*", or a plain literal value.
+ */
+export function resolveFilterExpectedValue(
+  expr: string,
+  state: GameRuntimeState,
+  project: GameProject,
+): string {
+  const trimmed = String(expr ?? '').trim();
+  if (!trimmed) return '';
+  if (
+    !trimmed.includes('{{') &&
+    (trimmed.startsWith('variables.') ||
+      trimmed.startsWith('dictionaries.') ||
+      trimmed.startsWith('settings.') ||
+      trimmed.startsWith('lookup:'))
+  ) {
+    const val = resolvePathValue(trimmed, state, project);
+    return val == null ? '' : String(val);
+  }
+  return resolveTemplateString(trimmed, state, project);
+}
+
+/**
+ * Filters an array of records for Data List / Item Grid widgets.
+ * Supports template expressions, bare variable paths, and trimmed string equality.
+ */
+export function filterDataListItems(
+  items: DataRecord[],
+  filterKey: string | undefined,
+  filterEqualsExpr: string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+): DataRecord[] {
+  const key = (filterKey ?? '').trim();
+  const expr = (filterEqualsExpr ?? '').trim();
+  if (!key || !expr) return items;
+  const expected = resolveFilterExpectedValue(expr, state, project).trim();
+  return items.filter((it) => String(it[key] ?? '').trim() === expected);
+}
+
 
 
 

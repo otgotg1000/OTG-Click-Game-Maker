@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   Braces,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Database,
   Download,
@@ -95,6 +97,9 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const [newFieldDefault, setNewFieldDefault] = useState('');
   const [arrayRowSearch, setArrayRowSearch] = useState('');
   const [csvNotice, setCsvNotice] = useState('');
+  const [collapsedRowsByArray, setCollapsedRowsByArray] = useState<
+    Record<string, Record<number, boolean>>
+  >({});
 
   // Dictionaries state
   const dictNames = Object.keys(project.data.dictionaries);
@@ -861,6 +866,38 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                             Clear Search
                           </button>
                         )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            data-testid="collapse-all-array-rows"
+                            onClick={() => {
+                              const nextMap: Record<number, boolean> = {};
+                              activeArrayItems.forEach((_, idx) => {
+                                nextMap[idx] = true;
+                              });
+                              setCollapsedRowsByArray((prev) => ({
+                                ...prev,
+                                [activeArrayName]: nextMap,
+                              }));
+                            }}
+                            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            Collapse All
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="expand-all-array-rows"
+                            onClick={() => {
+                              setCollapsedRowsByArray((prev) => ({
+                                ...prev,
+                                [activeArrayName]: {},
+                              }));
+                            }}
+                            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            Expand All
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -897,25 +934,62 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
 
                         return indexedRows.map(({ row, rowIdx }) => {
                           const entries = Object.entries(row);
+                          const isCollapsed = Boolean(collapsedRowsByArray[activeArrayName]?.[rowIdx]);
+                          const toggleRowCollapsed = () => {
+                            setCollapsedRowsByArray((prev) => ({
+                              ...prev,
+                              [activeArrayName]: {
+                                ...(prev[activeArrayName] ?? {}),
+                                [rowIdx]: !prev[activeArrayName]?.[rowIdx],
+                              },
+                            }));
+                          };
                           return (
                             <div
-                              key={String(row.id ?? rowIdx)}
+                              key={`${activeArrayName}-${rowIdx}`}
                               data-testid="array-row-card"
+                              data-collapsed={isCollapsed ? 'true' : 'false'}
                               className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
                             >
-                              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-                                <div className="flex items-center gap-2 text-xs">
-                                  <span className="font-mono font-semibold text-slate-400 tabular-nums">
+                              <div
+                                className={`flex items-center justify-between gap-2 ${
+                                  isCollapsed ? '' : 'border-b border-slate-100 dark:border-slate-800 pb-2'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  data-testid={`toggle-array-row-${rowIdx}`}
+                                  aria-expanded={!isCollapsed}
+                                  onClick={toggleRowCollapsed}
+                                  className="flex-1 min-w-0 flex items-center gap-2 text-xs text-left cursor-pointer group"
+                                >
+                                  {isCollapsed ? (
+                                    <ChevronRight
+                                      className="h-4 w-4 text-slate-400 group-hover:text-blue-600 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <ChevronDown
+                                      className="h-4 w-4 text-slate-400 group-hover:text-blue-600 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className="font-mono font-semibold text-slate-400 tabular-nums shrink-0">
                                     #{rowIdx + 1}
                                   </span>
-                                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                  <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                                     {String(row.name ?? row.title ?? row.id ?? `Item ${rowIdx + 1}`)}
                                   </span>
-                                  {row.id != null && (
-                                    <span className="font-mono text-slate-400">id: {String(row.id)}</span>
+                                  {row.id != null && String(row.id) !== '' && (
+                                    <span className="font-mono text-slate-400 truncate">id: {String(row.id)}</span>
                                   )}
-                                </div>
-                                <div className="flex items-center gap-3">
+                                  {isCollapsed && (
+                                    <span className="text-[11px] text-slate-400 shrink-0">
+                                      · {entries.length} {entries.length === 1 ? 'field' : 'fields'}
+                                    </span>
+                                  )}
+                                </button>
+                                <div className="flex items-center gap-3 shrink-0">
                                   <button
                                     type="button"
                                     data-testid="duplicate-array-row"
@@ -938,6 +1012,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 </div>
                               </div>
 
+                              {!isCollapsed && (
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                                 {entries.map(([field, val]) => {
                                   const fieldId = `arr-${activeArrayName}-${rowIdx}-${field}`;
@@ -1057,6 +1132,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                   );
                                 })}
                               </div>
+                              )}
                             </div>
                           );
                         });

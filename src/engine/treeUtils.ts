@@ -255,6 +255,9 @@ export function computeSceneFlowGraph(project: GameProject): {
       if (w.type === 'save_slots' && w.props.afterLoadSceneId) {
         addEdge(scene.id, w.props.afterLoadSceneId, 'Load Save Slot');
       }
+      if ((w.type === 'data_list' || w.type === 'item_grid') && w.props.clickNavigateSceneId) {
+        addEdge(scene.id, w.props.clickNavigateSceneId, `${w.name} Click`);
+      }
     }
   }
 

@@ -1083,7 +1083,7 @@ export function SystemsAndExport({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
               <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1116,6 +1116,24 @@ export function SystemsAndExport({
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                     Prevents accidental browser zooming and tap flash during rapid mobile clicker tapping in exported HTML/itch.io builds.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="export-confirm-back-toggle"
+                  checked={exportPolish.confirmExitOnBack !== false}
+                  onChange={(e) => updateExportPolish({ confirmExitOnBack: e.target.checked })}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-800 dark:text-slate-200">
+                    Confirm Exit on Mobile Back Button
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    Shows an in-game exit warning popup when mobile players press the Back soft key instead of closing immediately.
                   </span>
                 </span>
               </label>

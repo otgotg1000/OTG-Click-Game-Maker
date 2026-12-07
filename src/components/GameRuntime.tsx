@@ -35,6 +35,7 @@ import {
 import { audioEngine } from '../engine/audioEngine';
 import {
   advanceCalendarDay,
+  applyBackgroundOpacity,
   applyOfflineProgressToState,
   calculateOfflineProgress,
   createInitialRuntimeState,
@@ -44,8 +45,11 @@ import {
   evaluateSingleCondition,
   executeEventActions,
   extractChartData,
+  filterDataListItems,
   formatMoney,
   formatRealLifeDate,
+  getButtonShapeRadius,
+  getButtonSizeClasses,
   getContrastTextColor,
   getFontSizeScale,
   getHoverEffectClass,
@@ -58,6 +62,7 @@ import {
   isDarkGameTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
+  normalizeBindPath,
   resolveActiveGameTheme,
   resolvePathValue,
   resolveSelectWidgetOptions,
@@ -214,7 +219,7 @@ function getCustomWidgetStyle(p: SceneWidget['props']): React.CSSProperties {
     lg: '0 14px 32px -6px rgba(15,23,42,0.32)',
   };
   return {
-    ...(p.bgColor ? { backgroundColor: p.bgColor } : {}),
+    ...(p.bgColor ? { backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity) } : {}),
     ...(p.textColor ? { color: p.textColor } : {}),
     ...(p.fontFamily ? { fontFamily: `"${p.fontFamily}", sans-serif` } : {}),
     ...(p.opacity != null && p.opacity < 100
@@ -493,6 +498,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [historyFilter, setHistoryFilter] = useState<'all' | 'dialogue' | 'events'>('all');
   const [achFilterByWidget, setAchFilterByWidget] = useState<Record<string, 'all' | 'achievement' | 'quest'>>({});
   const [offlineReward, setOfflineReward] = useState<OfflineProgressResult | null>(null);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState<boolean>(false);
+  const [localInputValues, setLocalInputValues] = useState<Record<string, string>>({});
 
   const theme = resolveActiveGameTheme(project, state.settings.activeThemeId);
   const isDarkTheme = isDarkGameTheme(theme);
@@ -561,6 +568,28 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       }
     };
   }, [project]);
+
+  // Mobile Back Soft-Key Exit Confirmation Guard
+  useEffect(() => {
+    if (project.exportPolish?.confirmExitOnBack === false) return;
+    try {
+      window.history.pushState({ scExitGuard: true }, '');
+    } catch {
+      // ignore sandboxed history restrictions
+    }
+    const handlePopState = () => {
+      try {
+        window.history.pushState({ scExitGuard: true }, '');
+      } catch {
+        // ignore sandboxed history restrictions
+      }
+      setExitConfirmOpen(true);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [project.exportPolish?.confirmExitOnBack]);
 
   const clearPendingWaitTimers = useCallback(() => {
     for (const id of pendingWaitTimersRef.current) {
@@ -1034,7 +1063,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const handleItemClick = (widget: SceneWidget, item: DataRecord, index: number) => {
     audioEngine.playSfx('click');
     triggerHapticTap();
-    fireTrigger('on_item_click', { widgetId: widget.id }, stateRef.current, {
+    let nextState = stateRef.current;
+    const targetSceneId = widget.props.clickNavigateSceneId?.trim() || '';
+    const saveVar =
+      widget.props.clickSaveToVariable?.trim() ||
+      (targetSceneId ? 'selected_item_id' : '');
+    if (saveVar) {
+      const saveField = widget.props.clickSaveField?.trim() || 'id';
+      const valToSave = item[saveField] ?? item.id ?? index;
+      nextState = setPathValue(nextState, `variables.${saveVar}`, valToSave as string | number | boolean);
+    }
+    if (targetSceneId && project.scenes.some((s) => s.id === targetSceneId)) {
+      nextState = { ...nextState, currentSceneId: targetSceneId };
+      lastSceneEnteredRef.current = null;
+    }
+    fireTrigger('on_item_click', { widgetId: widget.id }, nextState, {
       clickedItem: item,
       clickedIndex: index,
     });
@@ -1073,8 +1116,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
   const handleInputChange = (widget: SceneWidget, rawValue: string | number | boolean) => {
     let nextState = stateRef.current;
-    if (widget.props.bindPath) {
-      nextState = setPathValue(nextState, widget.props.bindPath, rawValue);
+    const normPath = normalizeBindPath(widget.props.bindPath);
+    if (normPath) {
+      nextState = setPathValue(nextState, normPath, rawValue);
+    } else {
+      setLocalInputValues((prev) => ({ ...prev, [widget.id]: String(rawValue) }));
     }
     fireTrigger('on_input_change', { widgetId: widget.id }, nextState, {
       inputValue: rawValue,
@@ -1103,6 +1149,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const fresh = createInitialRuntimeState(project);
     stateRef.current = fresh;
     setState(fresh);
+    setLocalInputValues({});
     setTraces([]);
     setNotice('Playtest state reset to initial project data.');
   };
@@ -1135,6 +1182,35 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     ));
 
     // ---- CONTAINERS ----
+    const getRuntimeContainerUnderlay = (defaultSurface?: string): React.CSSProperties => {
+      const surface = p.surface ?? defaultSurface;
+      const hasBgOp = p.bgOpacity != null && p.bgOpacity < 100;
+      if (p.bgColor) {
+        return {
+          backgroundColor: applyBackgroundOpacity(p.bgColor, p.bgOpacity),
+          ...(hasBgOp || (surface && surface !== 'transparent') ? { borderRadius: themeRadius } : {}),
+        };
+      }
+      const baseBg =
+        surface === 'dark'
+          ? '#0f172a'
+          : surface === 'subtle'
+            ? isDarkTheme
+              ? '#1e293b'
+              : '#f8fafc'
+            : surface === 'white'
+              ? theme.surfaceColor
+              : hasBgOp
+                ? theme.surfaceColor
+                : undefined;
+      if (!baseBg) return {};
+      return {
+        backgroundColor: applyBackgroundOpacity(baseBg, p.bgOpacity),
+        color: surface === 'dark' ? '#ffffff' : theme.textColor,
+        borderRadius: themeRadius,
+      };
+    };
+
     if (widget.type === 'vbox') {
       return (
         <div
@@ -1142,7 +1218,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           style={{
             gap: `${p.gap ?? 12}px`,
             padding: `${p.padding ?? 0}px`,
-            ...(p.surface === 'white' && !p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius } : {}),
+            ...getRuntimeContainerUnderlay(),
             ...customStyle,
           }}
         >
@@ -1158,7 +1234,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           style={{
             gap: `${p.gap ?? 12}px`,
             padding: `${p.padding ?? 0}px`,
-            ...(p.surface === 'white' && !p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor, borderRadius: themeRadius } : {}),
+            ...getRuntimeContainerUnderlay(),
             ...customStyle,
           }}
         >
@@ -1183,6 +1259,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           style={{
             gap: `${p.gap ?? 16}px`,
             padding: `${p.padding ?? 0}px`,
+            ...getRuntimeContainerUnderlay(),
             ...customStyle,
           }}
         >
@@ -1199,7 +1276,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           style={{
             gap: `${p.gap ?? 12}px`,
             padding: `${p.padding ?? 20}px`,
-            ...(p.surface !== 'dark' && !p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor } : {}),
+            ...getRuntimeContainerUnderlay('white'),
             borderRadius: themeRadius,
             ...customStyle,
           }}
@@ -1217,7 +1294,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             gap: `${p.gap ?? 10}px`,
             padding: `${p.padding ?? 12}px`,
             maxHeight: `${p.maxHeight ?? 260}px`,
-            ...(!p.bgColor ? { backgroundColor: theme.surfaceColor, color: theme.textColor } : {}),
+            ...getRuntimeContainerUnderlay('white'),
             borderRadius: themeRadius,
             ...customStyle,
           }}
@@ -1629,8 +1706,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           title={condDisabled && p.disabledHint ? resolveTemplateString(p.disabledHint, state, project) : undefined}
           onClick={handleBtnClick}
           onMouseEnter={hoverHandler}
-          style={{ borderRadius: themeRadius, ...defaultPrimaryBg, ...customStyle }}
-          className={`relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold transition-all ${
+          style={{
+            borderRadius: getButtonShapeRadius(p.buttonShape, themeRadius),
+            ...defaultPrimaryBg,
+            ...customStyle,
+          }}
+          className={`relative overflow-hidden inline-flex items-center justify-center gap-2 ${getButtonSizeClasses(
+            p.buttonSize,
+          )} font-semibold transition-all ${
             p.fullWidth ? 'w-full' : ''
           } ${variantClass} ${animClass} ${
             isDisabled ? 'opacity-50 cursor-not-allowed pointer-events-auto' : 'cursor-pointer'
@@ -1789,7 +1872,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     // ---- INPUTS & CONTROLS ----
     if (widget.type === 'input' || widget.type === 'date_input') {
-      const currentVal = p.bindPath ? resolvePathValue(p.bindPath, state, project) : '';
+      const normPath = normalizeBindPath(p.bindPath);
+      const currentVal = normPath
+        ? resolvePathValue(normPath, state, project)
+        : (localInputValues[widget.id] ?? '');
       const inputId = `rt-${widget.id}`;
       return (
         <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
@@ -1800,23 +1886,31 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           )}
           <input
             id={inputId}
+            data-testid={`runtime-input-${widget.id}`}
             type={widget.type === 'date_input' ? 'date' : 'text'}
             placeholder={p.placeholder}
             value={String(currentVal ?? '')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
             onChange={(e) => handleInputChange(widget, e.target.value)}
             style={{
-              backgroundColor: theme.surfaceColor,
-              color: theme.textColor,
+              backgroundColor: p.bgColor ? applyBackgroundOpacity(p.bgColor, p.bgOpacity) : theme.surfaceColor,
+              color: p.textColor || theme.textColor,
+              caretColor: p.textColor || theme.textColor,
               borderColor: themeBorder,
+              cursor: 'text',
+              pointerEvents: 'auto',
+              userSelect: 'text',
             }}
-            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
+            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
       );
     }
 
     if (widget.type === 'checkbox') {
-      const raw = p.bindPath ? resolvePathValue(p.bindPath, state, project) : false;
+      const normPath = normalizeBindPath(p.bindPath);
+      const raw = normPath ? resolvePathValue(normPath, state, project) : localInputValues[widget.id] === 'true';
       const checked = raw === true || raw === 'true' || raw === 1;
       const inputId = `rt-${widget.id}`;
       return (
@@ -1839,7 +1933,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'radio_group') {
-      const currentVal = p.bindPath ? String(resolvePathValue(p.bindPath, state, project) ?? '') : '';
+      const normPath = normalizeBindPath(p.bindPath);
+      const currentVal = normPath
+        ? String(resolvePathValue(normPath, state, project) ?? '')
+        : (localInputValues[widget.id] ?? '');
       const isHorizontal = p.radioDirection !== 'vertical';
       return (
         <fieldset className={`w-full space-y-1.5 ${animClass}`} style={customStyle}>
@@ -1885,9 +1982,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'select') {
-      const currentVal = p.bindPath ? resolvePathValue(p.bindPath, state, project) : '';
+      const normPath = normalizeBindPath(p.bindPath);
+      const currentVal = normPath
+        ? resolvePathValue(normPath, state, project)
+        : (localInputValues[widget.id] ?? '');
       const inputId = `rt-${widget.id}`;
-      const resolvedOptions = resolveSelectWidgetOptions(p.bindPath, p.options, project);
+      const resolvedOptions = resolveSelectWidgetOptions(normPath || p.bindPath, p.options, project);
       return (
         <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
           {p.fieldLabel && (
@@ -1904,7 +2004,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               color: theme.textColor,
               borderColor: themeBorder,
             }}
-            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
+            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             {resolvedOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -1917,7 +2017,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'slider') {
-      const currentVal = p.bindPath ? Number(resolvePathValue(p.bindPath, state, project) ?? 0) : 50;
+      const normPath = normalizeBindPath(p.bindPath);
+      const currentVal = normPath
+        ? Number(resolvePathValue(normPath, state, project) ?? 0)
+        : Number(localInputValues[widget.id] ?? 50);
       const inputId = `rt-${widget.id}`;
       return (
         <div className={`w-full space-y-1.5 ${animClass}`} style={customStyle}>
@@ -1945,7 +2048,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     // ---- ITEM / INVENTORY GRID ----
     if (widget.type === 'item_grid') {
       const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
-      const items: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+      const rawItems: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+      const items: DataRecord[] = filterDataListItems(
+        rawItems,
+        p.filterKey,
+        p.filterEqualsExpr,
+        state,
+        project,
+      );
       if (items.length === 0) {
         return (
           <div
@@ -2159,12 +2269,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     // ---- UNIVERSAL DATA LIST ----
     if (widget.type === 'data_list') {
       const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
-      let items: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
-
-      if (p.filterKey && p.filterEqualsExpr) {
-        const expected = resolveTemplateString(p.filterEqualsExpr, state, project);
-        items = items.filter((it) => String(it[p.filterKey!] ?? '') === expected);
-      }
+      const rawItems: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+      const items: DataRecord[] = filterDataListItems(
+        rawItems,
+        p.filterKey,
+        p.filterEqualsExpr,
+        state,
+        project,
+      );
 
       const highlightExpected =
         p.highlightKey && p.highlightEqualsExpr
@@ -5285,6 +5397,64 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             >
               Collect Earnings
             </button>
+          </div>
+        </div>
+      )}
+
+      {exitConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exit-confirm-title"
+          data-testid="mobile-exit-confirm-modal"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+        >
+          <div
+            style={{
+              backgroundColor: theme.surfaceColor,
+              color: theme.textColor,
+              borderColor: themeBorder,
+              borderRadius: themeRadius,
+            }}
+            className="w-full max-w-sm border p-6 shadow-2xl space-y-4 text-center"
+          >
+            <div className="space-y-1.5">
+              <h3 id="exit-confirm-title" className="font-display text-lg font-bold">
+                Exit Game?
+              </h3>
+              <p className="text-xs opacity-80 leading-relaxed">
+                Are you sure you want to exit the game? Unsaved progress may be lost.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="exit-confirm-stay"
+                onClick={() => setExitConfirmOpen(false)}
+                style={{
+                  borderColor: themeBorder,
+                  color: theme.textColor,
+                }}
+                className="py-2.5 px-4 rounded-xl border text-xs font-semibold hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                Stay in Game
+              </button>
+              <button
+                type="button"
+                data-testid="exit-confirm-leave"
+                onClick={() => {
+                  setExitConfirmOpen(false);
+                  onClose();
+                }}
+                style={{
+                  backgroundColor: theme.accentColor,
+                  color: accentInk,
+                }}
+                className="py-2.5 px-4 rounded-xl text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                Exit Game
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createDefaultProject } from './defaultProject';
 import {
   advanceCalendarDay,
+  applyBackgroundOpacity,
   applyOfflineProgressToState,
   BUILT_IN_FONTS,
   calculateAgeFromDob,
@@ -21,10 +22,13 @@ import {
   evaluateConditions,
   evaluateMathExpression,
   extractChartData,
+  filterDataListItems,
   formatElapsedAwayDuration,
   formatMoney,
   formatRealLifeDate,
   getArrayFieldKeys,
+  getButtonShapeRadius,
+  getButtonSizeClasses,
   getContrastTextColor,
   getFontSizeScale,
   getGameScreenFrameConfig,
@@ -40,6 +44,7 @@ import {
   isUnlockableItemUnlocked,
   isWidgetDisabled,
   moveItemInList,
+  normalizeBindPath,
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
   resolveLocalizedText,
@@ -1382,6 +1387,69 @@ test('Inter & Space Grotesk built-in fonts, auto-contrast Cyberpunk Volt button 
   assert.ok(mergedVals.includes('PixelRetro'));
   assert.equal(mergedFontOpts.find((o) => o.value === 'Lora')?.label, 'Lora (Serif)');
 });
+
+test('Container bgOpacity, button size/shape, normalizeBindPath, cross-scene group filtering, and mobile back-key HTML export', () => {
+  // 1. Container background opacity
+  assert.equal(applyBackgroundOpacity('#0f172a', 50), 'color-mix(in srgb, #0f172a 50%, transparent)');
+  assert.equal(applyBackgroundOpacity('#fff', 25), 'color-mix(in srgb, #fff 25%, transparent)');
+  assert.equal(applyBackgroundOpacity('#0f172a', 100), '#0f172a');
+  assert.equal(applyBackgroundOpacity('rgb(10, 20, 30)', 40), 'color-mix(in srgb, rgb(10, 20, 30) 40%, transparent)');
+
+  // 2. Button size & shape helpers
+  assert.ok(getButtonSizeClasses('sm').includes('text-xs'));
+  assert.ok(getButtonSizeClasses('md').includes('text-sm'));
+  assert.ok(getButtonSizeClasses('lg').includes('text-base'));
+  assert.equal(getButtonShapeRadius('square', '12px'), '0px');
+  assert.equal(getButtonShapeRadius('rounded', '4px'), '12px');
+  assert.equal(getButtonShapeRadius('pill', '12px'), '9999px');
+  assert.equal(getButtonShapeRadius('theme', '8px'), '8px');
+
+  // 3. Bind path normalization (prevents locked text inputs if user wrapped path in {{...}})
+  assert.equal(normalizeBindPath('{{variables.playerName}}'), 'variables.playerName');
+  assert.equal(normalizeBindPath('  variables.bio  '), 'variables.bio');
+  assert.equal(normalizeBindPath(''), '');
+
+  // 4. Cross-scene Group -> Member filtering (supports both {{variables.x}} and bare variables.x)
+  const project = createDefaultProject();
+  project.data.variables.selectedGroupId = 'grp_a';
+  const members = [
+    { id: 'm1', name: 'Karina', groupId: 'grp_a' },
+    { id: 'm2', name: 'Winter', groupId: 'grp_a' },
+    { id: 'm3', name: 'Wonyoung', groupId: 'grp_b' },
+  ];
+  const state = createInitialRuntimeState(project);
+  const filteredTpl = filterDataListItems(members, 'groupId', '{{variables.selectedGroupId}}', state, project);
+  assert.deepEqual(
+    filteredTpl.map((m) => m.name),
+    ['Karina', 'Winter'],
+  );
+  const filteredBare = filterDataListItems(members, 'groupId', 'variables.selectedGroupId', state, project);
+  assert.deepEqual(
+    filteredBare.map((m) => m.name),
+    ['Karina', 'Winter'],
+  );
+
+  // Switch selectedGroupId to grp_b -> shows only grp_b members
+  const stateB = {
+    ...state,
+    data: { ...state.data, variables: { ...state.data.variables, selectedGroupId: 'grp_b' } },
+  };
+  const filteredB = filterDataListItems(members, 'groupId', '{{variables.selectedGroupId}}', stateB, project);
+  assert.deepEqual(
+    filteredB.map((m) => m.name),
+    ['Wonyoung'],
+  );
+
+  // 5. Standalone HTML export includes mobile back-key modal, bgOpacity, buttonShape/Size, and quick-link list navigation
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('sc-exit-modal'));
+  assert.ok(html.includes('confirmExitOnBack'));
+  assert.ok(html.includes('applyBgOpacity'));
+  assert.ok(html.includes('clickNavigateSceneId'));
+  assert.ok(html.includes('filterListItems'));
+  assert.ok(html.includes('caret-color:var(--sc-text,inherit)'));
+});
+
 
 
 
