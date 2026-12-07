@@ -64,6 +64,11 @@ import { EVENT_RECIPES, createEventFromRecipe } from './eventRecipes';
 import { generateStandaloneHtml } from './itchExporter';
 import { validateGameProject } from './projectHealth';
 import { createProjectFromTemplate } from './projectTemplates';
+import {
+  checkForEngineUpdate,
+  extractModuleScriptSrcs,
+  hasNewerBundleInHtml,
+} from './pwaController';
 import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption } from './studioThemes';
 import {
   cloneProjectWithNewId,
@@ -1450,8 +1455,55 @@ test('Container bgOpacity, button size/shape, normalizeBindPath, cross-scene gro
   assert.ok(html.includes('caret-color:var(--sc-text,inherit)'));
 });
 
+test('Manual engine update check detects offline, waiting service worker, newer server HTML bundles, and up-to-date state', async () => {
+  assert.deepEqual(
+    extractModuleScriptSrcs('<script type="module" crossorigin src="./assets/index-abc123.js"></script>'),
+    ['assets/index-abc123.js'],
+  );
 
+  assert.equal(
+    hasNewerBundleInHtml(
+      ['./assets/index-abc123.js'],
+      '<!doctype html><script type="module" src="./assets/index-def456.js"></script>',
+    ),
+    true,
+  );
+  assert.equal(
+    hasNewerBundleInHtml(
+      ['./assets/index-abc123.js'],
+      '<!doctype html><script type="module" src="./assets/index-abc123.js"></script>',
+    ),
+    false,
+  );
 
+  const offlineRes = await checkForEngineUpdate({
+    isOnline: () => false,
+    hasPendingUpdate: () => false,
+  });
+  assert.equal(offlineRes.status, 'offline');
 
+  const upToDateRes = await checkForEngineUpdate({
+    isOnline: () => true,
+    hasPendingUpdate: () => false,
+    getRegistrations: async () => [{ update: async () => {}, waiting: null, installing: null }],
+    getCurrentModuleScripts: () => ['/src/main.tsx'],
+    fetchLatestHtml: async () => '<html><script type="module" src="/src/main.tsx"></script></html>',
+  });
+  assert.equal(upToDateRes.status, 'up-to-date');
 
+  const waitingSwRes = await checkForEngineUpdate({
+    isOnline: () => true,
+    hasPendingUpdate: () => false,
+    getRegistrations: async () => [{ update: async () => {}, waiting: { state: 'installed' } }],
+  });
+  assert.equal(waitingSwRes.status, 'update-ready');
 
+  const newerHtmlRes = await checkForEngineUpdate({
+    isOnline: () => true,
+    hasPendingUpdate: () => false,
+    getRegistrations: async () => [],
+    getCurrentModuleScripts: () => ['./assets/index-v1.js'],
+    fetchLatestHtml: async () => '<html><script type="module" src="./assets/index-v2.js"></script></html>',
+  });
+  assert.equal(newerHtmlRes.status, 'update-ready');
+});

@@ -1,19 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
   Copy,
   FolderOpen,
   Gamepad2,
   Monitor,
   Pencil,
   Plus,
+  RefreshCw,
   Smartphone,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { PROJECT_TEMPLATES, createProjectFromTemplate } from '../engine/projectTemplates';
+import {
+  PWA_UPDATE_EVENT,
+  applyEngineUpdate,
+  checkForEngineUpdate,
+  isPwaUpdateAvailable,
+  type EngineUpdateCheckStatus,
+} from '../engine/pwaController';
 import { PWAInstallButton } from './PWAControls';
 import {
   cloneProjectWithNewId,
@@ -73,6 +82,45 @@ export function HomeScreen({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'applying' | EngineUpdateCheckStatus>(
+    () => (isPwaUpdateAvailable() ? 'update-ready' : 'idle'),
+  );
+  const [updateMessage, setUpdateMessage] = useState<string>(() =>
+    isPwaUpdateAvailable()
+      ? 'A newer version of the game engine is ready to install.'
+      : '',
+  );
+
+  useEffect(() => {
+    const onNeedRefresh = () => {
+      setUpdateState('update-ready');
+      setUpdateMessage('A newer version of the game engine is ready to install.');
+    };
+    window.addEventListener(PWA_UPDATE_EVENT, onNeedRefresh);
+    return () => window.removeEventListener(PWA_UPDATE_EVENT, onNeedRefresh);
+  }, []);
+
+  const handleCheckOrUpdateEngine = async () => {
+    if (updateState === 'checking' || updateState === 'applying') return;
+    if (updateState === 'update-ready') {
+      setUpdateState('applying');
+      setUpdateMessage('Updating engine and reloading…');
+      await applyEngineUpdate();
+      return;
+    }
+    setUpdateState('checking');
+    setUpdateMessage('Checking for the latest engine version…');
+    const result = await checkForEngineUpdate();
+    setUpdateState(result.status);
+    setUpdateMessage(result.message);
+  };
+
+  const handleForceRefreshEngine = async () => {
+    if (updateState === 'applying') return;
+    setUpdateState('applying');
+    setUpdateMessage('Refreshing cached engine files and reloading…');
+    await applyEngineUpdate({ forceClearCache: true });
+  };
 
   const refreshProjects = () => {
     const next = listSavedProjects();
@@ -255,6 +303,99 @@ export function HomeScreen({
                     </p>
                   </div>
                 </button>
+              </div>
+
+              {/* Manual Game Engine Update Check */}
+              <div className="max-w-xl mx-auto space-y-2">
+                <button
+                  type="button"
+                  data-testid="home-update-engine-btn"
+                  disabled={updateState === 'checking' || updateState === 'applying'}
+                  onClick={() => {
+                    void handleCheckOrUpdateEngine();
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-wait ${
+                    updateState === 'update-ready'
+                      ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 text-slate-900 dark:text-slate-100 hover:bg-blue-100/70 dark:hover:bg-blue-950/60'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-500 dark:hover:border-blue-400 text-slate-900 dark:text-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        updateState === 'up-to-date'
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : updateState === 'update-ready'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-blue-600 dark:text-blue-400'
+                      }`}
+                    >
+                      {updateState === 'up-to-date' ? (
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw
+                          className={`h-4 w-4 ${
+                            updateState === 'checking' || updateState === 'applying' ? 'animate-spin' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {updateState === 'checking'
+                          ? 'Checking for Engine Updates…'
+                          : updateState === 'applying'
+                            ? 'Updating Game Engine…'
+                            : updateState === 'update-ready'
+                              ? 'Update Available — Install & Reload'
+                              : updateState === 'up-to-date'
+                                ? 'Engine is Up to Date'
+                                : 'Update Game Engine'}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                        {updateMessage || 'Check for the latest engine version (your saved projects stay safe).'}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-md ${
+                      updateState === 'update-ready'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-blue-600 dark:text-blue-400'
+                    }`}
+                  >
+                    {updateState === 'checking'
+                      ? 'Checking…'
+                      : updateState === 'applying'
+                        ? 'Reloading…'
+                        : updateState === 'update-ready'
+                          ? 'Update Now'
+                          : updateState === 'up-to-date'
+                            ? 'Check Again'
+                            : 'Check Now'}
+                  </span>
+                </button>
+
+                {updateState === 'up-to-date' && (
+                  <div
+                    role="status"
+                    data-testid="home-update-status"
+                    className="flex items-center justify-between gap-3 px-1 text-[11px] text-slate-500 dark:text-slate-400"
+                  >
+                    <span>Verified against the latest build.</span>
+                    <button
+                      type="button"
+                      data-testid="home-force-refresh-btn"
+                      onClick={() => {
+                        void handleForceRefreshEngine();
+                      }}
+                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline underline-offset-4 cursor-pointer"
+                    >
+                      Force refresh cache
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Quiet Resume Link */}
