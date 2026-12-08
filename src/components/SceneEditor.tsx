@@ -70,6 +70,7 @@ import {
   isGlassTheme,
   moveItemInList,
   parseItemDetailFields,
+  resolveCardSurfaceColors,
   toggleItemDetailField,
 } from '../engine/logic';
 import type { ImageOrientation } from '../engine/logic';
@@ -850,7 +851,10 @@ export function SceneEditor({
       if (w.type === 'item_grid') {
         const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
         const isPortraitCard = p.itemLayout === 'portrait_card';
-        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, isPortraitCard ? 4 : 3);
+        const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
+        const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+        const isPhotoBars = isWidePhotoBars || isTallPosterBars;
+        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, isPortraitCard || isPhotoBars ? 4 : 3);
         const gDims = getImageDisplayDimensions(
           p.imageOrientation,
           'grid',
@@ -864,14 +868,33 @@ export function SceneEditor({
         const thumbH = Math.max(24, Math.round(gDims.heightPx * scale));
         const gRadius = getImageRadiusCss(p.rounded, 'md');
         const gFit = getImageObjectFitCss(p.imageFit, 'cover');
-        const gPos = getImageObjectPositionCss(p.imagePosition ?? (isPortraitCard ? 'top' : 'center'), isPortraitCard ? 'top' : 'center');
+        const gPos = getImageObjectPositionCss(
+          p.imagePosition ?? (isPortraitCard || isPhotoBars ? 'top' : 'center'),
+          isPortraitCard || isPhotoBars ? 'top' : 'center',
+        );
         const titleKey = p.itemTitleKey || 'name';
         const subKey = p.itemSubtitleKey || '';
+        const gridCardColors = resolveCardSurfaceColors(
+          p,
+          '#ffffff',
+          '#0f172a',
+          isPhotoBars,
+        );
+        const gridCardInlineStyle: React.CSSProperties = gridCardColors.hasCustomCardBg
+          ? { backgroundColor: gridCardColors.cardBgColor, color: gridCardColors.cardTextColor }
+          : {};
         const badgeKey = p.itemBadgeKey || '';
         const metaKey = p.itemMetaKey || '';
         const imgKey = p.itemImageKey || 'photo';
         const qtyKey = p.itemQtyKey || 'qty';
-        const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none'));
+        const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none'));
+        const gridStyleLabel = isWidePhotoBars
+          ? 'photo banner + label bars'
+          : isTallPosterBars
+            ? 'tall poster + label bars'
+            : isPortraitCard
+              ? 'portrait photo cards'
+              : 'icon grid';
         return (
           <div
             data-testid="canvas-item-grid-preview"
@@ -883,11 +906,64 @@ export function SceneEditor({
                 Item / Photo Grid → {p.dataSource || 'arrays.items'}
               </div>
               <div className="mt-0.5 opacity-80">
-                {p.itemColumns ?? 4}-col {isPortraitCard ? 'portrait photo cards' : 'icon grid'}
-                {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard ? ' · Hover: lift_zoom' : ''}
+                {p.itemColumns ?? 4}-col {gridStyleLabel}
+                {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard || isPhotoBars ? ' · Hover: lift_zoom' : ''}
               </div>
             </div>
-            {sampleRows.length > 0 && isPortraitCard ? (
+            {sampleRows.length > 0 && isPhotoBars ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const label = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const secondaryBar = subtitle || badge;
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid={isWidePhotoBars ? 'canvas-wide-photo-bars-item' : 'canvas-tall-poster-bars-item'}
+                      className={`flex flex-col gap-1.5 ${hoverClass}`}
+                    >
+                      <div
+                        className={`relative ${isTallPosterBars ? 'aspect-[5/9]' : 'aspect-[16/9]'} w-full rounded-xl overflow-hidden shadow-xs bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold`}
+                      >
+                        {imgSrc ? (
+                          <SafeImage
+                            src={imgSrc}
+                            alt={label}
+                            style={{ objectFit: gFit, objectPosition: gPos }}
+                            className="absolute inset-0 h-full w-full sc-hover-img"
+                          />
+                        ) : (
+                          label.slice(0, 2).toUpperCase()
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          backgroundColor: gridCardColors.cardBgColor,
+                          color: gridCardColors.cardTextColor,
+                        }}
+                        className="w-full rounded-lg px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wider truncate"
+                      >
+                        {label}
+                      </div>
+                      {secondaryBar && (
+                        <div
+                          style={{
+                            backgroundColor: gridCardColors.cardBgColor,
+                            color: gridCardColors.cardTextColor,
+                          }}
+                          className="w-full rounded-lg px-2 py-0.5 text-center text-[9px] font-medium uppercase tracking-wider opacity-95 truncate"
+                        >
+                          {secondaryBar}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isPortraitCard ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {sampleRows.map((row, idx) => {
                   const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
@@ -902,6 +978,7 @@ export function SceneEditor({
                       key={String(row.id ?? idx)}
                       data-testid="canvas-portrait-card"
                       data-text-align={textAlignCfg.align}
+                      style={gridCardInlineStyle}
                       className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
                     >
                       <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
@@ -925,7 +1002,7 @@ export function SceneEditor({
                             {meta && <span className="opacity-60 truncate">{meta}</span>}
                           </div>
                         )}
-                        <div className="w-full text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="w-full text-[11px] font-bold truncate">
                           {label}
                         </div>
                         {subtitle && (
@@ -952,6 +1029,7 @@ export function SceneEditor({
                   return (
                     <div
                       key={String(row.id ?? idx)}
+                      style={gridCardInlineStyle}
                       className={`rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5 flex flex-col items-center gap-1 min-w-[68px] max-w-[96px] ${hoverClass}`}
                     >
                       {imgSrc && (
@@ -1188,9 +1266,21 @@ export function SceneEditor({
         const isPortraitCard = p.itemLayout === 'portrait_card';
         const isProfileGrid = p.itemLayout === 'profile_grid';
         const isGradientRow = p.itemLayout === 'gradient_row';
+        const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
+        const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+        const isPhotoBars = isWidePhotoBars || isTallPosterBars;
         const isCardGrid = p.itemLayout === 'card';
         const isCompact = p.itemLayout === 'compact';
         const textAlignCfg = getCardTextAlignStyles(p.textAlign);
+        const listCardColors = resolveCardSurfaceColors(
+          p,
+          '#ffffff',
+          '#0f172a',
+          isPhotoBars,
+        );
+        const listCardInlineStyle: React.CSSProperties = listCardColors.hasCustomCardBg
+          ? { backgroundColor: listCardColors.cardBgColor, color: listCardColors.cardTextColor }
+          : {};
         const lDims = getImageDisplayDimensions(
           p.imageOrientation,
           'list',
@@ -1208,7 +1298,7 @@ export function SceneEditor({
         const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
         const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(
           0,
-          isPortraitCard ? 4 : isCardGrid || isProfileGrid ? 2 : isCompact ? 3 : 2,
+          isPortraitCard || isPhotoBars ? 4 : isCardGrid || isProfileGrid ? 2 : isCompact ? 3 : 2,
         );
         const scale = Math.min(1, 56 / Math.max(lDims.widthPx, lDims.heightPx, 1));
         const thumbW = Math.max(24, Math.round(lDims.widthPx * scale));
@@ -1216,26 +1306,31 @@ export function SceneEditor({
         const lRadius = getImageRadiusCss(p.rounded, 'md');
         const lFit = getImageObjectFitCss(p.imageFit, 'cover');
         const lPos = getImageObjectPositionCss(
-          p.imagePosition ?? (isPortraitCard || isProfileGrid || isGradientRow ? 'top' : 'center'),
-          isPortraitCard || isProfileGrid || isGradientRow ? 'top' : 'center',
+          p.imagePosition ??
+            (isPortraitCard || isProfileGrid || isGradientRow || isPhotoBars ? 'top' : 'center'),
+          isPortraitCard || isProfileGrid || isGradientRow || isPhotoBars ? 'top' : 'center',
         );
         const titleKey = p.itemTitleKey || 'name';
         const subKey = p.itemSubtitleKey || '';
         const badgeKey = p.itemBadgeKey || '';
         const metaKey = p.itemMetaKey || '';
         const imgKey = p.itemImageKey || '';
-        const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none'));
-        const layoutLabel = isPortraitCard
-          ? 'Portrait Photo Card'
-          : isProfileGrid
-            ? 'Square Profile Grid'
-            : isGradientRow
-              ? 'Gradient Fade Banner Row'
-              : isCardGrid
-                ? 'Card Grid'
-                : isCompact
-                  ? 'Compact'
-                  : 'Horizontal Row';
+        const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none'));
+        const layoutLabel = isWidePhotoBars
+          ? 'Photo Banner + Label Bars'
+          : isTallPosterBars
+            ? 'Tall Poster + Label Bars'
+            : isPortraitCard
+              ? 'Portrait Photo Card'
+              : isProfileGrid
+                ? 'Square Profile Grid'
+                : isGradientRow
+                  ? 'Gradient Fade Banner Row'
+                  : isCardGrid
+                    ? 'Card Grid'
+                    : isCompact
+                      ? 'Compact'
+                      : 'Horizontal Row';
 
         return (
           <div
@@ -1249,10 +1344,71 @@ export function SceneEditor({
               <div className="mt-0.5 opacity-80">
                 Renders each item ({layoutLabel})
                 {imgKey ? ` · Image: ${imgKey} (${lDims.orientation}${sizeNote}${roundNote}${fitNote})` : ''}
-                {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard ? ' · Hover: lift_zoom' : ''}
+                {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard || isPhotoBars ? ' · Hover: lift_zoom' : ''}
               </div>
             </div>
-            {sampleRows.length > 0 && isPortraitCard ? (
+            {sampleRows.length > 0 && isPhotoBars ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {sampleRows.map((row, idx) => {
+                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const secondaryBar = subtitle || badge || meta;
+                  const barRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '8px');
+                  const photoRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '14px', true);
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid={isWidePhotoBars ? 'canvas-wide-photo-bars-item' : 'canvas-tall-poster-bars-item'}
+                      data-card-bg={listCardColors.cardBgColor}
+                      className={`flex flex-col gap-1.5 ${hoverClass}`}
+                    >
+                      <div
+                        style={{ borderRadius: photoRadius }}
+                        className={`relative ${isTallPosterBars ? 'aspect-[5/9]' : 'aspect-[16/9]'} w-full overflow-hidden shadow-xs bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold`}
+                      >
+                        {imgSrc ? (
+                          <SafeImage
+                            src={imgSrc}
+                            alt={title}
+                            data-testid="canvas-list-thumb"
+                            style={{ objectFit: lFit, objectPosition: lPos }}
+                            className="absolute inset-0 h-full w-full sc-hover-img"
+                          />
+                        ) : (
+                          title.slice(0, 2).toUpperCase()
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          backgroundColor: listCardColors.cardBgColor,
+                          color: listCardColors.cardTextColor,
+                          borderRadius: barRadius,
+                        }}
+                        className="w-full px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wider truncate"
+                      >
+                        {title}
+                      </div>
+                      {secondaryBar && (
+                        <div
+                          style={{
+                            backgroundColor: listCardColors.cardBgColor,
+                            color: listCardColors.cardTextColor,
+                            borderRadius: barRadius,
+                          }}
+                          className="w-full px-2 py-0.5 text-center text-[9px] font-medium uppercase tracking-wider opacity-95 truncate"
+                        >
+                          {secondaryBar}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isPortraitCard ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {sampleRows.map((row, idx) => {
                   const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
@@ -1266,6 +1422,7 @@ export function SceneEditor({
                       key={String(row.id ?? idx)}
                       data-testid="canvas-portrait-card"
                       data-text-align={textAlignCfg.align}
+                      style={listCardInlineStyle}
                       className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
                     >
                       <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
@@ -1290,7 +1447,7 @@ export function SceneEditor({
                             {meta && <span className="opacity-60 truncate">{meta}</span>}
                           </div>
                         )}
-                        <div className="w-full text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="w-full text-[11px] font-bold truncate">
                           {title}
                         </div>
                         {subtitle && (
@@ -1330,7 +1487,7 @@ export function SceneEditor({
                       key={String(row.id ?? idx)}
                       data-testid="canvas-profile-grid-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
-                      style={{ borderRadius: cardRadius }}
+                      style={{ borderRadius: cardRadius, ...listCardInlineStyle }}
                       className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -1407,7 +1564,7 @@ export function SceneEditor({
                       key={String(row.id ?? idx)}
                       data-testid="canvas-gradient-row-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
-                      style={{ borderRadius: bannerRadius }}
+                      style={{ borderRadius: bannerRadius, ...listCardInlineStyle }}
                       className={`relative overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-stretch min-h-[68px] ${hoverClass}`}
                     >
                       {imgSrc && (
@@ -1483,7 +1640,7 @@ export function SceneEditor({
                       key={String(row.id ?? idx)}
                       data-testid="canvas-card-grid-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
-                      style={{ borderRadius: cardRadius }}
+                      style={{ borderRadius: cardRadius, ...listCardInlineStyle }}
                       className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
                     >
                       {imgSrc && (
@@ -1585,7 +1742,7 @@ export function SceneEditor({
                       key={String(row.id ?? idx)}
                       data-testid="canvas-compact-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
-                      style={{ borderRadius: compactRadius }}
+                      style={{ borderRadius: compactRadius, ...listCardInlineStyle }}
                       className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-1.5 flex items-center gap-2 ${
                         isPillCompact ? 'px-3.5' : 'px-2'
                       }`}
@@ -1685,7 +1842,7 @@ export function SceneEditor({
                       key={String(row.id ?? idx)}
                       data-testid="canvas-row-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
-                      style={{ borderRadius: rowRadius }}
+                      style={{ borderRadius: rowRadius, ...listCardInlineStyle }}
                       className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-2 flex items-center gap-2.5 ${
                         isPillRow ? 'px-4' : 'px-2.5'
                       }`}
@@ -5499,18 +5656,29 @@ export function SceneEditor({
                                     data-testid="insp-grid-layout"
                                     value={selectedWidget.props.itemLayout ?? 'card'}
                                     onChange={(e) => {
-                                      const nextLayout = e.target.value as 'card' | 'portrait_card';
+                                      const nextLayout = e.target.value as
+                                        | 'card'
+                                        | 'portrait_card'
+                                        | 'wide_photo_bars'
+                                        | 'tall_poster_bars';
                                       updateSelectedWidget((w) => ({
                                         ...w,
                                         props: {
                                           ...w.props,
                                           itemLayout: nextLayout,
-                                          ...(nextLayout === 'portrait_card'
+                                          ...(nextLayout === 'portrait_card' || nextLayout === 'tall_poster_bars'
                                             ? {
-                                                imageOrientation: w.props.imageOrientation ?? 'portrait',
+                                                imageOrientation: 'portrait',
+                                                imagePosition: w.props.imagePosition ?? 'top',
                                                 hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
                                               }
-                                            : {}),
+                                            : nextLayout === 'wide_photo_bars'
+                                              ? {
+                                                  imageOrientation: 'landscape',
+                                                  imagePosition: w.props.imagePosition ?? 'top',
+                                                  hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
+                                                }
+                                              : {}),
                                         },
                                       }));
                                     }}
@@ -5518,6 +5686,8 @@ export function SceneEditor({
                                   >
                                     <option value="card">Compact Icon Tile</option>
                                     <option value="portrait_card">Portrait Photo Card</option>
+                                    <option value="wide_photo_bars">Photo Banner + Label Bars</option>
+                                    <option value="tall_poster_bars">Tall Poster + Label Bars</option>
                                   </select>
                                 </div>
                                 <div>
@@ -5544,6 +5714,71 @@ export function SceneEditor({
                                       </option>
                                     ))}
                                   </select>
+                                </div>
+                              </div>
+
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label
+                                    htmlFor="insp-grid-card-bg"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300"
+                                  >
+                                    Card Background Color
+                                  </label>
+                                  {selectedWidget.props.itemCardBgColor && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemCardBgColor: '' },
+                                        }))
+                                      }
+                                      className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                    >
+                                      Reset
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="color"
+                                    aria-label="Pick card background color"
+                                    value={
+                                      /^#[0-9a-f]{6}$/i.test(selectedWidget.props.itemCardBgColor ?? '')
+                                        ? selectedWidget.props.itemCardBgColor
+                                        : selectedWidget.props.itemLayout === 'wide_photo_bars' ||
+                                            selectedWidget.props.itemLayout === 'tall_poster_bars'
+                                          ? '#24262b'
+                                          : '#1e293b'
+                                    }
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemCardBgColor: e.target.value },
+                                      }))
+                                    }
+                                    className="h-7 w-8 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
+                                  />
+                                  <input
+                                    id="insp-grid-card-bg"
+                                    data-testid="insp-grid-card-bg"
+                                    type="text"
+                                    placeholder={
+                                      selectedWidget.props.itemLayout === 'wide_photo_bars' ||
+                                      selectedWidget.props.itemLayout === 'tall_poster_bars'
+                                        ? 'Default (#24262b bars)'
+                                        : 'Theme Default'
+                                    }
+                                    value={selectedWidget.props.itemCardBgColor ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemCardBgColor: e.target.value },
+                                      }))
+                                    }
+                                    className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs font-mono"
+                                  />
                                 </div>
                               </div>
 
@@ -5902,19 +6137,24 @@ export function SceneEditor({
                                         | 'compact'
                                         | 'portrait_card'
                                         | 'profile_grid'
-                                        | 'gradient_row';
+                                        | 'gradient_row'
+                                        | 'wide_photo_bars'
+                                        | 'tall_poster_bars';
                                       updateSelectedWidget((w) => ({
                                         ...w,
                                         props: {
                                           ...w.props,
                                           itemLayout: nextLayout,
-                                          ...(nextLayout === 'portrait_card'
+                                          ...(nextLayout === 'portrait_card' ||
+                                          nextLayout === 'wide_photo_bars' ||
+                                          nextLayout === 'tall_poster_bars'
                                             ? {
                                                 itemColumns:
                                                   !w.props.itemColumns || w.props.itemColumns <= 2
                                                     ? 4
                                                     : w.props.itemColumns,
-                                                imageOrientation: 'portrait',
+                                                imageOrientation:
+                                                  nextLayout === 'wide_photo_bars' ? 'landscape' : 'portrait',
                                                 imagePosition: w.props.imagePosition ?? 'top',
                                                 hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
                                               }
@@ -5943,6 +6183,8 @@ export function SceneEditor({
                                   >
                                     <option value="row">Horizontal Row</option>
                                     <option value="portrait_card">Portrait Photo Card (Showcase)</option>
+                                    <option value="wide_photo_bars">Photo Banner + Label Bars</option>
+                                    <option value="tall_poster_bars">Tall Poster + Label Bars</option>
                                     <option value="profile_grid">Square Profile Grid (Avatar + Stats)</option>
                                     <option value="gradient_row">Gradient Fade Banner Row</option>
                                     <option value="card">Card Grid</option>
@@ -5961,7 +6203,11 @@ export function SceneEditor({
                                     data-testid="insp-list-hover-effect"
                                     value={
                                       selectedWidget.props.hoverEffect ??
-                                      (selectedWidget.props.itemLayout === 'portrait_card' ? 'lift_zoom' : 'none')
+                                      (selectedWidget.props.itemLayout === 'portrait_card' ||
+                                      selectedWidget.props.itemLayout === 'wide_photo_bars' ||
+                                      selectedWidget.props.itemLayout === 'tall_poster_bars'
+                                        ? 'lift_zoom'
+                                        : 'none')
                                     }
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({
@@ -5980,6 +6226,103 @@ export function SceneEditor({
                                       </option>
                                     ))}
                                   </select>
+                                </div>
+                              </div>
+
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label
+                                    htmlFor="insp-list-card-bg"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300"
+                                  >
+                                    Card Background Color
+                                  </label>
+                                  {selectedWidget.props.itemCardBgColor && (
+                                    <button
+                                      type="button"
+                                      data-testid="insp-list-card-bg-reset"
+                                      onClick={() =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemCardBgColor: '' },
+                                        }))
+                                      }
+                                      className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                    >
+                                      Reset
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="color"
+                                    data-testid="insp-list-card-bg-picker"
+                                    aria-label="Pick card background color"
+                                    value={
+                                      /^#[0-9a-f]{6}$/i.test(selectedWidget.props.itemCardBgColor ?? '')
+                                        ? selectedWidget.props.itemCardBgColor
+                                        : selectedWidget.props.itemLayout === 'wide_photo_bars' ||
+                                            selectedWidget.props.itemLayout === 'tall_poster_bars'
+                                          ? '#24262b'
+                                          : '#1e293b'
+                                    }
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemCardBgColor: e.target.value },
+                                      }))
+                                    }
+                                    className="h-7 w-8 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
+                                  />
+                                  <input
+                                    id="insp-list-card-bg"
+                                    data-testid="insp-list-card-bg"
+                                    type="text"
+                                    placeholder={
+                                      selectedWidget.props.itemLayout === 'wide_photo_bars' ||
+                                      selectedWidget.props.itemLayout === 'tall_poster_bars'
+                                        ? 'Default (#24262b bars)'
+                                        : 'Theme Default (e.g. #1e293b)'
+                                    }
+                                    value={selectedWidget.props.itemCardBgColor ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, itemCardBgColor: e.target.value },
+                                      }))
+                                    }
+                                    className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs font-mono"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-1.5">
+                                  {[
+                                    { label: 'Charcoal', hex: '#24262b' },
+                                    { label: 'Slate', hex: '#1e293b' },
+                                    { label: 'Snow', hex: '#ffffff' },
+                                    { label: 'Indigo', hex: '#312e81' },
+                                    { label: 'Rose', hex: '#9f1239' },
+                                    { label: 'Emerald', hex: '#065f46' },
+                                  ].map((swatch) => (
+                                    <button
+                                      key={swatch.hex}
+                                      type="button"
+                                      title={`${swatch.label} (${swatch.hex})`}
+                                      aria-label={`Set card background to ${swatch.label}`}
+                                      onClick={() =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemCardBgColor: swatch.hex },
+                                        }))
+                                      }
+                                      style={{ backgroundColor: swatch.hex }}
+                                      className={`h-5 w-5 rounded-md border transition-transform hover:scale-110 cursor-pointer ${
+                                        (selectedWidget.props.itemCardBgColor ?? '').toLowerCase() ===
+                                        swatch.hex.toLowerCase()
+                                          ? 'border-blue-500 ring-2 ring-blue-500/40'
+                                          : 'border-slate-300 dark:border-slate-600'
+                                      }`}
+                                    />
+                                  ))}
                                 </div>
                               </div>
 

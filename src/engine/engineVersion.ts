@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.5.0';
-export const ENGINE_SHORT_VERSION = 'v2.5';
-export const ENGINE_RELEASE_SUMMARY = 'Portrait Text Align, Square Profile & Fade Banner Cards';
+export const ENGINE_VERSION = '2.6.0';
+export const ENGINE_SHORT_VERSION = 'v2.6';
+export const ENGINE_RELEASE_SUMMARY = 'Card Background Color, Wide Banner & Tall Poster Bar Cards';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

@@ -73,6 +73,7 @@ import {
   isWidgetDisabled,
   normalizeBindPath,
   resolveActiveGameTheme,
+  resolveCardSurfaceColors,
   resolvePathValue,
   resolveSelectWidgetOptions,
   resolveTemplateString,
@@ -2190,8 +2191,117 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
 
       const isPortraitCard = p.itemLayout === 'portrait_card';
-      const effectiveHover = p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none');
+      const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
+      const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+      const isPhotoBars = isWidePhotoBars || isTallPosterBars;
+      const effectiveHover = p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none');
       const hoverClass = getHoverEffectClass(effectiveHover);
+      const gridCardColors = resolveCardSurfaceColors(
+        p,
+        theme.surfaceColor,
+        theme.textColor,
+        isPhotoBars,
+      );
+
+      if (isPhotoBars) {
+        const gFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const gPos = getImageObjectPositionCss(p.imagePosition, 'top');
+        const barGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, gridCardColors.cardBgColor, glassBlurPx)
+            : {};
+        const photoRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '16px', true);
+        const barRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '10px');
+        return (
+          <div
+            data-testid="runtime-item-grid"
+            data-item-layout={p.itemLayout}
+            className={`grid w-full gap-4 sm:gap-5 ${gridCols} ${animClass}`}
+            style={customStyle}
+          >
+            {items.map((item, idx) => {
+              const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = p.itemSubtitleKey ? String(item[p.itemSubtitleKey] ?? '') : '';
+              const badge = p.itemBadgeKey ? String(item[p.itemBadgeKey] ?? '') : '';
+              const rawMeta = p.itemMetaKey ? item[p.itemMetaKey] : undefined;
+              const metaText = rawMeta != null && String(rawMeta).trim() !== '' ? String(rawMeta) : '';
+              const secondaryBar = subtitle || badge || metaText;
+              const imgRaw = p.itemImageKey ? String(item[p.itemImageKey] ?? '') : '';
+              const imgSrc = imgRaw ? resolveTemplateString(imgRaw, state, project) : '';
+              const qty = p.itemQtyKey ? item[p.itemQtyKey] : undefined;
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid={isWidePhotoBars ? 'runtime-wide-photo-bars-item' : 'runtime-tall-poster-bars-item'}
+                  data-hover-effect={effectiveHover}
+                  data-card-bg={gridCardColors.cardBgColor}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={{ '--sc-hover-accent': theme.accentColor } as React.CSSProperties}
+                  className={`group flex flex-col gap-2 bg-transparent border-0 p-0 text-center cursor-pointer transition-transform ${hoverClass}`}
+                >
+                  <div
+                    style={{ borderRadius: photoRadius }}
+                    className={`relative w-full overflow-hidden shadow-md bg-slate-900/20 shrink-0 ${
+                      isTallPosterBars ? 'aspect-[5/9]' : 'aspect-[16/9]'
+                    }`}
+                  >
+                    {imgSrc ? (
+                      <SafeImage
+                        src={imgSrc}
+                        alt={title}
+                        style={{ objectFit: gFit, objectPosition: gPos }}
+                        className="absolute inset-0 h-full w-full sc-hover-img"
+                      />
+                    ) : (
+                      <div className="absolute inset-0 h-full w-full flex items-center justify-center text-lg font-bold opacity-35">
+                        {title.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    {qty != null && (
+                      <span
+                        className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums shadow"
+                        style={{ backgroundColor: theme.accentColor, color: accentInk }}
+                      >
+                        ×{String(qty)}
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    data-testid="runtime-photo-bar-title"
+                    style={{
+                      backgroundColor: gridCardColors.cardBgColor,
+                      color: gridCardColors.cardTextColor,
+                      borderColor: isDarkTheme ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)',
+                      ...barGlass,
+                      borderRadius: barRadius,
+                    }}
+                    className="w-full border px-3 py-2 text-center text-sm sm:text-base font-bold uppercase tracking-[0.06em] leading-tight truncate shadow-xs"
+                  >
+                    {title}
+                  </div>
+                  {secondaryBar && (
+                    <div
+                      data-testid="runtime-photo-bar-subtitle"
+                      style={{
+                        backgroundColor: gridCardColors.cardBgColor,
+                        color: gridCardColors.cardTextColor,
+                        borderColor: isDarkTheme ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)',
+                        ...barGlass,
+                        borderRadius: barRadius,
+                      }}
+                      className="w-full border px-3 py-1.5 text-center text-[11px] sm:text-xs font-medium uppercase tracking-[0.08em] leading-tight opacity-95 truncate shadow-xs"
+                    >
+                      {secondaryBar}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
 
       if (isPortraitCard) {
         const aspectClass =
@@ -2208,7 +2318,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const textAlignCfg = getCardTextAlignStyles(p.textAlign);
         const itemGlass =
           glassActive || p.glassmorphism
-            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            ? getGlassSurfaceCssProps(isDarkTheme, gridCardColors.cardBgColor, glassBlurPx)
             : {};
         return (
           <div className={`grid w-full gap-4 ${gridCols} ${animClass}`} style={customStyle}>
@@ -2229,11 +2339,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   data-testid="runtime-portrait-card"
                   data-hover-effect={effectiveHover}
                   data-text-align={textAlignCfg.align}
+                  data-card-bg={gridCardColors.cardBgColor}
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
-                      backgroundColor: p.bgColor || theme.surfaceColor,
-                      color: p.textColor || theme.textColor,
+                      backgroundColor: gridCardColors.cardBgColor,
+                      color: gridCardColors.cardTextColor,
                       ...itemGlass,
                       borderRadius: themeRadius,
                       '--sc-hover-accent': theme.accentColor,
@@ -2320,8 +2431,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 onClick={() => handleItemClick(widget, item, idx)}
                 style={
                   {
-                    backgroundColor: p.bgColor || theme.surfaceColor,
-                    color: p.textColor || theme.textColor,
+                    backgroundColor: gridCardColors.cardBgColor,
+                    color: gridCardColors.cardTextColor,
                     borderRadius: themeRadius,
                     '--sc-hover-accent': theme.accentColor,
                   } as React.CSSProperties
@@ -2417,11 +2528,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       }
 
       const isPortraitCard = p.itemLayout === 'portrait_card';
+      const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
+      const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+      const isPhotoBars = isWidePhotoBars || isTallPosterBars;
       const isProfileGrid = p.itemLayout === 'profile_grid';
       const isGradientRow = p.itemLayout === 'gradient_row';
       const isCardGrid = p.itemLayout === 'card';
       const isCompact = p.itemLayout === 'compact';
-      const defaultCols = isPortraitCard ? 4 : isCardGrid || isProfileGrid ? 2 : 1;
+      const defaultCols = isPortraitCard || isPhotoBars ? 4 : isCardGrid || isProfileGrid ? 2 : 1;
       const cols = Math.max(1, Math.min(4, p.itemColumns ?? defaultCols));
       const listGridClass =
         cols === 1
@@ -2431,9 +2545,163 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             : cols === 3
               ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
               : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
-      const effectiveHover = p.hoverEffect ?? (isPortraitCard ? 'lift_zoom' : 'none');
+      const effectiveHover = p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none');
       const hoverClass = getHoverEffectClass(effectiveHover);
       const textAlignCfg = getCardTextAlignStyles(p.textAlign);
+      const listCardColors = resolveCardSurfaceColors(
+        p,
+        theme.surfaceColor,
+        theme.textColor,
+        isPhotoBars,
+      );
+
+      if (isPhotoBars) {
+        const bFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const bPos = getImageObjectPositionCss(p.imagePosition, 'top');
+        const barGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
+            : {};
+        const photoRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '16px', true);
+        const barRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '10px');
+
+        return (
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout={p.itemLayout}
+            className={`grid w-full gap-4 sm:gap-5 ${listGridClass} ${animClass}`}
+            style={customStyle}
+          >
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const secondaryBar = subtitle || badgeText || metaText;
+              const detailItems = extractRowDetailItems(
+                item,
+                p.itemDetailFields,
+                project.monetaryConfig,
+              );
+              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+              const activeBarBg = isHighlighted ? theme.accentColor : listCardColors.cardBgColor;
+              const activeBarText = isHighlighted ? accentInk : listCardColors.cardTextColor;
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid={isWidePhotoBars ? 'runtime-wide-photo-bars-item' : 'runtime-tall-poster-bars-item'}
+                  data-hover-effect={effectiveHover}
+                  data-card-bg={activeBarBg}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={{ '--sc-hover-accent': theme.accentColor } as React.CSSProperties}
+                  className={`group flex flex-col gap-2 bg-transparent border-0 p-0 text-center cursor-pointer transition-transform ${hoverClass}`}
+                >
+                  <div
+                    style={{
+                      borderRadius: photoRadius,
+                      boxShadow: isHighlighted
+                        ? `0 0 0 2px ${theme.accentColor}, 0 8px 20px rgba(0,0,0,0.22)`
+                        : '0 6px 18px rgba(0,0,0,0.18)',
+                    }}
+                    className={`relative w-full overflow-hidden bg-slate-900/20 shrink-0 ${
+                      isTallPosterBars ? 'aspect-[5/9]' : 'aspect-[16/9]'
+                    }`}
+                  >
+                    {imgSrc ? (
+                      <SafeImage
+                        src={imgSrc}
+                        alt={title}
+                        style={{ objectFit: bFit, objectPosition: bPos }}
+                        className="absolute inset-0 h-full w-full sc-hover-img"
+                      />
+                    ) : (
+                      <div className="absolute inset-0 h-full w-full flex items-center justify-center text-lg font-bold opacity-35">
+                        {title.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    data-testid="runtime-photo-bar-title"
+                    style={{
+                      backgroundColor: activeBarBg,
+                      color: activeBarText,
+                      borderColor: isHighlighted
+                        ? theme.accentColor
+                        : isDarkTheme
+                          ? 'rgba(255,255,255,0.14)'
+                          : 'rgba(15,23,42,0.08)',
+                      ...barGlass,
+                      ...(isHighlighted ? { backgroundColor: activeBarBg, color: activeBarText } : {}),
+                      borderRadius: barRadius,
+                    }}
+                    className="w-full border px-3 py-2 text-center text-sm sm:text-base font-bold uppercase tracking-[0.06em] leading-tight truncate shadow-xs"
+                  >
+                    {title}
+                  </div>
+                  {secondaryBar && (
+                    <div
+                      data-testid="runtime-photo-bar-subtitle"
+                      style={{
+                        backgroundColor: activeBarBg,
+                        color: activeBarText,
+                        borderColor: isHighlighted
+                          ? theme.accentColor
+                          : isDarkTheme
+                            ? 'rgba(255,255,255,0.14)'
+                            : 'rgba(15,23,42,0.08)',
+                        ...barGlass,
+                        ...(isHighlighted ? { backgroundColor: activeBarBg, color: activeBarText } : {}),
+                        borderRadius: barRadius,
+                      }}
+                      className="w-full border px-3 py-1.5 text-center text-[11px] sm:text-xs font-medium uppercase tracking-[0.08em] leading-tight opacity-95 truncate shadow-xs"
+                    >
+                      {secondaryBar}
+                    </div>
+                  )}
+                  {detailItems.length > 0 && (
+                    <div
+                      data-testid="runtime-photo-bar-details"
+                      className="w-full flex flex-wrap items-center justify-center gap-1 pt-0.5 text-[10px] tabular-nums"
+                    >
+                      {detailItems.map((det) => (
+                        <span
+                          key={det.key}
+                          style={{
+                            backgroundColor: activeBarBg,
+                            color: activeBarText,
+                            borderRadius: '6px',
+                          }}
+                          className="px-1.5 py-0.5 opacity-90 truncate max-w-full"
+                        >
+                          <span className="opacity-70">{det.label}:</span> <strong>{det.value}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
 
       if (isPortraitCard) {
         const aspectClass =
@@ -2449,7 +2717,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         );
         const itemGlass =
           glassActive || p.glassmorphism
-            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
             : {};
 
         return (
@@ -2489,11 +2757,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   data-testid="runtime-portrait-card"
                   data-hover-effect={effectiveHover}
                   data-text-align={textAlignCfg.align}
+                  data-card-bg={listCardColors.cardBgColor}
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
-                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
-                      color: p.textColor || theme.textColor,
+                      backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
+                      color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
                       ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
@@ -2564,7 +2833,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const profileColsClass = cols === 1 ? 'grid-cols-1' : listGridClass;
         const itemGlass =
           glassActive || p.glassmorphism
-            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
             : {};
         return (
           <div
@@ -2604,7 +2873,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 p.highlightKey &&
                 String(item[p.highlightKey] ?? '') === highlightExpected;
               const cardRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, themeRadius, true);
-              const dividerColor = isDarkTheme ? 'rgba(255,255,255,0.32)' : 'rgba(15,23,42,0.22)';
+              const dividerColor =
+                listCardColors.cardTextColor === '#0f172a'
+                  ? 'rgba(15,23,42,0.22)'
+                  : 'rgba(255,255,255,0.32)';
 
               return (
                 <button
@@ -2612,11 +2884,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   type="button"
                   data-testid="runtime-profile-grid-item"
                   data-row-shape={p.itemRowShape ?? 'default'}
+                  data-card-bg={listCardColors.cardBgColor}
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
-                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
-                      color: p.textColor || theme.textColor,
+                      backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
+                      color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
                       ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
@@ -2716,7 +2989,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const fadeMask = getGradientBannerMaskCss();
         const itemGlass =
           glassActive || p.glassmorphism
-            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
             : {};
         return (
           <div
@@ -2763,11 +3036,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   type="button"
                   data-testid="runtime-gradient-row-item"
                   data-row-shape={p.itemRowShape ?? 'default'}
+                  data-card-bg={listCardColors.cardBgColor}
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
-                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
-                      color: p.textColor || theme.textColor,
+                      backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
+                      color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
                       ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
@@ -2859,7 +3133,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const cardColsClass = cols === 1 ? 'grid-cols-1 sm:grid-cols-2' : listGridClass;
         const itemGlass =
           glassActive || p.glassmorphism
-            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
             : {};
         return (
           <div
@@ -2911,10 +3185,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   key={String(item.id ?? idx)}
                   data-testid="runtime-card-grid-item"
                   data-row-shape={p.itemRowShape ?? 'default'}
+                  data-card-bg={listCardColors.cardBgColor}
                   style={
                     {
-                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
-                      color: p.textColor || theme.textColor,
+                      backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
+                      color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
                       ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
@@ -3023,7 +3298,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const cmpRadius = getImageRadiusCss(p.rounded, 'md');
         const itemGlass =
           glassActive || p.glassmorphism
-            ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
             : {};
         return (
           <div
@@ -3067,10 +3342,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   key={String(item.id ?? idx)}
                   data-testid="runtime-compact-item"
                   data-row-shape={p.itemRowShape ?? 'default'}
+                  data-card-bg={listCardColors.cardBgColor}
                   style={
                     {
-                      backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
-                      color: p.textColor || theme.textColor,
+                      backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
+                      color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
                       ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
@@ -3218,13 +3494,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 key={String(item.id ?? idx)}
                 data-testid="runtime-row-item"
                 data-row-shape={p.itemRowShape ?? 'default'}
+                data-card-bg={listCardColors.cardBgColor}
                 style={
                   {
-                    backgroundColor: isHighlighted ? themeAccentSoft : p.bgColor || theme.surfaceColor,
-                    color: p.textColor || theme.textColor,
+                    backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
+                    color: listCardColors.cardTextColor,
                     borderColor: isHighlighted ? theme.accentColor : themeBorder,
                     ...(glassActive || p.glassmorphism
-                      ? getGlassSurfaceCssProps(isDarkTheme, p.bgColor || theme.surfaceColor, glassBlurPx)
+                      ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
                       : {}),
                     ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
                     borderRadius: rowRadius,

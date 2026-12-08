@@ -59,6 +59,7 @@ import {
   parseItemDetailFields,
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
+  resolveCardSurfaceColors,
   resolveLocalizedText,
   resolveSelectWidgetOptions,
   resolveTemplateString,
@@ -1832,6 +1833,76 @@ test('Portrait Photo Card textAlign helper, Square Profile Grid & Gradient Fade 
   assert.ok(html.includes('-webkit-mask-image'));
 });
 
+test('42. Card background color resolver + Photo Banner & Tall Poster bar cards export parity', () => {
+  // Default non-bar card falls back to theme surface + theme text
+  const defCard = resolveCardSurfaceColors({}, '#ffffff', '#0f172a', false);
+  assert.equal(defCard.cardBgColor, '#ffffff');
+  assert.equal(defCard.cardTextColor, '#0f172a');
+  assert.equal(defCard.hasCustomCardBg, false);
 
+  // Dark custom card background automatically flips ink to white when textColor is unset
+  const darkCustom = resolveCardSurfaceColors({ itemCardBgColor: '#1e1b4b' }, '#ffffff', '#0f172a', false);
+  assert.equal(darkCustom.cardBgColor, '#1e1b4b');
+  assert.equal(darkCustom.cardTextColor, '#ffffff');
+  assert.equal(darkCustom.hasCustomCardBg, true);
 
+  // Light custom card background automatically flips ink to dark slate when textColor is unset
+  const lightCustom = resolveCardSurfaceColors({ itemCardBgColor: '#f8fafc' }, '#111827', '#f8fafc', false);
+  assert.equal(lightCustom.cardBgColor, '#f8fafc');
+  assert.equal(lightCustom.cardTextColor, '#0f172a');
+  assert.equal(lightCustom.hasCustomCardBg, true);
 
+  // Explicit textColor overrides automatic contrast ink
+  const explicitText = resolveCardSurfaceColors({ itemCardBgColor: '#1e1b4b', textColor: '#fde047' }, '#ffffff', '#0f172a', false);
+  assert.equal(explicitText.cardTextColor, '#fde047');
+
+  // Bar layouts default to matte charcoal #24262b with crisp white ink, and honor custom itemCardBgColor
+  const defBars = resolveCardSurfaceColors({}, '#ffffff', '#0f172a', true);
+  assert.equal(defBars.cardBgColor, '#24262b');
+  assert.equal(defBars.cardTextColor, '#ffffff');
+  assert.equal(defBars.hasCustomCardBg, false);
+
+  const customBars = resolveCardSurfaceColors({ itemCardBgColor: '#fce7f3' }, '#ffffff', '#0f172a', true);
+  assert.equal(customBars.cardBgColor, '#fce7f3');
+  assert.equal(customBars.cardTextColor, '#0f172a');
+  assert.equal(customBars.hasCustomCardBg, true);
+
+  // Exported standalone HTML includes both new photo bar layouts and custom card bg color resolver
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_wide_bars',
+      type: 'data_list',
+      name: 'Wide Banner Bars',
+      props: {
+        dataSource: 'arrays.scoutMembers',
+        itemLayout: 'wide_photo_bars',
+        itemCardBgColor: '#312e81',
+        itemTitleKey: 'name',
+        itemSubtitleKey: 'role',
+        itemImageKey: 'photo',
+        columns: 4,
+      },
+    },
+    {
+      id: 'w_tall_bars',
+      type: 'data_list',
+      name: 'Tall Poster Bars',
+      props: {
+        dataSource: 'arrays.scoutMembers',
+        itemLayout: 'tall_poster_bars',
+        itemCardBgColor: '#24262b',
+        itemTitleKey: 'name',
+        itemSubtitleKey: 'role',
+        itemImageKey: 'photo',
+        columns: 4,
+      },
+    },
+  );
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('const resolveCardColors ='));
+  assert.ok(html.includes("p.itemLayout === 'wide_photo_bars'"));
+  assert.ok(html.includes("p.itemLayout === 'tall_poster_bars'"));
+  assert.ok(html.includes("isTallBars ? '5/9' : '16/9'"));
+  assert.ok(html.includes('#312e81'));
+});

@@ -3467,4 +3467,46 @@ export function getProfileCardDetailItems(
   return extractRowDetailItems(record, autoKeys.join(', '), monetaryConfig);
 }
 
+export interface ResolvedCardSurfaceColors {
+  cardBgColor: string;
+  cardTextColor: string;
+  hasCustomCardBg: boolean;
+}
+
+/**
+ * Resolves the background and foreground text color for Data List / Item Grid cards.
+ * Supports dedicated `itemCardBgColor` (leaving the outer grid wrapper transparent)
+ * with automatic WCAG contrast ink when `textColor` is not explicitly set.
+ * For frameless photo+bar layouts (`wide_photo_bars`, `tall_poster_bars`), defaults
+ * the label bars to matte charcoal `#24262b` with crisp white text.
+ */
+export function resolveCardSurfaceColors(
+  props: Pick<WidgetProps, 'itemCardBgColor' | 'bgColor' | 'textColor'>,
+  themeSurfaceColor: string,
+  themeTextColor: string,
+  isBarLayout = false,
+): ResolvedCardSurfaceColors {
+  const customCardBg = (props.itemCardBgColor ?? '').trim();
+  const widgetBg = (props.bgColor ?? '').trim();
+  const explicitText = (props.textColor ?? '').trim();
+
+  if (isBarLayout) {
+    const cardBgColor = customCardBg || widgetBg || '#24262b';
+    const cardTextColor = explicitText || getContrastTextColor(cardBgColor);
+    return {
+      cardBgColor,
+      cardTextColor,
+      hasCustomCardBg: Boolean(customCardBg || widgetBg),
+    };
+  }
+
+  const cardBgColor = customCardBg || widgetBg || themeSurfaceColor;
+  const cardTextColor =
+    explicitText || (customCardBg ? getContrastTextColor(customCardBg) : themeTextColor);
+  return {
+    cardBgColor,
+    cardTextColor,
+    hasCustomCardBg: Boolean(customCardBg),
+  };
+}
 
