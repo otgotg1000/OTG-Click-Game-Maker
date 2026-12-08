@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { audioEngine } from '../engine/audioEngine';
+import { AutoFitCardText } from './AutoFitCardText';
 import {
   advanceCalendarDay,
   applyBackgroundOpacity,
@@ -2268,8 +2269,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       </span>
                     )}
                   </div>
-                  <div
+                  <AutoFitCardText
                     data-testid="runtime-photo-bar-title"
+                    text={title}
+                    maxPx={15}
+                    minPx={8.5}
                     style={{
                       backgroundColor: gridCardColors.cardBgColor,
                       color: gridCardColors.cardTextColor,
@@ -2277,13 +2281,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       ...barGlass,
                       borderRadius: barRadius,
                     }}
-                    className="w-full border px-3 py-2 text-center text-sm sm:text-base font-bold uppercase tracking-[0.06em] leading-tight truncate shadow-xs"
-                  >
-                    {title}
-                  </div>
+                    className="w-full min-h-[38px] flex items-center justify-center border px-3 py-1.5 text-center font-bold uppercase tracking-[0.06em] leading-tight shadow-xs"
+                  />
                   {secondaryBar && (
-                    <div
+                    <AutoFitCardText
                       data-testid="runtime-photo-bar-subtitle"
+                      text={secondaryBar}
+                      maxPx={12}
+                      minPx={8}
                       style={{
                         backgroundColor: gridCardColors.cardBgColor,
                         color: gridCardColors.cardTextColor,
@@ -2291,10 +2296,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         ...barGlass,
                         borderRadius: barRadius,
                       }}
-                      className="w-full border px-3 py-1.5 text-center text-[11px] sm:text-xs font-medium uppercase tracking-[0.08em] leading-tight opacity-95 truncate shadow-xs"
-                    >
-                      {secondaryBar}
-                    </div>
+                      className="w-full min-h-[30px] flex items-center justify-center border px-3 py-1 text-center font-medium uppercase tracking-[0.08em] leading-tight opacity-95 shadow-xs"
+                    />
                   )}
                 </button>
               );
@@ -2393,9 +2396,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
                       </div>
                     )}
-                    <div className="w-full text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
+                    <AutoFitCardText
+                      text={title}
+                      maxPx={16}
+                      minPx={9.5}
+                      className="w-full font-bold leading-snug"
+                    />
                     {subtitle && (
-                      <p className="w-full text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
+                      <AutoFitCardText
+                        as="p"
+                        text={subtitle}
+                        maxPx={12}
+                        minPx={8.5}
+                        className="w-full opacity-70 leading-relaxed"
+                      />
                     )}
                     {p.itemActionLabel !== '' && (
                       <div
@@ -2488,7 +2502,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     </div>
                   );
                 })()}
-                <span className="text-xs font-semibold truncate w-full">{title}</span>
+                <AutoFitCardText
+                  as="div"
+                  text={title}
+                  maxPx={12}
+                  minPx={8}
+                  className="font-semibold w-full text-center"
+                />
               </button>
             );
           })}
@@ -2638,8 +2658,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       </div>
                     )}
                   </div>
-                  <div
+                  <AutoFitCardText
                     data-testid="runtime-photo-bar-title"
+                    text={title}
+                    maxPx={15}
+                    minPx={8.5}
                     style={{
                       backgroundColor: activeBarBg,
                       color: activeBarText,
@@ -2652,13 +2675,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       ...(isHighlighted ? { backgroundColor: activeBarBg, color: activeBarText } : {}),
                       borderRadius: barRadius,
                     }}
-                    className="w-full border px-3 py-2 text-center text-sm sm:text-base font-bold uppercase tracking-[0.06em] leading-tight truncate shadow-xs"
-                  >
-                    {title}
-                  </div>
+                    className="w-full min-h-[38px] flex items-center justify-center border px-3 py-1.5 text-center font-bold uppercase tracking-[0.06em] leading-tight shadow-xs"
+                  />
                   {secondaryBar && (
-                    <div
+                    <AutoFitCardText
                       data-testid="runtime-photo-bar-subtitle"
+                      text={secondaryBar}
+                      maxPx={12}
+                      minPx={8}
                       style={{
                         backgroundColor: activeBarBg,
                         color: activeBarText,
@@ -2671,10 +2695,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         ...(isHighlighted ? { backgroundColor: activeBarBg, color: activeBarText } : {}),
                         borderRadius: barRadius,
                       }}
-                      className="w-full border px-3 py-1.5 text-center text-[11px] sm:text-xs font-medium uppercase tracking-[0.08em] leading-tight opacity-95 truncate shadow-xs"
-                    >
-                      {secondaryBar}
-                    </div>
+                      className="w-full min-h-[30px] flex items-center justify-center border px-3 py-1 text-center font-medium uppercase tracking-[0.08em] leading-tight opacity-95 shadow-xs"
+                    />
                   )}
                   {detailItems.length > 0 && (
                     <div
@@ -2803,9 +2825,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
                       </div>
                     )}
-                    <div className="w-full text-base font-bold leading-snug line-clamp-2 break-words">{title}</div>
+                    <AutoFitCardText
+                      text={title}
+                      maxPx={16}
+                      minPx={9.5}
+                      className="w-full font-bold leading-snug"
+                    />
                     {subtitle && (
-                      <p className="w-full text-xs opacity-70 leading-relaxed line-clamp-2 break-words">{subtitle}</p>
+                      <AutoFitCardText
+                        as="p"
+                        text={subtitle}
+                        maxPx={12}
+                        minPx={8.5}
+                        className="w-full opacity-70 leading-relaxed"
+                      />
                     )}
                     {p.itemActionLabel !== '' && (
                       <div
@@ -2916,20 +2949,26 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-                        <span className="text-base font-bold tracking-tight leading-snug truncate">
-                          {title}
-                        </span>
+                      <div className="flex items-baseline gap-x-2 gap-y-0.5 min-w-0 w-full">
+                        <AutoFitCardText
+                          text={title}
+                          maxPx={16}
+                          minPx={9.5}
+                          className="flex-1 min-w-0 font-bold tracking-tight leading-snug"
+                        />
                         {headerInlineInfo && (
-                          <span className="text-xs font-medium opacity-65 tabular-nums truncate">
+                          <span className="text-xs font-medium opacity-65 tabular-nums shrink-0 max-w-[42%] truncate">
                             {headerInlineInfo}
                           </span>
                         )}
                       </div>
                       {subtitle && (
-                        <div className="mt-0.5 text-xs opacity-70 truncate">
-                          {subtitle}
-                        </div>
+                        <AutoFitCardText
+                          text={subtitle}
+                          maxPx={12}
+                          minPx={8.5}
+                          className="mt-0.5 w-full opacity-70"
+                        />
                       )}
                       {badgeText && metaText && (
                         <div className="mt-1">
@@ -2959,7 +2998,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           <span className="text-[10px] uppercase tracking-wider opacity-55 truncate">
                             {det.label}
                           </span>
-                          <span className="font-semibold truncate">{det.value}</span>
+                          <AutoFitCardText
+                            text={det.value}
+                            maxPx={12}
+                            minPx={8.5}
+                            className="w-full font-semibold"
+                          />
                         </div>
                       ))}
                     </div>
@@ -3069,21 +3113,27 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     </div>
                   )}
                   <div className="relative z-10 flex-1 min-w-0 py-3 pr-4 pl-2 sm:pl-3 flex flex-col justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
-                        <span className="text-base sm:text-lg font-bold tracking-tight leading-snug truncate">
-                          {title}
-                        </span>
+                    <div className="min-w-0 w-full">
+                      <div className="flex items-baseline gap-x-2.5 gap-y-0.5 min-w-0 w-full">
+                        <AutoFitCardText
+                          text={title}
+                          maxPx={18}
+                          minPx={10}
+                          className="flex-1 min-w-0 font-bold tracking-tight leading-snug"
+                        />
                         {headerInlineInfo && (
-                          <span className="text-xs sm:text-sm font-medium opacity-65 tabular-nums truncate">
+                          <span className="text-xs sm:text-sm font-medium opacity-65 tabular-nums shrink-0 max-w-[40%] truncate">
                             {headerInlineInfo}
                           </span>
                         )}
                       </div>
                       {subtitle && (
-                        <div className="mt-0.5 text-xs sm:text-sm opacity-70 truncate">
-                          {subtitle}
-                        </div>
+                        <AutoFitCardText
+                          text={subtitle}
+                          maxPx={13}
+                          minPx={8.5}
+                          className="mt-0.5 w-full opacity-70"
+                        />
                       )}
                     </div>
 
@@ -3240,11 +3290,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         )}
                       </div>
                     )}
-                    <div className="text-base font-bold leading-snug break-words">{title}</div>
+                    <AutoFitCardText
+                      text={title}
+                      maxPx={16}
+                      minPx={9.5}
+                      className="w-full font-bold leading-snug"
+                    />
                     {subtitle && (
-                      <div className="text-xs opacity-75 leading-relaxed line-clamp-2 break-words">
-                        {subtitle}
-                      </div>
+                      <AutoFitCardText
+                        text={subtitle}
+                        maxPx={12}
+                        minPx={8.5}
+                        className="w-full opacity-75 leading-relaxed"
+                      />
                     )}
                     {detailItems.length > 0 && (
                       <div
@@ -3378,8 +3436,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       </div>
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="min-w-0 flex items-center gap-1.5">
-                        <span className="text-xs font-semibold truncate">{title}</span>
+                      <div className="min-w-0 flex items-center gap-1.5 w-full">
+                        <AutoFitCardText
+                          text={title}
+                          maxPx={12.5}
+                          minPx={8.5}
+                          className="flex-1 min-w-0 font-semibold"
+                        />
                         {badgeText && (
                           <span
                             className="px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[9px] shrink-0"
@@ -3391,10 +3454,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                             {badgeText}
                           </span>
                         )}
-                        {subtitle && (
-                          <span className="text-[11px] opacity-65 truncate">· {subtitle}</span>
-                        )}
                       </div>
+                      {subtitle && (
+                        <AutoFitCardText
+                          text={subtitle}
+                          maxPx={11}
+                          minPx={8}
+                          className="w-full opacity-65"
+                        />
+                      )}
                       {detailItems.length > 0 && (
                         <div
                           data-testid="runtime-compact-details"
@@ -3554,8 +3622,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     );
                   })()}
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <div className="text-sm font-semibold truncate">{title}</div>
+                    <div className="flex items-center gap-2 min-w-0 w-full">
+                      <AutoFitCardText
+                        text={title}
+                        maxPx={14}
+                        minPx={9.5}
+                        className="flex-1 min-w-0 font-semibold"
+                      />
                       {badgeText && (
                         <span
                           className="px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] shrink-0"
@@ -3569,9 +3642,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       )}
                     </div>
                     {subtitle && (
-                      <div className="text-xs truncate opacity-75">
-                        {subtitle}
-                      </div>
+                      <AutoFitCardText
+                        text={subtitle}
+                        maxPx={12}
+                        minPx={8.5}
+                        className="w-full opacity-75"
+                      />
                     )}
                     {metaText && (
                       <div

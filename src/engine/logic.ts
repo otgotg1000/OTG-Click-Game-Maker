@@ -3510,3 +3510,40 @@ export function resolveCardSurfaceColors(
   };
 }
 
+export interface AutoFitFontResult {
+  fontSizePx: number;
+  needsWrap: boolean;
+}
+
+/**
+ * Pure heuristic font-size calculator for card layout text that scales text down
+ * proportionally when it exceeds the available width, clamping at `minPx` and
+ * signaling `needsWrap` if even `minPx` would still overflow a single line.
+ */
+export function computeAutoFitFontSize(
+  text: string,
+  maxPx: number,
+  minPx: number,
+  availableWidthPx: number,
+  options?: { uppercase?: boolean; letterSpacingEm?: number; charWidthRatio?: number },
+): AutoFitFontResult {
+  const safeMax = Math.max(6, Number.isFinite(maxPx) ? maxPx : 14);
+  const safeMin = Math.max(6, Math.min(safeMax, Number.isFinite(minPx) ? minPx : 9));
+  const trimmed = (text ?? '').trim();
+  if (!trimmed || !Number.isFinite(availableWidthPx) || availableWidthPx <= 0) {
+    return { fontSizePx: safeMax, needsWrap: false };
+  }
+  const baseRatio = options?.charWidthRatio ?? (options?.uppercase ? 0.68 : 0.58);
+  const tracking = Math.max(0, options?.letterSpacingEm ?? 0);
+  const charFactor = baseRatio + tracking;
+  const estimatedAtMax = trimmed.length * safeMax * charFactor;
+  if (estimatedAtMax <= availableWidthPx) {
+    return { fontSizePx: safeMax, needsWrap: false };
+  }
+  const idealPx = availableWidthPx / (trimmed.length * charFactor);
+  const snappedPx = Math.floor(idealPx * 2) / 2;
+  if (snappedPx >= safeMin) {
+    return { fontSizePx: Math.min(safeMax, snappedPx), needsWrap: false };
+  }
+  return { fontSizePx: safeMin, needsWrap: true };
+}

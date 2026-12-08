@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.6.0';
-export const ENGINE_SHORT_VERSION = 'v2.6';
-export const ENGINE_RELEASE_SUMMARY = 'Card Background Color, Wide Banner & Tall Poster Bar Cards';
+export const ENGINE_VERSION = '2.7.0';
+export const ENGINE_SHORT_VERSION = 'v2.7';
+export const ENGINE_RELEASE_SUMMARY = 'Auto-Fitting Card Text Sizing Across All Card Layout Styles';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

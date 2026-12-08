@@ -42,6 +42,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ARTWORK_GALLERY } from '../engine/assets';
+import { AutoFitCardText } from './AutoFitCardText';
 import { HotspotVisualEditor } from './HotspotVisualEditor';
 import {
   applyBackgroundOpacity,
@@ -939,25 +940,27 @@ export function SceneEditor({
                           label.slice(0, 2).toUpperCase()
                         )}
                       </div>
-                      <div
+                      <AutoFitCardText
+                        text={label}
+                        maxPx={10.5}
+                        minPx={7.5}
                         style={{
                           backgroundColor: gridCardColors.cardBgColor,
                           color: gridCardColors.cardTextColor,
                         }}
-                        className="w-full rounded-lg px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wider truncate"
-                      >
-                        {label}
-                      </div>
+                        className="w-full min-h-[24px] flex items-center justify-center rounded-lg px-2 py-0.5 text-center font-bold uppercase tracking-wider"
+                      />
                       {secondaryBar && (
-                        <div
+                        <AutoFitCardText
+                          text={secondaryBar}
+                          maxPx={9}
+                          minPx={7}
                           style={{
                             backgroundColor: gridCardColors.cardBgColor,
                             color: gridCardColors.cardTextColor,
                           }}
-                          className="w-full rounded-lg px-2 py-0.5 text-center text-[9px] font-medium uppercase tracking-wider opacity-95 truncate"
-                        >
-                          {secondaryBar}
-                        </div>
+                          className="w-full min-h-[20px] flex items-center justify-center rounded-lg px-2 py-0.5 text-center font-medium uppercase tracking-wider opacity-95"
+                        />
                       )}
                     </div>
                   );
@@ -1002,11 +1005,19 @@ export function SceneEditor({
                             {meta && <span className="opacity-60 truncate">{meta}</span>}
                           </div>
                         )}
-                        <div className="w-full text-[11px] font-bold truncate">
-                          {label}
-                        </div>
+                        <AutoFitCardText
+                          text={label}
+                          maxPx={11}
+                          minPx={7.5}
+                          className="w-full font-bold"
+                        />
                         {subtitle && (
-                          <div className="w-full text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
+                          <AutoFitCardText
+                            text={subtitle}
+                            maxPx={10}
+                            minPx={7.5}
+                            className="w-full opacity-70 leading-snug"
+                          />
                         )}
                         {p.itemActionLabel !== '' && (
                           <div className={`mt-auto pt-1 w-full flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400`}>
@@ -1046,9 +1057,12 @@ export function SceneEditor({
                           className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
                         />
                       )}
-                      <div className="text-[10px] font-medium text-slate-800 dark:text-slate-200 truncate w-full text-center">
-                        {label}
-                      </div>
+                      <AutoFitCardText
+                        text={label}
+                        maxPx={10}
+                        minPx={7.5}
+                        className="font-medium text-slate-800 dark:text-slate-200 w-full text-center"
+                      />
                       {qty !== undefined && qty !== '' && (
                         <span className="text-[9px] font-mono text-blue-600 dark:text-blue-400">×{String(qty)}</span>
                       )}
@@ -1382,27 +1396,29 @@ export function SceneEditor({
                           title.slice(0, 2).toUpperCase()
                         )}
                       </div>
-                      <div
+                      <AutoFitCardText
+                        text={title}
+                        maxPx={10.5}
+                        minPx={7.5}
                         style={{
                           backgroundColor: listCardColors.cardBgColor,
                           color: listCardColors.cardTextColor,
                           borderRadius: barRadius,
                         }}
-                        className="w-full px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wider truncate"
-                      >
-                        {title}
-                      </div>
+                        className="w-full min-h-[24px] flex items-center justify-center px-2 py-0.5 text-center font-bold uppercase tracking-wider"
+                      />
                       {secondaryBar && (
-                        <div
+                        <AutoFitCardText
+                          text={secondaryBar}
+                          maxPx={9}
+                          minPx={7}
                           style={{
                             backgroundColor: listCardColors.cardBgColor,
                             color: listCardColors.cardTextColor,
                             borderRadius: barRadius,
                           }}
-                          className="w-full px-2 py-0.5 text-center text-[9px] font-medium uppercase tracking-wider opacity-95 truncate"
-                        >
-                          {secondaryBar}
-                        </div>
+                          className="w-full min-h-[20px] flex items-center justify-center px-2 py-0.5 text-center font-medium uppercase tracking-wider opacity-95"
+                        />
                       )}
                     </div>
                   );
@@ -1447,11 +1463,19 @@ export function SceneEditor({
                             {meta && <span className="opacity-60 truncate">{meta}</span>}
                           </div>
                         )}
-                        <div className="w-full text-[11px] font-bold truncate">
-                          {title}
-                        </div>
+                        <AutoFitCardText
+                          text={title}
+                          maxPx={11}
+                          minPx={7.5}
+                          className="w-full font-bold"
+                        />
                         {subtitle && (
-                          <div className="w-full text-[10px] opacity-70 line-clamp-2 leading-snug">{subtitle}</div>
+                          <AutoFitCardText
+                            text={subtitle}
+                            maxPx={10}
+                            minPx={7.5}
+                            className="w-full opacity-70 leading-snug"
+                          />
                         )}
                         {p.itemActionLabel !== '' && (
                           <div className={`mt-auto pt-1 w-full flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 min-w-0 text-[10px] font-semibold text-blue-600 dark:text-blue-400`}>
@@ -1505,20 +1529,26 @@ export function SceneEditor({
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline gap-1.5 min-w-0">
-                            <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
-                              {title}
-                            </span>
+                          <div className="flex items-baseline gap-1.5 min-w-0 w-full">
+                            <AutoFitCardText
+                              text={title}
+                              maxPx={11}
+                              minPx={7.5}
+                              className="flex-1 min-w-0 font-bold"
+                            />
                             {headerInlineInfo && (
-                              <span className="text-[9px] text-slate-500 dark:text-slate-400 truncate shrink-0">
+                              <span className="text-[9px] opacity-65 truncate shrink-0 max-w-[40%]">
                                 {headerInlineInfo}
                               </span>
                             )}
                           </div>
                           {subtitle && (
-                            <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
-                              {subtitle}
-                            </div>
+                            <AutoFitCardText
+                              text={subtitle}
+                              maxPx={9.5}
+                              minPx={7.5}
+                              className="w-full opacity-70"
+                            />
                           )}
                         </div>
                       </div>
@@ -1585,21 +1615,27 @@ export function SceneEditor({
                         </div>
                       )}
                       <div className="relative z-10 flex-1 min-w-0 py-2 pr-2.5 pl-1.5 flex flex-col justify-between gap-1">
-                        <div className="min-w-0">
-                          <div className="flex items-baseline gap-1.5 min-w-0">
-                            <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
-                              {title}
-                            </span>
+                        <div className="min-w-0 w-full">
+                          <div className="flex items-baseline gap-1.5 min-w-0 w-full">
+                            <AutoFitCardText
+                              text={title}
+                              maxPx={11.5}
+                              minPx={8}
+                              className="flex-1 min-w-0 font-bold"
+                            />
                             {headerInlineInfo && (
-                              <span className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate shrink-0">
+                              <span className="text-[9.5px] opacity-65 truncate shrink-0 max-w-[40%]">
                                 {headerInlineInfo}
                               </span>
                             )}
                           </div>
                           {subtitle && (
-                            <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
-                              {subtitle}
-                            </div>
+                            <AutoFitCardText
+                              text={subtitle}
+                              maxPx={9.5}
+                              minPx={7.5}
+                              className="w-full opacity-70"
+                            />
                           )}
                         </div>
                         {detailItems.length > 0 && (
@@ -1672,15 +1708,21 @@ export function SceneEditor({
                             {badge}
                           </span>
                         )}
-                        <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
-                          {title}
-                        </div>
+                        <AutoFitCardText
+                          text={title}
+                          maxPx={11}
+                          minPx={7.5}
+                          className="w-full font-bold"
+                        />
                         {(subtitle || meta) && (
-                          <div className="flex flex-wrap items-center gap-x-1.5 text-[10px] leading-snug">
+                          <div className="flex flex-col gap-0.5 text-[10px] leading-snug min-w-0 w-full">
                             {subtitle && (
-                              <span className="text-slate-500 dark:text-slate-400 line-clamp-2">
-                                {subtitle}
-                              </span>
+                              <AutoFitCardText
+                                text={subtitle}
+                                maxPx={10}
+                                minPx={7.5}
+                                className="w-full opacity-75"
+                              />
                             )}
                             {meta && (
                               <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate">
@@ -1763,26 +1805,32 @@ export function SceneEditor({
                         />
                       )}
                       <div className="min-w-0 flex-1 overflow-hidden">
-                        <div className="flex items-center gap-1.5 text-[10px] min-w-0">
-                          <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                            {title}
-                          </span>
+                        <div className="flex items-center gap-1.5 min-w-0 w-full">
+                          <AutoFitCardText
+                            text={title}
+                            maxPx={10.5}
+                            minPx={7.5}
+                            className="flex-1 min-w-0 font-semibold"
+                          />
                           {badge && (
                             <span className="px-1 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono text-[8px] font-bold uppercase shrink-0">
                               {badge}
                             </span>
                           )}
-                          {subtitle && (
-                            <span className="text-slate-400 dark:text-slate-500 truncate">
-                              · {subtitle}
-                            </span>
-                          )}
                           {meta && (
-                            <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate shrink-0">
+                            <span className="text-[9.5px] text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate shrink-0">
                               · {meta}
                             </span>
                           )}
                         </div>
+                        {subtitle && (
+                          <AutoFitCardText
+                            text={subtitle}
+                            maxPx={9.5}
+                            minPx={7.5}
+                            className="w-full opacity-65"
+                          />
+                        )}
                         {detailItems.length > 0 && (
                           <div
                             data-testid="canvas-compact-details"
@@ -1863,10 +1911,13 @@ export function SceneEditor({
                         />
                       )}
                       <div className="min-w-0 flex-1 overflow-hidden">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                            {title}
-                          </div>
+                        <div className="flex items-center gap-1.5 min-w-0 w-full">
+                          <AutoFitCardText
+                            text={title}
+                            maxPx={11.5}
+                            minPx={8}
+                            className="flex-1 min-w-0 font-semibold"
+                          />
                           {badge && (
                             <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono text-[9px] font-bold uppercase shrink-0">
                               {badge}
@@ -1874,11 +1925,14 @@ export function SceneEditor({
                           )}
                         </div>
                         {(subtitle || meta) && (
-                          <div className="flex flex-wrap items-center gap-x-2 text-[10px] leading-snug">
+                          <div className="flex flex-col gap-0.5 text-[10px] leading-snug min-w-0 w-full">
                             {subtitle && (
-                              <span className="text-slate-500 dark:text-slate-400 truncate">
-                                {subtitle}
-                              </span>
+                              <AutoFitCardText
+                                text={subtitle}
+                                maxPx={10}
+                                minPx={7.5}
+                                className="w-full opacity-70"
+                              />
                             )}
                             {meta && (
                               <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate">

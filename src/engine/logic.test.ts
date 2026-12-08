@@ -9,6 +9,7 @@ import {
   calculateAgeFromDob,
   calculateOfflineProgress,
   clampHotspotRect,
+  computeAutoFitFontSize,
   computeDialogueGraph,
   copyEventToTarget,
   countMediaAssetUsage,
@@ -1906,3 +1907,33 @@ test('42. Card background color resolver + Photo Banner & Tall Poster bar cards 
   assert.ok(html.includes("isTallBars ? '5/9' : '16/9'"));
   assert.ok(html.includes('#312e81'));
 });
+
+test('43. Auto-fitting card text sizing scales down long text cleanly and exports fitAllCardText parity', () => {
+  // Short text fits comfortably at maxPx without wrapping
+  const shortFit = computeAutoFitFontSize('KARINA', 15, 8.5, 200, { uppercase: true, letterSpacingEm: 0.06 });
+  assert.equal(shortFit.fontSizePx, 15);
+  assert.equal(shortFit.needsWrap, false);
+
+  // Medium-long text shrinks proportionally between minPx and maxPx on a single line
+  const medFit = computeAutoFitFontSize('MAIN RAPPER & PRODUCER', 15, 8.5, 200, { uppercase: true, letterSpacingEm: 0.06 });
+  assert.ok(medFit.fontSizePx < 15 && medFit.fontSizePx >= 8.5, `Expected shrunk font between 8.5 and 15, got ${medFit.fontSizePx}`);
+  assert.equal(medFit.needsWrap, false);
+
+  // Extremely long text clamps cleanly at minPx and signals needsWrap
+  const hugeFit = computeAutoFitFontSize('ALEXANDRIA VALENTINA-KENSINGTON EXECUTIVE PRODUCER', 15, 8.5, 160, { uppercase: true, letterSpacingEm: 0.06 });
+  assert.equal(hugeFit.fontSizePx, 8.5);
+  assert.equal(hugeFit.needsWrap, true);
+
+  // Uppercase + tracking shrinks more aggressively than lowercase normal text of the same length
+  const lower = computeAutoFitFontSize('Lead Choreographer Plus', 15, 8.5, 165, { uppercase: false });
+  const upper = computeAutoFitFontSize('Lead Choreographer Plus', 15, 8.5, 165, { uppercase: true, letterSpacingEm: 0.08 });
+  assert.ok(upper.fontSizePx <= lower.fontSizePx);
+
+  // Standalone HTML export embeds fitAllCardText + sc-autofit-text hooks
+  const project = createDefaultProject();
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function fitAllCardText()'));
+  assert.ok(html.includes('sc-autofit-text'));
+  assert.ok(html.includes('data-autofit-max'));
+});
+
