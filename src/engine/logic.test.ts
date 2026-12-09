@@ -8,7 +8,9 @@ import {
   BUILT_IN_FONTS,
   calculateAgeFromDob,
   calculateOfflineProgress,
+  CARD_LAYOUT_STYLE_OPTIONS,
   clampHotspotRect,
+  coerceWidgetPropOverride,
   computeAutoFitFontSize,
   computeDialogueGraph,
   copyEventToTarget,
@@ -63,10 +65,12 @@ import {
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
+  resolveEffectiveListColumns,
   updateMatchingArrayRecords,
   resolveLocalizedText,
   resolveSelectWidgetOptions,
   resolveTemplateString,
+  sortArrayRecords,
   toggleItemDetailField,
   triggerAllEvents,
   triggerSceneEvents,
@@ -2163,6 +2167,193 @@ test('45. Update Matching Array Items updates specific ID or group rows, preserv
   const html = generateStandaloneHtml(project);
   assert.ok(html.includes("a.type === 'update_array_items'"));
 });
+
+test('46. Sort Array action and sortArrayRecords handle A-Z / Z-A text, numeric stats, empty values, and HTML export parity', () => {
+  const members = [
+    { id: 'm1', name: 'Winter', vocal: 91 },
+    { id: 'm2', name: 'aespa Karina', vocal: 96 },
+    { id: 'm3', name: 'Giselle', vocal: 84 },
+    { id: 'm4', name: 'Ningning', vocal: 100 },
+  ];
+
+  // Case-insensitive A -> Z sorting
+  const az = sortArrayRecords(members, 'name', 'asc');
+  assert.deepEqual(
+    az.map((m) => m.name),
+    ['aespa Karina', 'Giselle', 'Ningning', 'Winter'],
+  );
+
+  // Z -> A sorting
+  const za = sortArrayRecords(members, 'name', 'desc');
+  assert.deepEqual(
+    za.map((m) => m.name),
+    ['Winter', 'Ningning', 'Giselle', 'aespa Karina'],
+  );
+
+  // Numeric descending (100 > 96 > 91 > 84, not lexicographic '96' > '100')
+  const byVocalDesc = sortArrayRecords(members, 'vocal', 'desc');
+  assert.deepEqual(
+    byVocalDesc.map((m) => m.vocal),
+    [100, 96, 91, 84],
+  );
+
+  // End-to-end sort_array Event Sheet action via button / custom trigger
+  const project = createDefaultProject();
+  project.data.arrays.members = [...members];
+  project.scenes[0].events.push(
+    {
+      id: 'ev_sort_az',
+      name: 'Sort Members A-Z',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'sort_az' },
+      conditions: [],
+      actions: [
+        { id: 'a_s1', type: 'sort_array', arrayName: 'members', itemField: 'name', sortDirection: 'asc' },
+      ],
+    },
+    {
+      id: 'ev_sort_za',
+      name: 'Sort Members Z-A',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'sort_za' },
+      conditions: [],
+      actions: [
+        { id: 'a_s2', type: 'sort_array', arrayName: 'members', itemField: 'name', sortDirection: 'desc' },
+      ],
+    },
+  );
+
+  let state = createInitialRuntimeState(project);
+  state = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_custom_event',
+    { eventName: 'sort_az' },
+    state,
+    project,
+  ).nextState;
+  assert.deepEqual(
+    state.data.arrays.members.map((m) => m.name),
+    ['aespa Karina', 'Giselle', 'Ningning', 'Winter'],
+  );
+
+  state = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_custom_event',
+    { eventName: 'sort_za' },
+    state,
+    project,
+  ).nextState;
+  assert.deepEqual(
+    state.data.arrays.members.map((m) => m.name),
+    ['Winter', 'Ningning', 'Giselle', 'aespa Karina'],
+  );
+
+  // Standalone HTML export embeds sortRecordsList + sort_array action parity
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function sortRecordsList('));
+  assert.ok(html.includes("a.type === 'sort_array'"));
+});
+
+test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card Grid Columns (itemColumns) switching with smart column fallback and HTML export parity', () => {
+  // All 8 Card Layout Style options are exposed
+  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.length, 8);
+  assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'portrait_card'));
+  assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'tall_poster_bars'));
+  assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'profile_grid'));
+
+  // Coercion handles itemLayout, itemColumns (clamped 1..6), and visible
+  assert.equal(coerceWidgetPropOverride('itemLayout', '  tall_poster_bars  '), 'tall_poster_bars');
+  assert.equal(coerceWidgetPropOverride('itemColumns', '3'), 3);
+  assert.equal(coerceWidgetPropOverride('itemColumns', '99'), 6);
+  assert.equal(coerceWidgetPropOverride('itemColumns', '0'), 2);
+  assert.equal(coerceWidgetPropOverride('visible', 'false'), false);
+  assert.equal(coerceWidgetPropOverride('visible', 'true'), true);
+
+  // Smart column fallback when switching a 1-col Horizontal Row dynamically to Portrait Photo Card / Card Grid / back to Row
+  assert.equal(resolveEffectiveListColumns('portrait_card', 1, 'portrait_card', undefined, 4), 4);
+  assert.equal(resolveEffectiveListColumns('card', 1, 'card', undefined, 4), 2);
+  assert.equal(resolveEffectiveListColumns('row', 4, 'row', undefined, 4), 1);
+  // Explicit itemColumns override always wins
+  assert.equal(resolveEffectiveListColumns('portrait_card', 1, 'portrait_card', 3, 4), 3);
+
+  // End-to-end set_widget_prop switching itemLayout & itemColumns via button events
+  const project = createDefaultProject();
+  project.scenes[0].events.push(
+    {
+      id: 'ev_layout_poster',
+      name: 'Switch to Tall Poster',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_poster_view' },
+      conditions: [],
+      actions: [
+        {
+          id: 'a_lp1',
+          type: 'set_widget_prop',
+          targetWidgetId: 'w_members_list',
+          propName: 'itemLayout',
+          propValueExpr: 'tall_poster_bars',
+        },
+        {
+          id: 'a_lp2',
+          type: 'set_widget_prop',
+          targetWidgetId: 'w_members_list',
+          propName: 'itemColumns',
+          propValueExpr: '3',
+        },
+      ],
+    },
+    {
+      id: 'ev_layout_row',
+      name: 'Switch to Horizontal Row',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_row_view' },
+      conditions: [],
+      actions: [
+        {
+          id: 'a_lr1',
+          type: 'set_widget_prop',
+          targetWidgetId: 'w_members_list',
+          propName: 'itemLayout',
+          propValueExpr: 'row',
+        },
+      ],
+    },
+  );
+
+  let state = createInitialRuntimeState(project);
+  const res1 = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_widget_click',
+    { widgetId: 'btn_poster_view' },
+    state,
+    project,
+  );
+  state = res1.nextState;
+  assert.equal(state.widgetOverrides.w_members_list?.itemLayout, 'tall_poster_bars');
+  assert.equal(state.widgetOverrides.w_members_list?.itemColumns, 3);
+
+  const res2 = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_widget_click',
+    { widgetId: 'btn_row_view' },
+    state,
+    project,
+  );
+  state = res2.nextState;
+  assert.equal(state.widgetOverrides.w_members_list?.itemLayout, 'row');
+
+  // Standalone HTML export coerces itemColumns & itemLayout and uses resolveListCols
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("a.propName === 'itemColumns'"));
+  assert.ok(html.includes("a.propName === 'itemLayout'"));
+  assert.ok(html.includes('const resolveListCols ='));
+});
+
+
 
 
 

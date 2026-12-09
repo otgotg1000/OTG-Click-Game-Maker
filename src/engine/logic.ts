@@ -1198,6 +1198,74 @@ function resolveExpression(
   return resolveTemplateString(trimmed, state, project, ctx);
 }
 
+export const CARD_LAYOUT_STYLE_OPTIONS: ReadonlyArray<{
+  value: NonNullable<WidgetProps['itemLayout']>;
+  label: string;
+}> = [
+  { value: 'row', label: 'Horizontal Row' },
+  { value: 'portrait_card', label: 'Portrait Photo Card (Showcase)' },
+  { value: 'wide_photo_bars', label: 'Photo Banner + Label Bars' },
+  { value: 'tall_poster_bars', label: 'Tall Poster + Label Bars' },
+  { value: 'profile_grid', label: 'Square Profile Grid (Avatar + Stats)' },
+  { value: 'gradient_row', label: 'Gradient Fade Banner Row' },
+  { value: 'card', label: 'Card Grid' },
+  { value: 'compact', label: 'Compact' },
+];
+
+const VALID_CARD_LAYOUT_SET = new Set<string>(CARD_LAYOUT_STYLE_OPTIONS.map((o) => o.value));
+
+export function coerceWidgetPropOverride(
+  propName: NonNullable<EventAction['propName']>,
+  rawValue: string,
+): unknown {
+  if (propName === 'visible') {
+    return rawValue !== 'false' && rawValue !== '0';
+  }
+  if (propName === 'itemColumns') {
+    const parsed = Number(rawValue);
+    const safe = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 2;
+    return Math.max(1, Math.min(6, safe));
+  }
+  if (propName === 'itemLayout') {
+    const trimmed = rawValue.trim();
+    return VALID_CARD_LAYOUT_SET.has(trimmed) ? trimmed : trimmed || 'row';
+  }
+  return rawValue;
+}
+
+export function resolveEffectiveListColumns(
+  layout: WidgetProps['itemLayout'],
+  baseColumns: number | undefined,
+  overrideLayout: unknown,
+  overrideColumns: unknown,
+  maxCols = 4,
+): number {
+  const defaultCols =
+    layout === 'portrait_card' || layout === 'wide_photo_bars' || layout === 'tall_poster_bars'
+      ? 4
+      : layout === 'card' || layout === 'profile_grid'
+        ? 2
+        : 1;
+
+  if (overrideColumns != null) {
+    const parsed = Number(overrideColumns);
+    const safe = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : defaultCols;
+    return Math.max(1, Math.min(maxCols, safe));
+  }
+
+  const hasLayoutOverride = typeof overrideLayout === 'string' && overrideLayout.trim().length > 0;
+  if (hasLayoutOverride) {
+    if (defaultCols >= 2 && (!baseColumns || baseColumns <= 1)) {
+      return Math.max(1, Math.min(maxCols, defaultCols));
+    }
+    if (defaultCols === 1) {
+      return 1;
+    }
+  }
+
+  return Math.max(1, Math.min(maxCols, baseColumns ?? defaultCols));
+}
+
 function summarizeAction(action: EventAction): string {
   switch (action.type) {
     case 'go_to_scene':
@@ -1216,6 +1284,8 @@ function summarizeAction(action: EventAction): string {
       return `For-Each arrays.${action.arrayName ?? '?'} (${action.itemField ?? 'item'})`;
     case 'update_array_items':
       return `Update arrays.${action.arrayName ?? '?'} where ${action.matchField || 'all'}=${action.matchValueExpr ?? '*'} (${action.itemField ?? 'field'})`;
+    case 'sort_array':
+      return `Sort arrays.${action.arrayName ?? '?'} by ${action.itemField ?? 'name'} (${action.sortDirection === 'desc' ? 'Z→A / High→Low' : 'A→Z / Low→High'})`;
     case 'open_modal':
       return `Open Modal ${action.targetWidgetId ?? ''}`;
     case 'close_modal':
@@ -1236,8 +1306,19 @@ function summarizeAction(action: EventAction): string {
       return `Delete key in dictionaries.${action.dictName ?? ''}`;
     case 'append_record_to_array':
       return `Append record to arrays.${action.arrayName ?? ''}`;
-    case 'set_widget_prop':
+    case 'set_widget_prop': {
+      if (action.propName === 'itemLayout') {
+        const label =
+          CARD_LAYOUT_STYLE_OPTIONS.find((o) => o.value === action.propValueExpr)?.label ??
+          action.propValueExpr ??
+          'row';
+        return `Card Layout → ${label}`;
+      }
+      if (action.propName === 'itemColumns') {
+        return `Card Columns → ${action.propValueExpr ?? '2'}`;
+      }
       return `Update widget.${action.propName ?? 'prop'}`;
+    }
     case 'advance_date':
       return `Advance date +${action.days ?? 1}d`;
     case 'sync_real_date':
@@ -1587,6 +1668,27 @@ export function executeEventActions(
         break;
       }
 
+      case 'sort_array': {
+        const arrName = action.arrayName;
+        const sortField = (action.itemField ?? 'name').trim();
+        if (!arrName || !sortField) break;
+        const list = nextState.data.arrays[arrName] ?? [];
+        if (list.length <= 1) break;
+        const dir = action.sortDirection === 'desc' ? 'desc' : 'asc';
+        const sorted = sortArrayRecords(list, sortField, dir);
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: sorted,
+            },
+          },
+        };
+        break;
+      }
+
       case 'copy_item_to_array': {
         const arrName = action.arrayName;
         if (!arrName) break;
@@ -1701,7 +1803,7 @@ export function executeEventActions(
       case 'set_widget_prop': {
         if (action.targetWidgetId && action.propName) {
           const raw = resolveTemplateString(action.propValueExpr ?? '', nextState, project, ctx);
-          const coerced = action.propName === 'visible' ? raw !== 'false' && raw !== '0' : raw;
+          const coerced = coerceWidgetPropOverride(action.propName, raw);
           nextState = {
             ...nextState,
             widgetOverrides: {
@@ -3870,5 +3972,48 @@ export function updateMatchingArrayRecords(
     return nextRow;
   });
 }
+
+/**
+ * Pure immutable sorter for DataRecord arrays supporting both natural
+ * case-insensitive text sorting (A-Z / Z-A) and numeric sorting (Low-High / High-Low).
+ */
+export function sortArrayRecords(
+  list: DataRecord[],
+  sortByKey?: string,
+  direction: 'asc' | 'desc' = 'asc',
+): DataRecord[] {
+  const key = (sortByKey ?? '').trim();
+  if (!key || !Array.isArray(list) || list.length <= 1) return list;
+  const dir = direction === 'desc' ? -1 : 1;
+
+  return [...list].sort((a, b) => {
+    const av = a?.[key];
+    const bv = b?.[key];
+    const aEmpty = av === undefined || av === null || av === '';
+    const bEmpty = bv === undefined || bv === null || bv === '';
+    if (aEmpty && bEmpty) return 0;
+    if (aEmpty) return 1;
+    if (bEmpty) return -1;
+
+    const aNum = typeof av === 'number' ? av : Number(av);
+    const bNum = typeof bv === 'number' ? bv : Number(bv);
+    const bothNumeric =
+      typeof av !== 'boolean' &&
+      typeof bv !== 'boolean' &&
+      String(av).trim() !== '' &&
+      String(bv).trim() !== '' &&
+      Number.isFinite(aNum) &&
+      Number.isFinite(bNum);
+
+    if (bothNumeric) {
+      return (aNum - bNum) * dir;
+    }
+    return String(av).localeCompare(String(bv), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    }) * dir;
+  });
+}
+
 
 

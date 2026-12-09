@@ -17,7 +17,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { EVENT_RECIPES, createEventFromRecipe, type EventRecipeId } from '../engine/eventRecipes';
-import { duplicateEventWithNewIds, getArrayFieldKeys, moveItemInList } from '../engine/logic';
+import {
+  CARD_LAYOUT_STYLE_OPTIONS,
+  duplicateEventWithNewIds,
+  getArrayFieldKeys,
+  moveItemInList,
+} from '../engine/logic';
 import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
 import type {
   ConditionOperator,
@@ -79,12 +84,13 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   weighted_choice: 'Weighted Random Roll / Gacha',
   for_each_array: 'For-Each Array Loop (Update All Items)',
   update_array_items: 'Update Matching Array Items (by ID or Filter)',
+  sort_array: 'Sort Array (A–Z / Highest / Lowest)',
   copy_item_to_array: 'Copy / Transfer Item to Array',
   remove_item_from_array: 'Remove Item from Array',
   set_dict_entry: 'Store Entry in Dictionary',
   delete_dict_entry: 'Delete Key from Dictionary',
   append_record_to_array: 'Append New Record to Array',
-  set_widget_prop: 'Change Widget Property (Text / Photo / Color / Visible)',
+  set_widget_prop: 'Change Widget Property (Text / Photo / Color / Card Style / Visible)',
   open_modal: 'Open Modal / Popup Box',
   close_modal: 'Close Modal / Popup Box',
   set_active_tab: 'Switch Tab Container Tab',
@@ -304,6 +310,10 @@ export function EventSheetEditor({
                       defaults.itemField = act.itemField || 'groupId';
                       defaults.loopOp = act.loopOp || 'set';
                       defaults.valueExpr = act.valueExpr ?? 'my_group';
+                    } else if (nextType === 'sort_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.itemField = act.itemField || 'name';
+                      defaults.sortDirection = act.sortDirection || 'asc';
                     } else if (nextType === 'wait') {
                       defaults.delaySec = act.delaySec ?? 1;
                     } else if (nextType === 'open_modal' || nextType === 'close_modal') {
@@ -839,6 +849,73 @@ export function EventSheetEditor({
               );
             })()}
 
+            {act.type === 'sort_array' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const sortFieldListId = `sort-arr-fields-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="sort-array-editor">
+                  <datalist id={sortFieldListId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Target Array
+                      </label>
+                      <select
+                        aria-label="Array to sort"
+                        value={chosenArr}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Sort By Field
+                      </label>
+                      <input
+                        type="text"
+                        list={sortFieldListId}
+                        aria-label="Sort by field"
+                        value={act.itemField ?? 'name'}
+                        onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                        placeholder="e.g. name, vocal, popularity"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Sort Order
+                      </label>
+                      <select
+                        aria-label="Sort direction"
+                        value={act.sortDirection ?? 'asc'}
+                        onChange={(e) =>
+                          updateAction(act.id, { sortDirection: e.target.value as 'asc' | 'desc' })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="asc">Ascending (A → Z / Low → High)</option>
+                        <option value="desc">Descending (Z → A / High → Low)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Tip: Attach this to a Button (e.g. &quot;Sort A–Z&quot; or &quot;Top Vocal&quot;) to reorder any Data List or Item Grid bound to <code className="font-mono">arrays.{chosenArr || 'members'}</code>.
+                  </p>
+                </div>
+              );
+            })()}
+
             {act.type === 'copy_item_to_array' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
@@ -994,61 +1071,117 @@ export function EventSheetEditor({
             )}
 
             {act.type === 'set_widget_prop' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <select
-                  aria-label="Target widget"
-                  value={act.targetWidgetId ?? ''}
-                  onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
-                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                >
-                  <option value="">Pick widget...</option>
-                  {allWidgets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Property to change"
-                  value={act.propName ?? 'text'}
-                  onChange={(e) =>
-                    updateAction(act.id, {
-                      propName: e.target.value as
-                        | 'text'
-                        | 'imageUrl'
-                        | 'visible'
-                        | 'label'
-                        | 'bgColor'
-                        | 'textColor',
-                    })
-                  }
-                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                >
-                  <option value="text">text</option>
-                  <option value="label">button label</option>
-                  <option value="imageUrl">imageUrl (photo)</option>
-                  <option value="visible">visible (true/false)</option>
-                  <option value="bgColor">base color (#hex)</option>
-                  <option value="textColor">text color (#hex)</option>
-                </select>
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="text"
-                    value={act.propValueExpr ?? ''}
-                    onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
-                    placeholder="New value"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                  />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="template"
-                    includeEventSyntax
-                    ariaLabel="Insert variable or syntax into Widget Property value"
-                    testId="action-insert-prop-value"
-                    onInsert={(tok) => updateAction(act.id, { propValueExpr: `${act.propValueExpr ?? ''}${tok}` })}
-                  />
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <select
+                    aria-label="Target widget"
+                    value={act.targetWidgetId ?? ''}
+                    onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    <option value="">Pick widget...</option>
+                    {allWidgets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Property to change"
+                    value={act.propName ?? 'text'}
+                    onChange={(e) => {
+                      const nextProp = e.target.value as NonNullable<EventAction['propName']>;
+                      const patch: Partial<EventAction> = { propName: nextProp };
+                      if (
+                        nextProp === 'itemLayout' &&
+                        !CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === act.propValueExpr)
+                      ) {
+                        patch.propValueExpr = 'portrait_card';
+                      } else if (
+                        nextProp === 'itemColumns' &&
+                        !['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
+                      ) {
+                        patch.propValueExpr = '4';
+                      }
+                      updateAction(act.id, patch);
+                    }}
+                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    <option value="text">text</option>
+                    <option value="label">button label</option>
+                    <option value="imageUrl">imageUrl (photo)</option>
+                    <option value="itemLayout">Card Layout Style (Data List / Grid)</option>
+                    <option value="itemColumns">Card Grid Columns (1–6)</option>
+                    <option value="visible">visible (true/false)</option>
+                    <option value="bgColor">base color (#hex)</option>
+                    <option value="textColor">text color (#hex)</option>
+                  </select>
+                  {act.propName === 'itemLayout' ? (
+                    <select
+                      aria-label="Card layout style value"
+                      data-testid="set-prop-layout-select"
+                      value={
+                        CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === act.propValueExpr)
+                          ? act.propValueExpr
+                          : 'portrait_card'
+                      }
+                      onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                      className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                    >
+                      {CARD_LAYOUT_STYLE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : act.propName === 'itemColumns' ? (
+                    <select
+                      aria-label="Card grid columns value"
+                      data-testid="set-prop-columns-select"
+                      value={
+                        ['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
+                          ? String(act.propValueExpr)
+                          : '4'
+                      }
+                      onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                      className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                    >
+                      <option value="1">1 Column</option>
+                      <option value="2">2 Columns</option>
+                      <option value="3">3 Columns</option>
+                      <option value="4">4 Columns</option>
+                      <option value="5">5 Columns</option>
+                      <option value="6">6 Columns</option>
+                    </select>
+                  ) : (
+                    <div className="flex items-center gap-1 min-w-0">
+                      <input
+                        type="text"
+                        value={act.propValueExpr ?? ''}
+                        onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                        placeholder="New value"
+                        className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        mode="template"
+                        includeEventSyntax
+                        ariaLabel="Insert variable or syntax into Widget Property value"
+                        testId="action-insert-prop-value"
+                        onInsert={(tok) =>
+                          updateAction(act.id, { propValueExpr: `${act.propValueExpr ?? ''}${tok}` })
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
+                {(act.propName === 'itemLayout' || act.propName === 'itemColumns') && (
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Pick your Data List or Item Grid widget above so players can switch its Card
+                    Layout Style or column count live when this event runs.
+                  </p>
+                )}
               </div>
             )}
 

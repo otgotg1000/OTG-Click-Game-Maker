@@ -579,6 +579,7 @@ export type EventActionType =
   | 'weighted_choice'
   | 'for_each_array'
   | 'update_array_items'
+  | 'sort_array'
   | 'copy_item_to_array'
   | 'remove_item_from_array'
   | 'set_dict_entry'
@@ -623,11 +624,12 @@ export interface EventAction {
   minVal?: number;
   maxVal?: number;
   choices?: WeightedChoiceDef[];
-  // For-Each Array Loop & Update Matching Array Items
+  // For-Each Array Loop, Update Matching & Sort Array
   itemField?: string;
   loopOp?: 'add' | 'set' | 'multiply';
   matchField?: string;
   matchValueExpr?: string;
+  sortDirection?: 'asc' | 'desc';
   // Array / Dictionary ops
   arrayName?: string;
   sourceExpr?: string;
@@ -639,7 +641,15 @@ export interface EventAction {
   recordTemplate?: Record<string, string>;
   // Dynamic widget / Modal / Tab controls
   targetWidgetId?: string;
-  propName?: 'text' | 'imageUrl' | 'visible' | 'label' | 'bgColor' | 'textColor';
+  propName?:
+    | 'text'
+    | 'imageUrl'
+    | 'visible'
+    | 'label'
+    | 'bgColor'
+    | 'textColor'
+    | 'itemLayout'
+    | 'itemColumns';
   propValueExpr?: string;
   tabIndex?: number;
   // Wait delay (seconds)

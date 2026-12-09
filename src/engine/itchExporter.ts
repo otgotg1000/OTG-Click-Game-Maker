@@ -1002,6 +1002,12 @@ ${
           else row[a.itemField] = vStr;
         });
       }
+      if (a.type === 'sort_array' && a.arrayName) {
+        const arr = state.data.arrays[a.arrayName];
+        if (Array.isArray(arr) && arr.length > 1) {
+          state.data.arrays[a.arrayName] = sortRecordsList(arr, a.itemField || 'name', a.sortDirection === 'desc' ? 'desc' : 'asc');
+        }
+      }
       if (a.type === 'copy_item_to_array' && a.arrayName) {
         const src = resolvePath(a.sourceExpr || '@clickedItem', ctx);
         if (src && typeof src === 'object') {
@@ -1030,7 +1036,17 @@ ${
       }
       if (a.type === 'set_widget_prop' && a.targetWidgetId && a.propName) {
         if (!state.widgetOverrides[a.targetWidgetId]) state.widgetOverrides[a.targetWidgetId] = {};
-        state.widgetOverrides[a.targetWidgetId][a.propName] = tpl(a.propValueExpr || '', ctx);
+        const rawVal = tpl(a.propValueExpr || '', ctx);
+        if (a.propName === 'visible') {
+          state.widgetOverrides[a.targetWidgetId][a.propName] = rawVal !== 'false' && rawVal !== '0';
+        } else if (a.propName === 'itemColumns') {
+          const parsedCols = Number(rawVal);
+          state.widgetOverrides[a.targetWidgetId][a.propName] = Math.max(1, Math.min(6, Math.round(Number.isFinite(parsedCols) && parsedCols > 0 ? parsedCols : 2)));
+        } else if (a.propName === 'itemLayout') {
+          state.widgetOverrides[a.targetWidgetId][a.propName] = String(rawVal || '').trim() || 'row';
+        } else {
+          state.widgetOverrides[a.targetWidgetId][a.propName] = rawVal;
+        }
       }
       if (a.type === 'open_modal' && a.targetWidgetId) state.openModals[a.targetWidgetId] = true;
       if (a.type === 'close_modal' && a.targetWidgetId) state.openModals[a.targetWidgetId] = false;
@@ -1202,19 +1218,46 @@ ${
     const inkCss = surf === 'dark' ? 'color:#ffffff;' : 'color:'+THEME.textColor+';';
     return 'background-color:' + esc(applyBgOpacity(base, p.bgOpacity)) + ';' + inkCss + borderCss + 'border-radius:' + THEME_RADIUS + ';';
   }
+  function sortRecordsList(arr, sortKey, dirMode) {
+    const key = String(sortKey || '').trim();
+    if (!key || !Array.isArray(arr) || arr.length <= 1) return arr;
+    const dir = dirMode === 'desc' ? -1 : 1;
+    return arr.slice().sort((a, b) => {
+      const av = a && a[key], bv = b && b[key];
+      const ae = av === undefined || av === null || av === '';
+      const be = bv === undefined || bv === null || bv === '';
+      if (ae && be) return 0;
+      if (ae) return 1;
+      if (be) return -1;
+      const an = typeof av === 'number' ? av : Number(av);
+      const bn = typeof bv === 'number' ? bv : Number(bv);
+      if (typeof av !== 'boolean' && typeof bv !== 'boolean' && String(av).trim() !== '' && String(bv).trim() !== '' && Number.isFinite(an) && Number.isFinite(bn)) {
+        return (an - bn) * dir;
+      }
+      return String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }
   function filterListItems(arr, p) {
     if (!Array.isArray(arr)) return [];
+    let out = arr;
     const fk = String(p.filterKey || '').trim();
     const fe = String(p.filterEqualsExpr || '').trim();
-    if (!fk || !fe) return arr;
-    let target = '';
-    if (fe.includes('{{')) target = tpl(fe).trim();
-    else if (/^(variables|arrays|dictionaries|settings|date)\./.test(fe)) {
-      const rv = resolvePath(fe);
-      target = rv == null ? '' : String(rv).trim();
-    } else target = tpl(fe).trim();
-    if (!target) return arr;
-    return arr.filter(it => String(it[fk] ?? '').trim() === target);
+    if (fk && fe) {
+      let target = '';
+      if (fe.includes('{{')) target = tpl(fe).trim();
+      else if (/^(variables|arrays|dictionaries|settings|date)\./.test(fe)) {
+        const rv = resolvePath(fe);
+        target = rv == null ? '' : String(rv).trim();
+      } else target = tpl(fe).trim();
+      if (target) out = out.filter(it => String(it[fk] ?? '').trim() === target);
+    }
+    const sk = String(p.sortByKey || '').trim();
+    if (sk) {
+      const resolvedKey = sk.includes('{{') ? tpl(sk).trim() : sk;
+      const resolvedDir = String(p.sortDirection || 'asc').includes('{{') ? tpl(p.sortDirection).trim() : (p.sortDirection || 'asc');
+      out = sortRecordsList(out, resolvedKey, resolvedDir === 'desc' ? 'desc' : 'asc');
+    }
+    return out;
   }
   function customCss(p) {
     let s = '';
@@ -1539,8 +1582,20 @@ ${
       const lFit = p.imageFit === 'contain' ? 'contain' : 'cover';
       const lPos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : ((isPC || isPhotoBars) && p.imageOrientation !== 'landscape' ? 'center top' : 'center center');
       const cardCol = resolveCardColors(p, isPhotoBars);
+      const ovObj = state.widgetOverrides[w.id] || {};
+      const hasLayoutOv = typeof ovObj.itemLayout === 'string' && ovObj.itemLayout.length > 0;
+      const hasColsOv = ovObj.itemColumns != null;
+      const resolveListCols = (fallbackDef, minC, maxC) => {
+        if (hasColsOv) return Math.max(minC, Math.min(maxC, Number(ovObj.itemColumns) || fallbackDef));
+        const baseC = Number(w.props && w.props.itemColumns) || 0;
+        if (hasLayoutOv) {
+          if (fallbackDef >= 2 && baseC <= 1) return fallbackDef;
+          if (fallbackDef === 1) return 1;
+        }
+        return Math.max(minC, Math.min(maxC, baseC || fallbackDef));
+      };
       if (isPhotoBars) {
-        const cols = Math.max(1, Math.min(4, Number(p.itemColumns) || 4));
+        const cols = resolveListCols(4, 1, 4);
         const asp = isTallBars ? '5/9' : '16/9';
         const pRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '16px');
         const bRad = p.itemRowShape === 'pill' ? '9999px' : p.itemRowShape === 'rounded' ? '14px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '10px');
@@ -1564,7 +1619,7 @@ ${
           }).join('')+'</div>';
       }
       if (isPC) {
-        const cols = Math.max(1, Math.min(4, Number(p.itemColumns) || 4));
+        const cols = resolveListCols(4, 1, 4);
         const asp = p.imageOrientation === 'landscape' ? '16/9' : p.imageOrientation === 'square' ? '1/1' : '3/4';
         const pcAlign = p.textAlign === 'center' ? 'center' : p.textAlign === 'right' ? 'right' : 'left';
         const pcJust = pcAlign === 'center' ? 'center' : pcAlign === 'right' ? 'flex-end' : 'flex-start';
@@ -1625,7 +1680,7 @@ ${
         return '<span style="display:inline-flex;align-items:center;gap:4px;padding:'+(small?'1px 6px':'2px 8px')+';border-radius:6px;border:1px solid var(--sc-border,#cbd5e1);background:rgba(128,128,128,0.08);font-size:'+(small?'10px':'11px')+';"><span style="opacity:0.65;">'+esc(d.label)+':</span><strong>'+esc(txt)+'</strong></span>';
       }).join('')+'</div>' : '';
       if (p.itemLayout === 'profile_grid') {
-        const pCols = Math.max(1, Math.min(4, Number(p.itemColumns) || 2));
+        const pCols = resolveListCols(2, 1, 4);
         const isPillCard = p.itemRowShape === 'pill';
         const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const pPos = p.imagePosition ? lPos : 'center top';
@@ -1651,7 +1706,7 @@ ${
           }).join('')+'</div>';
       }
       if (p.itemLayout === 'gradient_row') {
-        const gCols = Math.max(1, Math.min(2, Number(p.itemColumns) || 1));
+        const gCols = resolveListCols(1, 1, 2);
         const isPillBan = p.itemRowShape === 'pill';
         const banRad = isPillBan ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const gPos = p.imagePosition ? lPos : 'center top';
@@ -1678,7 +1733,7 @@ ${
           }).join('')+'</div>';
       }
       if (p.itemLayout === 'card') {
-        const cCols = Math.max(2, Math.min(4, Number(p.itemColumns) || 2));
+        const cCols = resolveListCols(2, 2, 4);
         const cH = typeof p.imageHeight === 'number' && p.imageHeight > 0 ? Math.round(p.imageHeight) : 120;
         const isPillCard = p.itemRowShape === 'pill';
         const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
@@ -1753,7 +1808,7 @@ ${
     }
     if (w.type === 'data_table') {
       let rows = (resolvePath(p.dataSource) || []).slice();
-      if (p.sortByKey) rows.sort((a,b) => p.sortDirection === 'asc' ? Number(a[p.sortByKey]||0)-Number(b[p.sortByKey]||0) : Number(b[p.sortByKey]||0)-Number(a[p.sortByKey]||0));
+      if (p.sortByKey) rows = sortRecordsList(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
       const cols = p.tableColumns || [];
       return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th>'+esc(c.label)+'</th>').join('')+'</tr></thead><tbody>'+
         rows.map((r,i) => '<tr>'+(p.showRankColumn?'<td>#'+(i+1)+'</td>':'')+cols.map(c=>'<td>'+esc(c.format==='money'?formatMoney(r[c.key]):r[c.key])+'</td>').join('')+'</tr>').join('')+'</tbody></table>';

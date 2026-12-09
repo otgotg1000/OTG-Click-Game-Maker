@@ -75,9 +75,11 @@ import {
   normalizeBindPath,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
+  resolveEffectiveListColumns,
   resolvePathValue,
   resolveSelectWidgetOptions,
   resolveTemplateString,
+  sortArrayRecords,
   setPathValue,
   triggerAllEvents,
 } from '../engine/logic';
@@ -2162,13 +2164,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'item_grid') {
       const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
       const rawItems: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
-      const items: DataRecord[] = filterDataListItems(
+      const filteredItems: DataRecord[] = filterDataListItems(
         rawItems,
         p.filterKey,
         p.filterEqualsExpr,
         state,
         project,
       );
+      const resolvedGridSortKey = p.sortByKey
+        ? p.sortByKey.includes('{{')
+          ? resolveTemplateString(p.sortByKey, state, project).trim()
+          : p.sortByKey.trim()
+        : '';
+      const items: DataRecord[] = resolvedGridSortKey
+        ? sortArrayRecords(filteredItems, resolvedGridSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+        : filteredItems;
       if (items.length === 0) {
         return (
           <div
@@ -2520,13 +2530,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'data_list') {
       const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
       const rawItems: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
-      const items: DataRecord[] = filterDataListItems(
+      const filteredItems: DataRecord[] = filterDataListItems(
         rawItems,
         p.filterKey,
         p.filterEqualsExpr,
         state,
         project,
       );
+      const resolvedListSortKey = p.sortByKey
+        ? p.sortByKey.includes('{{')
+          ? resolveTemplateString(p.sortByKey, state, project).trim()
+          : p.sortByKey.trim()
+        : '';
+      const items: DataRecord[] = resolvedListSortKey
+        ? sortArrayRecords(filteredItems, resolvedListSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+        : filteredItems;
 
       const highlightExpected =
         p.highlightKey && p.highlightEqualsExpr
@@ -2555,8 +2573,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const isGradientRow = p.itemLayout === 'gradient_row';
       const isCardGrid = p.itemLayout === 'card';
       const isCompact = p.itemLayout === 'compact';
-      const defaultCols = isPortraitCard || isPhotoBars ? 4 : isCardGrid || isProfileGrid ? 2 : 1;
-      const cols = Math.max(1, Math.min(4, p.itemColumns ?? defaultCols));
+      const cols = resolveEffectiveListColumns(
+        p.itemLayout,
+        widget.props.itemColumns,
+        override.itemLayout,
+        override.itemColumns,
+        4,
+      );
       const listGridClass =
         cols === 1
           ? 'grid-cols-1'
@@ -3711,13 +3734,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       let rows: DataRecord[] = Array.isArray(rawArr) ? [...(rawArr as DataRecord[])] : [];
 
       if (p.sortByKey) {
-        const dir = p.sortDirection === 'asc' ? 1 : -1;
-        rows.sort((a, b) => {
-          const av = a[p.sortByKey!];
-          const bv = b[p.sortByKey!];
-          if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
-          return String(av ?? '').localeCompare(String(bv ?? '')) * dir;
-        });
+        rows = sortArrayRecords(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
       }
 
       const cols = p.tableColumns ?? [];

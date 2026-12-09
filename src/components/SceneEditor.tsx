@@ -72,6 +72,7 @@ import {
   moveItemInList,
   parseItemDetailFields,
   resolveCardSurfaceColors,
+  sortArrayRecords,
   toggleItemDetailField,
 } from '../engine/logic';
 import type { ImageOrientation } from '../engine/logic';
@@ -855,7 +856,11 @@ export function SceneEditor({
         const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
         const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
         const isPhotoBars = isWidePhotoBars || isTallPosterBars;
-        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(0, isPortraitCard || isPhotoBars ? 4 : 3);
+        const rawListRows = project.data.arrays[rawSrcName] ?? [];
+        const sortedPreviewRows = p.sortByKey
+          ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+          : rawListRows;
+        const sampleRows = sortedPreviewRows.slice(0, isPortraitCard || isPhotoBars ? 4 : 3);
         const gDims = getImageDisplayDimensions(
           p.imageOrientation,
           'grid',
@@ -1310,7 +1315,11 @@ export function SceneEditor({
             : '';
         const fitNote = p.imageFit === 'contain' ? ', contain' : '';
         const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
-        const sampleRows = (project.data.arrays[rawSrcName] ?? []).slice(
+        const rawListRows = project.data.arrays[rawSrcName] ?? [];
+        const sortedPreviewRows = p.sortByKey
+          ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+          : rawListRows;
+        const sampleRows = sortedPreviewRows.slice(
           0,
           isPortraitCard || isPhotoBars ? 4 : isCardGrid || isProfileGrid ? 2 : isCompact ? 3 : 2,
         );
@@ -6668,6 +6677,71 @@ export function SceneEditor({
                               </div>
                             </>
                           )}
+
+                          {/* Default Sort (Optional) for Data List & Item Grid */}
+                          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-2.5 space-y-2">
+                            <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                              Default Sort Order (Optional)
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label
+                                  htmlFor="insp-list-sort-key"
+                                  className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                >
+                                  Sort Items By Field
+                                </label>
+                                <input
+                                  id="insp-list-sort-key"
+                                  data-testid="insp-list-sort-key"
+                                  type="text"
+                                  list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
+                                  placeholder="None (use array order)"
+                                  value={selectedWidget.props.sortByKey ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: {
+                                        ...w.props,
+                                        sortByKey: e.target.value,
+                                        sortDirection: w.props.sortDirection ?? 'asc',
+                                      },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label
+                                  htmlFor="insp-list-sort-dir"
+                                  className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                >
+                                  Direction
+                                </label>
+                                <select
+                                  id="insp-list-sort-dir"
+                                  data-testid="insp-list-sort-dir"
+                                  value={selectedWidget.props.sortDirection ?? 'asc'}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: {
+                                        ...w.props,
+                                        sortDirection: e.target.value as 'asc' | 'desc',
+                                      },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                                >
+                                  <option value="asc">A → Z / Low → High</option>
+                                  <option value="desc">Z → A / High → Low</option>
+                                </select>
+                              </div>
+                            </div>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                              Leave blank if you sort dynamically with <strong>Sort Array</strong> buttons in the Event Sheet.
+                            </p>
+                          </div>
 
                           {/* Beginner-Friendly Quick Action & Cross-Scene Group -> Member Linking */}
                           {(() => {
