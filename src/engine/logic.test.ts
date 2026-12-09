@@ -64,10 +64,12 @@ import {
   renameProjectArray,
   renameProjectArrayField,
   renameProjectDictionary,
+  reorderArrayRecordFields,
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveEffectiveListColumns,
+  sortArrayRecordFields,
   updateMatchingArrayRecords,
   resolveLocalizedText,
   resolveSelectWidgetOptions,
@@ -2463,6 +2465,123 @@ test('renameFieldInArrayRecords and renameProjectArrayField preserve key order, 
   assert.equal(ev.actions[1].itemField, 'vocalSkill');
   assert.equal(ev.actions[2].messageExpr, 'Top vocal: {{arrays.members.0.vocalSkill}}');
 });
+
+test('reorderArrayRecordFields, sortArrayRecordFields (A-Z / Z-A), and dynamic itemImageKey switching via set_widget_prop work cleanly with export parity', () => {
+  const rows = [
+    { id: 'm1', vocal: 95, name: 'Karina', photo_stage: 'stage1.png', photo_casual: 'casual1.png' },
+    { id: 'm2', vocal: 92, name: 'Winter', photo_stage: 'stage2.png', photo_casual: 'casual2.png', extraNote: 'lead' },
+  ];
+
+  // Manual reorder keeps id pinned first & preserves all values and sparse extra keys
+  const manual = reorderArrayRecordFields(rows, ['name', 'photo_casual', 'photo_stage', 'vocal']);
+  assert.deepEqual(Object.keys(manual[0]), ['id', 'name', 'photo_casual', 'photo_stage', 'vocal']);
+  assert.deepEqual(Object.keys(manual[1]), [
+    'id',
+    'name',
+    'photo_casual',
+    'photo_stage',
+    'vocal',
+    'extraNote',
+  ]);
+  assert.equal(manual[0].photo_casual, 'casual1.png');
+  assert.equal(manual[1].extraNote, 'lead');
+
+  // Auto-sort A -> Z and Z -> A keep id pinned first
+  const asc = sortArrayRecordFields(rows, 'asc');
+  assert.deepEqual(Object.keys(asc[0]), ['id', 'name', 'photo_casual', 'photo_stage', 'vocal']);
+  assert.deepEqual(Object.keys(asc[1]), [
+    'id',
+    'extraNote',
+    'name',
+    'photo_casual',
+    'photo_stage',
+    'vocal',
+  ]);
+
+  const desc = sortArrayRecordFields(rows, 'desc');
+  assert.deepEqual(Object.keys(desc[0]), ['id', 'vocal', 'photo_stage', 'photo_casual', 'name']);
+
+  // Dynamic itemImageKey switching via set_widget_prop (static key + variable template)
+  const project = createDefaultProject();
+  project.data.arrays.members = [...rows];
+  project.data.variables.selectedPhotoField = 'photo_casual';
+  project.scenes[0].widgets.push({
+    id: 'w_photo_list',
+    type: 'data_list',
+    name: 'Members Photo List',
+    props: {
+      dataSource: 'arrays.members',
+      itemTitleKey: 'name',
+      itemImageKey: 'photo_stage',
+    },
+  });
+  project.scenes[0].events.push(
+    {
+      id: 'ev_photo_stage',
+      name: 'Use Stage Photo',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_stage_photo' },
+      conditions: [],
+      actions: [
+        {
+          id: 'a_img1',
+          type: 'set_widget_prop',
+          targetWidgetId: 'w_photo_list',
+          propName: 'itemImageKey',
+          propValueExpr: 'photo_stage',
+        },
+      ],
+    },
+    {
+      id: 'ev_photo_var',
+      name: 'Use Variable Photo Field',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_var_photo' },
+      conditions: [],
+      actions: [
+        {
+          id: 'a_img2',
+          type: 'set_widget_prop',
+          targetWidgetId: 'w_photo_list',
+          propName: 'itemImageKey',
+          propValueExpr: '{{variables.selectedPhotoField}}',
+        },
+      ],
+    },
+  );
+
+  let state = createInitialRuntimeState(project);
+  state = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_widget_click',
+    { widgetId: 'btn_stage_photo' },
+    state,
+    project,
+  ).nextState;
+  assert.equal(state.widgetOverrides.w_photo_list?.itemImageKey, 'photo_stage');
+
+  state = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_widget_click',
+    { widgetId: 'btn_var_photo' },
+    state,
+    project,
+  ).nextState;
+  assert.equal(state.widgetOverrides.w_photo_list?.itemImageKey, 'photo_casual');
+
+  // Renaming the array field also updates set_widget_prop itemImageKey action referencing it
+  const renamed = renameProjectArrayField(project, 'members', 'photo_stage', 'photo_concert');
+  assert.equal(renamed.ok, true);
+  const syncedEv = renamed.project.scenes[0].events.find((e) => e.id === 'ev_photo_stage')!;
+  assert.equal(syncedEv.actions[0].propValueExpr, 'photo_concert');
+
+  // Standalone HTML export handles itemImageKey override cleanly
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("a.propName === 'itemImageKey'"));
+});
+
 
 
 

@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpDown,
   Braces,
   Check,
   ChevronDown,
@@ -8,6 +11,7 @@ import {
   Database,
   Download,
   FolderPlus,
+  GripVertical,
   Image as ImageIcon,
   List,
   Pencil,
@@ -27,7 +31,9 @@ import {
   renameProjectArray,
   renameProjectArrayField,
   renameProjectDictionary,
+  reorderArrayRecordFields,
   sanitizeDataIdentifier,
+  sortArrayRecordFields,
 } from '../engine/logic';
 import type { DataRecord, GameProject, PrimitiveValue } from '../engine/types';
 import { SafeImage } from './SafeImage';
@@ -128,6 +134,8 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   } | null>(null);
   const [fieldRenameDraft, setFieldRenameDraft] = useState('');
   const [fieldRenameError, setFieldRenameError] = useState('');
+  const [draggingFieldName, setDraggingFieldName] = useState<string | null>(null);
+  const [dragOverFieldName, setDragOverFieldName] = useState<string | null>(null);
 
   const [editingDictTarget, setEditingDictTarget] = useState<{
     name: string;
@@ -393,6 +401,90 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
       );
     }
     handleCancelRenameArrayField();
+  };
+
+  const handleSortArrayFields = (direction: 'asc' | 'desc') => {
+    if (!activeArrayName) return;
+    const targetArray = activeArrayName;
+    onUpdateProject((prev) => {
+      const rows = prev.data.arrays[targetArray] ?? [];
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [targetArray]: sortArrayRecordFields(rows, direction),
+          },
+        },
+      };
+    });
+    setCsvNotice(
+      `Sorted fields ${direction === 'asc' ? 'A–Z' : 'Z–A'} across all rows in arrays.${targetArray} (press Ctrl+Z to undo).`,
+    );
+  };
+
+  const handleMoveArrayField = (fieldName: string, delta: -1 | 1) => {
+    if (!activeArrayName || !fieldName || fieldName === 'id') return;
+    const targetArray = activeArrayName;
+    onUpdateProject((prev) => {
+      const rows = prev.data.arrays[targetArray] ?? [];
+      const nonId = Array.from(
+        new Set(rows.flatMap((r) => Object.keys(r)).filter((k) => k !== 'id')),
+      );
+      const idx = nonId.indexOf(fieldName);
+      const nextIdx = idx + delta;
+      if (idx === -1 || nextIdx < 0 || nextIdx >= nonId.length) return prev;
+      const reordered = [...nonId];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(nextIdx, 0, moved);
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [targetArray]: reorderArrayRecordFields(rows, reordered),
+          },
+        },
+      };
+    });
+  };
+
+  const handleDropArrayField = (sourceField: string, targetField: string) => {
+    if (
+      !activeArrayName ||
+      !sourceField ||
+      !targetField ||
+      sourceField === 'id' ||
+      targetField === 'id' ||
+      sourceField === targetField
+    ) {
+      return;
+    }
+    const targetArray = activeArrayName;
+    onUpdateProject((prev) => {
+      const rows = prev.data.arrays[targetArray] ?? [];
+      const nonId = Array.from(
+        new Set(rows.flatMap((r) => Object.keys(r)).filter((k) => k !== 'id')),
+      );
+      const fromIdx = nonId.indexOf(sourceField);
+      const toIdx = nonId.indexOf(targetField);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const reordered = [...nonId];
+      const [moved] = reordered.splice(fromIdx, 1);
+      reordered.splice(toIdx, 0, moved);
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [targetArray]: reorderArrayRecordFields(rows, reordered),
+          },
+        },
+      };
+    });
   };
 
   const handleRemoveArrayField = (fieldName: string) => {
@@ -1117,17 +1209,56 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                         const fieldNames = Array.from(
                           new Set(activeArrayItems.flatMap((row) => Object.keys(row))),
                         );
+                        const nonIdFields = fieldNames.filter((k) => k !== 'id');
                         const isEditingFieldInThisArray =
                           editingFieldTarget?.arrayName === activeArrayName;
                         return (
-                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                  Current Fields:
+                                </span>
+                                {nonIdFields.length > 1 && (
+                                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                    Drag or use ← → to reorder
+                                  </span>
+                                )}
+                              </div>
+                              {nonIdFields.length > 1 && (
+                                <div className="inline-flex items-center gap-1">
+                                  <span className="text-[10px] text-slate-400 dark:text-slate-500 mr-0.5 inline-flex items-center gap-1">
+                                    <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                                    Auto-Sort:
+                                  </span>
+                                  <button
+                                    type="button"
+                                    data-testid="sort-array-fields-asc"
+                                    aria-label="Sort fields A to Z"
+                                    title="Automatically sort all fields A → Z (keeps id first)"
+                                    onClick={() => handleSortArrayFields('asc')}
+                                    className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+                                  >
+                                    A–Z
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid="sort-array-fields-desc"
+                                    aria-label="Sort fields Z to A"
+                                    title="Automatically sort all fields Z → A (keeps id first)"
+                                    onClick={() => handleSortArrayFields('desc')}
+                                    className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+                                  >
+                                    Z–A
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
                             <div
                               data-testid="array-fields-bar"
                               className="flex flex-wrap items-center gap-1.5"
                             >
-                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
-                                Current Fields:
-                              </span>
                               {fieldNames.map((fname) => {
                                 const isEditingThisField =
                                   isEditingFieldInThisArray &&
@@ -1183,35 +1314,111 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                     </span>
                                   );
                                 }
+                                const nonIdIdx = nonIdFields.indexOf(fname);
+                                const canMoveLeft = nonIdIdx > 0;
+                                const canMoveRight =
+                                  nonIdIdx !== -1 && nonIdIdx < nonIdFields.length - 1;
+                                const isDragTarget =
+                                  dragOverFieldName === fname && draggingFieldName !== fname;
                                 return (
                                   <span
                                     key={fname}
                                     data-testid={`array-field-chip-${fname}`}
-                                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2 py-0.5 text-[11px] font-mono text-slate-700 dark:text-slate-200"
+                                    draggable={fname !== 'id' && nonIdFields.length > 1}
+                                    onDragStart={(e) => {
+                                      if (fname === 'id') return;
+                                      setDraggingFieldName(fname);
+                                      e.dataTransfer.effectAllowed = 'move';
+                                      e.dataTransfer.setData('text/plain', fname);
+                                    }}
+                                    onDragOver={(e) => {
+                                      if (fname === 'id' || !draggingFieldName) return;
+                                      e.preventDefault();
+                                      e.dataTransfer.dropEffect = 'move';
+                                      if (dragOverFieldName !== fname) setDragOverFieldName(fname);
+                                    }}
+                                    onDragLeave={() => {
+                                      if (dragOverFieldName === fname) setDragOverFieldName(null);
+                                    }}
+                                    onDrop={(e) => {
+                                      e.preventDefault();
+                                      const src =
+                                        draggingFieldName || e.dataTransfer.getData('text/plain');
+                                      if (src && fname !== 'id') {
+                                        handleDropArrayField(src, fname);
+                                      }
+                                      setDraggingFieldName(null);
+                                      setDragOverFieldName(null);
+                                    }}
+                                    onDragEnd={() => {
+                                      setDraggingFieldName(null);
+                                      setDragOverFieldName(null);
+                                    }}
+                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-mono transition-colors ${
+                                      isDragTarget
+                                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-200 ring-1 ring-blue-400'
+                                        : draggingFieldName === fname
+                                          ? 'opacity-50 border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200'
+                                    } ${fname !== 'id' && nonIdFields.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
                                   >
+                                    {fname !== 'id' && nonIdFields.length > 1 && (
+                                      <GripVertical
+                                        className="h-3 w-3 text-slate-400 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    )}
                                     <span>{fname}</span>
                                     {fname !== 'id' && (
                                       <>
-                                        <button
-                                          type="button"
-                                          data-testid={`edit-array-field-${fname}`}
-                                          aria-label={`Edit field name ${fname}`}
-                                          title={`Rename field "${fname}" across all rows`}
-                                          onClick={() => handleStartRenameArrayField(fname)}
-                                          className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
-                                        >
-                                          <Pencil className="h-3 w-3" aria-hidden="true" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          data-testid={`remove-array-field-${fname}`}
-                                          aria-label={`Remove field ${fname} from all rows`}
-                                          title={`Remove field "${fname}" from all rows`}
-                                          onClick={() => handleRemoveArrayField(fname)}
-                                          className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 cursor-pointer"
-                                        >
-                                          <X className="h-3 w-3" aria-hidden="true" />
-                                        </button>
+                                        {nonIdFields.length > 1 && (
+                                          <span className="inline-flex items-center gap-0.5 ml-0.5 pl-1 border-l border-slate-200 dark:border-slate-700">
+                                            <button
+                                              type="button"
+                                              disabled={!canMoveLeft}
+                                              data-testid={`move-field-left-${fname}`}
+                                              aria-label={`Move field ${fname} left`}
+                                              title={`Move "${fname}" left`}
+                                              onClick={() => handleMoveArrayField(fname, -1)}
+                                              className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                              <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={!canMoveRight}
+                                              data-testid={`move-field-right-${fname}`}
+                                              aria-label={`Move field ${fname} right`}
+                                              title={`Move "${fname}" right`}
+                                              onClick={() => handleMoveArrayField(fname, 1)}
+                                              className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                                            </button>
+                                          </span>
+                                        )}
+                                        <span className="inline-flex items-center gap-0.5 pl-1 border-l border-slate-200 dark:border-slate-700">
+                                          <button
+                                            type="button"
+                                            data-testid={`edit-array-field-${fname}`}
+                                            aria-label={`Edit field name ${fname}`}
+                                            title={`Rename field "${fname}" across all rows`}
+                                            onClick={() => handleStartRenameArrayField(fname)}
+                                            className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                                          >
+                                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            data-testid={`remove-array-field-${fname}`}
+                                            aria-label={`Remove field ${fname} from all rows`}
+                                            title={`Remove field "${fname}" from all rows`}
+                                            onClick={() => handleRemoveArrayField(fname)}
+                                            className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 cursor-pointer"
+                                          >
+                                            <X className="h-3 w-3" aria-hidden="true" />
+                                          </button>
+                                        </span>
                                       </>
                                     )}
                                   </span>

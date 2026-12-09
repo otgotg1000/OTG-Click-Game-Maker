@@ -1044,6 +1044,8 @@ ${
           state.widgetOverrides[a.targetWidgetId][a.propName] = Math.max(1, Math.min(6, Math.round(Number.isFinite(parsedCols) && parsedCols > 0 ? parsedCols : 2)));
         } else if (a.propName === 'itemLayout') {
           state.widgetOverrides[a.targetWidgetId][a.propName] = String(rawVal || '').trim() || 'row';
+        } else if (a.propName === 'itemImageKey') {
+          state.widgetOverrides[a.targetWidgetId][a.propName] = String(rawVal || '').trim();
         } else {
           state.widgetOverrides[a.targetWidgetId][a.propName] = rawVal;
         }

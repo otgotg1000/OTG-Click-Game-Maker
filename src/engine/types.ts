@@ -649,7 +649,8 @@ export interface EventAction {
     | 'bgColor'
     | 'textColor'
     | 'itemLayout'
-    | 'itemColumns';
+    | 'itemColumns'
+    | 'itemImageKey';
   propValueExpr?: string;
   tabIndex?: number;
   // Wait delay (seconds)

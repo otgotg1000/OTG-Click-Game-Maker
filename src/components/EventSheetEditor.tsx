@@ -1070,120 +1070,187 @@ export function EventSheetEditor({
               </div>
             )}
 
-            {act.type === 'set_widget_prop' && (
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <select
-                    aria-label="Target widget"
-                    value={act.targetWidgetId ?? ''}
-                    onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
-                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                  >
-                    <option value="">Pick widget...</option>
-                    {allWidgets.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Property to change"
-                    value={act.propName ?? 'text'}
-                    onChange={(e) => {
-                      const nextProp = e.target.value as NonNullable<EventAction['propName']>;
-                      const patch: Partial<EventAction> = { propName: nextProp };
-                      if (
-                        nextProp === 'itemLayout' &&
-                        !CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === act.propValueExpr)
-                      ) {
-                        patch.propValueExpr = 'portrait_card';
-                      } else if (
-                        nextProp === 'itemColumns' &&
-                        !['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
-                      ) {
-                        patch.propValueExpr = '4';
-                      }
-                      updateAction(act.id, patch);
-                    }}
-                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                  >
-                    <option value="text">text</option>
-                    <option value="label">button label</option>
-                    <option value="imageUrl">imageUrl (photo)</option>
-                    <option value="itemLayout">Card Layout Style (Data List / Grid)</option>
-                    <option value="itemColumns">Card Grid Columns (1–6)</option>
-                    <option value="visible">visible (true/false)</option>
-                    <option value="bgColor">base color (#hex)</option>
-                    <option value="textColor">text color (#hex)</option>
-                  </select>
-                  {act.propName === 'itemLayout' ? (
+            {act.type === 'set_widget_prop' && (() => {
+              const targetWidget = allWidgets.find((w) => w.id === act.targetWidgetId);
+              const boundImageFieldKeys =
+                act.propName === 'itemImageKey' && targetWidget?.props.dataSource
+                  ? getArrayFieldKeys(project.data.arrays, targetWidget.props.dataSource).filter(
+                      (k) => k !== 'id',
+                    )
+                  : [];
+              return (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <select
-                      aria-label="Card layout style value"
-                      data-testid="set-prop-layout-select"
-                      value={
-                        CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === act.propValueExpr)
-                          ? act.propValueExpr
-                          : 'portrait_card'
-                      }
-                      onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                      aria-label="Target widget"
+                      value={act.targetWidgetId ?? ''}
+                      onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
                       className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                     >
-                      {CARD_LAYOUT_STYLE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
+                      <option value="">Pick widget...</option>
+                      {allWidgets.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
                         </option>
                       ))}
                     </select>
-                  ) : act.propName === 'itemColumns' ? (
                     <select
-                      aria-label="Card grid columns value"
-                      data-testid="set-prop-columns-select"
-                      value={
-                        ['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
-                          ? String(act.propValueExpr)
-                          : '4'
-                      }
-                      onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                      aria-label="Property to change"
+                      value={act.propName ?? 'text'}
+                      onChange={(e) => {
+                        const nextProp = e.target.value as NonNullable<EventAction['propName']>;
+                        const patch: Partial<EventAction> = { propName: nextProp };
+                        if (
+                          nextProp === 'itemLayout' &&
+                          !CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === act.propValueExpr)
+                        ) {
+                          patch.propValueExpr = 'portrait_card';
+                        } else if (
+                          nextProp === 'itemColumns' &&
+                          !['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
+                        ) {
+                          patch.propValueExpr = '4';
+                        } else if (nextProp === 'itemImageKey' && !act.propValueExpr) {
+                          const tw = allWidgets.find((w) => w.id === act.targetWidgetId);
+                          const keys = tw?.props.dataSource
+                            ? getArrayFieldKeys(project.data.arrays, tw.props.dataSource).filter(
+                                (k) => k !== 'id',
+                              )
+                            : [];
+                          const imgCandidate = keys.find((k) =>
+                            /photo|image|avatar|poster|portrait|banner|thumb|cover|img|pic/i.test(k),
+                          );
+                          patch.propValueExpr = imgCandidate || tw?.props.itemImageKey || 'photo';
+                        }
+                        updateAction(act.id, patch);
+                      }}
                       className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                     >
-                      <option value="1">1 Column</option>
-                      <option value="2">2 Columns</option>
-                      <option value="3">3 Columns</option>
-                      <option value="4">4 Columns</option>
-                      <option value="5">5 Columns</option>
-                      <option value="6">6 Columns</option>
+                      <option value="text">text</option>
+                      <option value="label">button label</option>
+                      <option value="imageUrl">imageUrl (photo)</option>
+                      <option value="itemLayout">Card Layout Style (Data List / Grid)</option>
+                      <option value="itemColumns">Card Grid Columns (1–6)</option>
+                      <option value="itemImageKey">Card Image Field (Image Key)</option>
+                      <option value="visible">visible (true/false)</option>
+                      <option value="bgColor">base color (#hex)</option>
+                      <option value="textColor">text color (#hex)</option>
                     </select>
-                  ) : (
-                    <div className="flex items-center gap-1 min-w-0">
-                      <input
-                        type="text"
-                        value={act.propValueExpr ?? ''}
-                        onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
-                        placeholder="New value"
-                        className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                      />
-                      <InsertVariableButton
-                        project={project}
-                        compact
-                        mode="template"
-                        includeEventSyntax
-                        ariaLabel="Insert variable or syntax into Widget Property value"
-                        testId="action-insert-prop-value"
-                        onInsert={(tok) =>
-                          updateAction(act.id, { propValueExpr: `${act.propValueExpr ?? ''}${tok}` })
+                    {act.propName === 'itemLayout' ? (
+                      <select
+                        aria-label="Card layout style value"
+                        data-testid="set-prop-layout-select"
+                        value={
+                          CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === act.propValueExpr)
+                            ? act.propValueExpr
+                            : 'portrait_card'
                         }
-                      />
+                        onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                        className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {CARD_LAYOUT_STYLE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : act.propName === 'itemColumns' ? (
+                      <select
+                        aria-label="Card grid columns value"
+                        data-testid="set-prop-columns-select"
+                        value={
+                          ['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
+                            ? String(act.propValueExpr)
+                            : '4'
+                        }
+                        onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                        className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="1">1 Column</option>
+                        <option value="2">2 Columns</option>
+                        <option value="3">3 Columns</option>
+                        <option value="4">4 Columns</option>
+                        <option value="5">5 Columns</option>
+                        <option value="6">6 Columns</option>
+                      </select>
+                    ) : (
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          data-testid={
+                            act.propName === 'itemImageKey' ? 'set-prop-image-key-input' : undefined
+                          }
+                          aria-label={
+                            act.propName === 'itemImageKey'
+                              ? 'Card image field key value'
+                              : 'Widget property value'
+                          }
+                          value={act.propValueExpr ?? ''}
+                          onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                          placeholder={
+                            act.propName === 'itemImageKey'
+                              ? 'e.g. photo_stage or {{variables.photoField}}'
+                              : 'New value'
+                          }
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="template"
+                          includeEventSyntax
+                          ariaLabel="Insert variable or syntax into Widget Property value"
+                          testId="action-insert-prop-value"
+                          onInsert={(tok) =>
+                            updateAction(act.id, { propValueExpr: `${act.propValueExpr ?? ''}${tok}` })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {act.propName === 'itemImageKey' && boundImageFieldKeys.length > 0 && (
+                    <div
+                      data-testid="set-prop-image-key-chips"
+                      className="flex flex-wrap items-center gap-1"
+                    >
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 mr-0.5">
+                        Array Fields:
+                      </span>
+                      {boundImageFieldKeys.map((fk) => {
+                        const active = (act.propValueExpr ?? '').trim() === fk;
+                        return (
+                          <button
+                            key={fk}
+                            type="button"
+                            data-testid={`pick-event-image-key-${fk}`}
+                            onClick={() => updateAction(act.id, { propValueExpr: fk })}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors cursor-pointer ${
+                              active
+                                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-200 font-semibold'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                            }`}
+                          >
+                            {fk}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
+                  {(act.propName === 'itemLayout' || act.propName === 'itemColumns') && (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Pick your Data List or Item Grid widget above so players can switch its Card
+                      Layout Style or column count live when this event runs.
+                    </p>
+                  )}
+                  {act.propName === 'itemImageKey' && (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Switch which Array photo field this Data List or Item Grid shows on every card
+                      (e.g. photo_casual, photo_stage, or a variable like {'{{variables.photoField}}'}).
+                    </p>
+                  )}
                 </div>
-                {(act.propName === 'itemLayout' || act.propName === 'itemColumns') && (
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Pick your Data List or Item Grid widget above so players can switch its Card
-                    Layout Style or column count live when this event runs.
-                  </p>
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {(act.type === 'open_modal' || act.type === 'close_modal') && (
               <select

@@ -1230,6 +1230,9 @@ export function coerceWidgetPropOverride(
     const trimmed = rawValue.trim();
     return VALID_CARD_LAYOUT_SET.has(trimmed) ? trimmed : trimmed || 'row';
   }
+  if (propName === 'itemImageKey') {
+    return rawValue.trim();
+  }
   return rawValue;
 }
 
@@ -1316,6 +1319,9 @@ function summarizeAction(action: EventAction): string {
       }
       if (action.propName === 'itemColumns') {
         return `Card Columns → ${action.propValueExpr ?? '2'}`;
+      }
+      if (action.propName === 'itemImageKey') {
+        return `Card Image Field → ${action.propValueExpr || 'photo'}`;
       }
       return `Update widget.${action.propName ?? 'prop'}`;
     }
@@ -2492,6 +2498,57 @@ export function renameFieldInArrayRecords(
     }
     return rebuilt;
   });
+}
+
+/**
+ * Reorders field keys across every record in an array while keeping `id` pinned first
+ * and preserving all values (including any extra sparse keys not listed in `orderedFields`).
+ */
+export function reorderArrayRecordFields(
+  records: DataRecord[],
+  orderedFields: string[],
+): DataRecord[] {
+  if (!Array.isArray(records) || records.length === 0) return records;
+  const cleanOrder: string[] = [];
+  const seen = new Set<string>(['id']);
+  for (const raw of orderedFields) {
+    const key = raw.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    cleanOrder.push(key);
+  }
+  return records.map((row) => {
+    const rebuilt: DataRecord = { id: row.id };
+    for (const key of cleanOrder) {
+      if (key in row) {
+        rebuilt[key] = row[key];
+      }
+    }
+    for (const [k, v] of Object.entries(row)) {
+      if (k === 'id' || k in rebuilt) continue;
+      rebuilt[k] = v;
+    }
+    return rebuilt;
+  });
+}
+
+/**
+ * Automatically sorts all non-`id` field keys across every record in an array
+ * alphabetically A→Z (`asc`) or Z→A (`desc`), keeping `id` pinned first.
+ */
+export function sortArrayRecordFields(
+  records: DataRecord[],
+  direction: 'asc' | 'desc' = 'asc',
+): DataRecord[] {
+  if (!Array.isArray(records) || records.length === 0) return records;
+  const allNonIdKeys = Array.from(
+    new Set(records.flatMap((row) => Object.keys(row)).filter((k) => k !== 'id')),
+  );
+  const sorted = [...allNonIdKeys].sort((a, b) => {
+    const cmp = a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+    return direction === 'desc' ? -cmp : cmp;
+  });
+  return reorderArrayRecordFields(records, sorted);
 }
 
 export function getArrayFieldKeys(
@@ -4005,10 +4062,31 @@ export function renameProjectArrayField(
     };
   };
 
+  const boundWidgetIds = new Set<string>();
+  const collectBoundWidgetIds = (widget: SceneWidget) => {
+    if (matchesArraySource(widget.props.dataSource)) {
+      boundWidgetIds.add(widget.id);
+    }
+    widget.children?.forEach(collectBoundWidgetIds);
+  };
+  project.scenes.forEach((sc) => sc.widgets.forEach(collectBoundWidgetIds));
+  (project.prefabs ?? []).forEach((pf) => collectBoundWidgetIds(pf.rootWidget));
+
   const rewriteEvents = (events: GameEvent[]): GameEvent[] =>
     events.map((ev) => {
       let evChanged = false;
       const nextActions = ev.actions.map((act) => {
+        if (
+          act.type === 'set_widget_prop' &&
+          act.propName === 'itemImageKey' &&
+          act.targetWidgetId &&
+          boundWidgetIds.has(act.targetWidgetId) &&
+          (act.propValueExpr ?? '').trim() === from
+        ) {
+          updatedRefs += 1;
+          evChanged = true;
+          return { ...act, propValueExpr: clean };
+        }
         if (!matchesArraySource(act.arrayName)) return act;
         let actChanged = false;
         const nextAct = { ...act };
