@@ -60,7 +60,9 @@ import {
   moveItemInList,
   normalizeBindPath,
   parseItemDetailFields,
+  renameFieldInArrayRecords,
   renameProjectArray,
+  renameProjectArrayField,
   renameProjectDictionary,
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
@@ -2352,6 +2354,116 @@ test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card G
   assert.ok(html.includes("a.propName === 'itemLayout'"));
   assert.ok(html.includes('const resolveListCols ='));
 });
+
+test('renameFieldInArrayRecords and renameProjectArrayField preserve key order, member values, block conflicts/id, and auto-update widget & event references', () => {
+  const rows = [
+    { id: 'm1', name: 'Karina', vcl: 95, dance: 92 },
+    { id: 'm2', name: 'Winter', vcl: 97, dance: 89 },
+  ];
+
+  // Exact key order & value preservation
+  const renamedRows = renameFieldInArrayRecords(rows, 'vcl', 'vocal');
+  assert.deepEqual(Object.keys(renamedRows[0]), ['id', 'name', 'vocal', 'dance']);
+  assert.equal(renamedRows[0].vocal, 95);
+  assert.equal(renamedRows[1].vocal, 97);
+  assert.equal('vcl' in renamedRows[0], false);
+
+  // Reserved id cannot be renamed
+  assert.deepEqual(renameFieldInArrayRecords(rows, 'id', 'memberId'), rows);
+
+  // Full project field rename with widget & event reference updates
+  const project = createDefaultProject();
+  project.data.arrays.members = [...rows];
+  project.data.arrays.otherGroup = [{ id: 'o1', name: 'Other', vcl: 80 }];
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_members_list_rf',
+      type: 'data_list',
+      name: 'Members List',
+      props: {
+        dataSource: 'arrays.members',
+        itemTitleKey: 'name',
+        itemMetaKey: 'vcl',
+        itemDetailFields: 'Vocal:vcl, dance',
+        sortByKey: 'vcl',
+      },
+    },
+    {
+      id: 'w_members_table_rf',
+      type: 'data_table',
+      name: 'Members Table',
+      props: {
+        dataSource: 'arrays.members',
+        tableColumns: [
+          { key: 'name', label: 'Name' },
+          { key: 'vcl', label: 'Vocal' },
+        ],
+      },
+    },
+    {
+      id: 'w_other_list_rf',
+      type: 'data_list',
+      name: 'Other List',
+      props: {
+        dataSource: 'arrays.otherGroup',
+        itemMetaKey: 'vcl',
+      },
+    },
+  );
+  project.scenes[0].events.push({
+    id: 'ev_train_vcl',
+    name: 'Train Vocal',
+    enabled: true,
+    trigger: { type: 'on_custom_event', eventName: 'train_vcl' },
+    conditions: [],
+    actions: [
+      { id: 'a_rf1', type: 'update_array_items', arrayName: 'members', matchField: 'vcl', itemField: 'vcl', loopOp: 'add', deltaExpr: '2' },
+      { id: 'a_rf2', type: 'sort_array', arrayName: 'members', itemField: 'vcl', sortDirection: 'desc' },
+      { id: 'a_rf3', type: 'show_notice', messageExpr: 'Top vocal: {{arrays.members.0.vcl}}' },
+    ],
+  });
+
+  // Reject invalid / reserved / duplicate names
+  assert.equal(renameProjectArrayField(project, 'members', 'id', 'uid').ok, false);
+  assert.equal(renameProjectArrayField(project, 'members', 'vcl', 'id').ok, false);
+  assert.equal(renameProjectArrayField(project, 'members', 'vcl', '   ').ok, false);
+  assert.equal(renameProjectArrayField(project, 'members', 'vcl', 'dance').ok, false);
+
+  // Successful rename updates all rows + references on target array only
+  const res = renameProjectArrayField(project, 'members', 'vcl', 'vocalSkill');
+  assert.equal(res.ok, true);
+  assert.equal(res.newName, 'vocalSkill');
+  assert.ok(res.updatedRefs >= 7);
+
+  const nextMembers = res.project.data.arrays.members;
+  assert.deepEqual(Object.keys(nextMembers[0]), ['id', 'name', 'vocalSkill', 'dance']);
+  assert.equal(nextMembers[0].vocalSkill, 95);
+  assert.equal(nextMembers[1].vocalSkill, 97);
+
+  // Other array untouched
+  assert.equal(res.project.data.arrays.otherGroup[0].vcl, 80);
+
+  // Target widgets updated
+  const listW = res.project.scenes[0].widgets.find((w) => w.id === 'w_members_list_rf')!;
+  assert.equal(listW.props.itemMetaKey, 'vocalSkill');
+  assert.equal(listW.props.itemDetailFields, 'Vocal:vocalSkill, dance');
+  assert.equal(listW.props.sortByKey, 'vocalSkill');
+
+  const tableW = res.project.scenes[0].widgets.find((w) => w.id === 'w_members_table_rf')!;
+  assert.equal(tableW.props.tableColumns?.[1].key, 'vocalSkill');
+
+  // Other array's widget untouched
+  const otherW = res.project.scenes[0].widgets.find((w) => w.id === 'w_other_list_rf')!;
+  assert.equal(otherW.props.itemMetaKey, 'vcl');
+
+  // Target events updated
+  const ev = res.project.scenes[0].events.find((e) => e.id === 'ev_train_vcl')!;
+  assert.equal(ev.actions[0].matchField, 'vocalSkill');
+  assert.equal(ev.actions[0].itemField, 'vocalSkill');
+  assert.equal(ev.actions[1].itemField, 'vocalSkill');
+  assert.equal(ev.actions[2].messageExpr, 'Top vocal: {{arrays.members.0.vocalSkill}}');
+});
+
 
 
 

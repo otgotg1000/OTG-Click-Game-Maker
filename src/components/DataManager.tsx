@@ -25,6 +25,7 @@ import {
   formatMoney,
   removeFieldFromArrayRecords,
   renameProjectArray,
+  renameProjectArrayField,
   renameProjectDictionary,
   sanitizeDataIdentifier,
 } from '../engine/logic';
@@ -120,6 +121,13 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   } | null>(null);
   const [arrayRenameDraft, setArrayRenameDraft] = useState('');
   const [arrayRenameError, setArrayRenameError] = useState('');
+
+  const [editingFieldTarget, setEditingFieldTarget] = useState<{
+    arrayName: string;
+    fieldName: string;
+  } | null>(null);
+  const [fieldRenameDraft, setFieldRenameDraft] = useState('');
+  const [fieldRenameError, setFieldRenameError] = useState('');
 
   const [editingDictTarget, setEditingDictTarget] = useState<{
     name: string;
@@ -343,8 +351,58 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
     setNewFieldDefault('');
   };
 
+  const handleStartRenameArrayField = (fieldName: string) => {
+    if (!activeArrayName || !fieldName || fieldName === 'id') return;
+    setEditingFieldTarget({ arrayName: activeArrayName, fieldName });
+    setFieldRenameDraft(fieldName);
+    setFieldRenameError('');
+  };
+
+  const handleCancelRenameArrayField = () => {
+    setEditingFieldTarget(null);
+    setFieldRenameDraft('');
+    setFieldRenameError('');
+  };
+
+  const handleCommitRenameArrayField = (oldField: string) => {
+    if (!activeArrayName) return;
+    const res = renameProjectArrayField(project, activeArrayName, oldField, fieldRenameDraft);
+    if (!res.ok) {
+      setFieldRenameError(res.error || 'Could not rename field.');
+      return;
+    }
+    const nextField = res.newName ?? oldField;
+    if (nextField !== oldField) {
+      const targetArray = activeArrayName;
+      const draft = fieldRenameDraft;
+      const rowCount = project.data.arrays[targetArray]?.length ?? 0;
+      onUpdateProject((prev) => {
+        const applied = renameProjectArrayField(prev, targetArray, oldField, draft);
+        return applied.ok ? applied.project : prev;
+      });
+      setCsvNotice(
+        `Renamed field "${oldField}" to "${nextField}" across all ${rowCount} ${
+          rowCount === 1 ? 'row' : 'rows'
+        } in arrays.${targetArray}${
+          res.updatedRefs > 0
+            ? ` and updated ${res.updatedRefs} project ${
+                res.updatedRefs === 1 ? 'reference' : 'references'
+              }`
+            : ''
+        } (press Ctrl+Z to undo).`,
+      );
+    }
+    handleCancelRenameArrayField();
+  };
+
   const handleRemoveArrayField = (fieldName: string) => {
     if (!activeArrayName || !fieldName || fieldName === 'id') return;
+    if (
+      editingFieldTarget?.arrayName === activeArrayName &&
+      editingFieldTarget.fieldName === fieldName
+    ) {
+      handleCancelRenameArrayField();
+    }
     onUpdateProject((prev) => {
       const rows = prev.data.arrays[activeArrayName] ?? [];
       return {
@@ -1059,35 +1117,116 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                         const fieldNames = Array.from(
                           new Set(activeArrayItems.flatMap((row) => Object.keys(row))),
                         );
+                        const isEditingFieldInThisArray =
+                          editingFieldTarget?.arrayName === activeArrayName;
                         return (
-                          <div
-                            data-testid="array-fields-bar"
-                            className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5"
-                          >
-                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
-                              Current Fields:
-                            </span>
-                            {fieldNames.map((fname) => (
-                              <span
-                                key={fname}
-                                data-testid={`array-field-chip-${fname}`}
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2 py-0.5 text-[11px] font-mono text-slate-700 dark:text-slate-200"
-                              >
-                                <span>{fname}</span>
-                                {fname !== 'id' && (
-                                  <button
-                                    type="button"
-                                    data-testid={`remove-array-field-${fname}`}
-                                    aria-label={`Remove field ${fname} from all rows`}
-                                    title={`Remove field "${fname}" from all rows`}
-                                    onClick={() => handleRemoveArrayField(fname)}
-                                    className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 cursor-pointer"
-                                  >
-                                    <X className="h-3 w-3" aria-hidden="true" />
-                                  </button>
-                                )}
+                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                            <div
+                              data-testid="array-fields-bar"
+                              className="flex flex-wrap items-center gap-1.5"
+                            >
+                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                                Current Fields:
                               </span>
-                            ))}
+                              {fieldNames.map((fname) => {
+                                const isEditingThisField =
+                                  isEditingFieldInThisArray &&
+                                  editingFieldTarget?.fieldName === fname;
+                                if (isEditingThisField) {
+                                  return (
+                                    <span
+                                      key={fname}
+                                      data-testid={`array-field-chip-${fname}`}
+                                      className="inline-flex items-center gap-1 rounded-md border border-blue-400 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 px-1.5 py-0.5 text-[11px]"
+                                    >
+                                      <input
+                                        type="text"
+                                        autoFocus
+                                        data-testid="rename-array-field-input"
+                                        aria-label={`New name for field ${fname}`}
+                                        value={fieldRenameDraft}
+                                        onChange={(e) => {
+                                          setFieldRenameDraft(e.target.value);
+                                          if (fieldRenameError) setFieldRenameError('');
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleCommitRenameArrayField(fname);
+                                          } else if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            handleCancelRenameArrayField();
+                                          }
+                                        }}
+                                        className="w-28 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[11px] font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                                      />
+                                      <button
+                                        type="button"
+                                        data-testid="confirm-rename-array-field"
+                                        aria-label="Save field name"
+                                        title="Save field name"
+                                        onClick={() => handleCommitRenameArrayField(fname)}
+                                        className="p-0.5 rounded text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 cursor-pointer"
+                                      >
+                                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        data-testid="cancel-rename-array-field"
+                                        aria-label="Cancel rename field"
+                                        title="Cancel"
+                                        onClick={handleCancelRenameArrayField}
+                                        className="p-0.5 rounded text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                                      >
+                                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                      </button>
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <span
+                                    key={fname}
+                                    data-testid={`array-field-chip-${fname}`}
+                                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2 py-0.5 text-[11px] font-mono text-slate-700 dark:text-slate-200"
+                                  >
+                                    <span>{fname}</span>
+                                    {fname !== 'id' && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          data-testid={`edit-array-field-${fname}`}
+                                          aria-label={`Edit field name ${fname}`}
+                                          title={`Rename field "${fname}" across all rows`}
+                                          onClick={() => handleStartRenameArrayField(fname)}
+                                          className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                                        >
+                                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          data-testid={`remove-array-field-${fname}`}
+                                          aria-label={`Remove field ${fname} from all rows`}
+                                          title={`Remove field "${fname}" from all rows`}
+                                          onClick={() => handleRemoveArrayField(fname)}
+                                          className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 cursor-pointer"
+                                        >
+                                          <X className="h-3 w-3" aria-hidden="true" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            {isEditingFieldInThisArray && fieldRenameError && (
+                              <p
+                                role="alert"
+                                data-testid="array-field-rename-error"
+                                className="text-[11px] font-medium text-red-600 dark:text-red-400"
+                              >
+                                {fieldRenameError}
+                              </p>
+                            )}
                           </div>
                         );
                       })()}

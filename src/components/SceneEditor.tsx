@@ -145,9 +145,9 @@ interface SceneEditorProps {
 }
 
 const INSPECTOR_SECTION_HEADING =
-  'text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400';
+  'text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 pb-0.5';
 const INSPECTOR_SECTION_WRAP =
-  'space-y-3.5 pt-5 border-t border-slate-200 dark:border-slate-800';
+  'space-y-5 pt-6 border-t border-slate-200 dark:border-slate-800';
 
 export function SceneEditor({
   project,
@@ -3321,10 +3321,13 @@ export function SceneEditor({
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-6 text-xs">
+          <div
+            data-testid="right-inspector-scroll"
+            className="flex-1 overflow-y-auto p-4 pb-10 space-y-7 text-xs"
+          >
             {!selectedWidget ? (
               <>
-                <div className="space-y-3.5">
+                <div className="space-y-4">
                   <div className={INSPECTOR_SECTION_HEADING}>Scene Details</div>
                   <div>
                     <label htmlFor="insp-sc-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -3412,7 +3415,7 @@ export function SceneEditor({
               </>
             ) : (
               <>
-                <div className="space-y-3">
+                <div className="space-y-4">
                   <div className={INSPECTOR_SECTION_HEADING}>Widget Identity</div>
                   <div>
                     <label htmlFor="insp-w-name" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -3868,7 +3871,7 @@ export function SceneEditor({
                   {/* Direct Conditional Visibility */}
                   <div
                     data-testid="conditional-visibility-card"
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-3 space-y-2.5 mt-2"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-3.5 space-y-3.5 mt-3"
                   >
                     <div className="flex items-center justify-between">
                       <span className={`${INSPECTOR_SECTION_HEADING} inline-flex items-center gap-1.5`}>
@@ -5032,7 +5035,7 @@ export function SceneEditor({
                           ? 'landscape'
                           : 'square');
                       return (
-                        <div className="space-y-3">
+                        <div className="space-y-5">
                           <ImageDisplayControls
                             orientation={activeOrientation}
                             rounded={selectedWidget.props.rounded ?? 'xl'}
@@ -6679,7 +6682,7 @@ export function SceneEditor({
                           )}
 
                           {/* Default Sort (Optional) for Data List & Item Grid */}
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-2.5 space-y-2">
+                          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3.5 space-y-3">
                             <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                               Default Sort Order (Optional)
                             </div>
@@ -6876,9 +6879,9 @@ export function SceneEditor({
                             };
 
                             return (
-                              <div className="space-y-4 pt-5 border-t border-slate-200 dark:border-slate-800">
+                              <div className="space-y-5 pt-6 border-t border-slate-200 dark:border-slate-800">
                                 {/* 1. When an Item is Clicked (Parent List Setup) */}
-                                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2.5">
+                                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-3.5">
                                   <div className={INSPECTOR_SECTION_HEADING}>
                                     When an Item is Clicked (Quick Link)
                                   </div>

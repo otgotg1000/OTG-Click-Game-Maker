@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.11.0';
-export const ENGINE_SHORT_VERSION = 'v2.11';
-export const ENGINE_RELEASE_SUMMARY = 'Dynamic Card Layout Style & Columns Switching via Event Sheet';
+export const ENGINE_VERSION = '2.12.0';
+export const ENGINE_SHORT_VERSION = 'v2.12';
+export const ENGINE_RELEASE_SUMMARY = 'Inline Array Field Rename with Automatic Reference Updates';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

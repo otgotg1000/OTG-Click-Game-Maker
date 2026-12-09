@@ -2471,6 +2471,29 @@ export function removeFieldFromArrayRecords(
   });
 }
 
+/**
+ * Renames a field key across all records in an array while preserving
+ * exact key order and every existing row value. Protects the reserved `id` key.
+ */
+export function renameFieldInArrayRecords(
+  records: DataRecord[],
+  oldField: string,
+  newField: string,
+): DataRecord[] {
+  const from = oldField.trim();
+  const to = newField.trim();
+  if (!from || !to || from === 'id' || to === 'id' || from === to) return records;
+  return records.map((row) => {
+    if (!(from in row)) return row;
+    const rebuilt: DataRecord = { id: row.id };
+    for (const [k, v] of Object.entries(row)) {
+      if (k === 'id') continue;
+      rebuilt[k === from ? to : k] = v;
+    }
+    return rebuilt;
+  });
+}
+
 export function getArrayFieldKeys(
   arrays: Record<string, DataRecord[]>,
   dataSource?: string,
@@ -3821,6 +3844,242 @@ export function renameProjectArray(
       : project.achievements,
     dialogueScripts: project.dialogueScripts
       ? deepRewriteProjectStrings(project.dialogueScripts, rewrite)
+      : project.dialogueScripts,
+  };
+
+  return {
+    ok: true,
+    project: nextProject,
+    newName: clean,
+    updatedRefs,
+  };
+}
+
+/**
+ * Renames a field key across every row of `project.data.arrays[arrayName]` while
+ * preserving key order and all member/item values, and automatically updates
+ * widget props & event actions referencing that array's field.
+ */
+export function renameProjectArrayField(
+  project: GameProject,
+  arrayName: string,
+  oldField: string,
+  rawNewField: string,
+): RenameDataContainerResult {
+  const rows = project.data.arrays[arrayName];
+  if (!Array.isArray(rows)) {
+    return { ok: false, project, updatedRefs: 0, error: `Array "${arrayName}" was not found.` };
+  }
+  const from = oldField.trim();
+  if (!from || from === 'id') {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: 'The "id" field is required and cannot be renamed.',
+    };
+  }
+  const clean = sanitizeDataIdentifier(rawNewField);
+  if (!clean) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: 'Enter a valid field name using letters, numbers, or underscores.',
+    };
+  }
+  if (clean === 'id') {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: 'Cannot rename a field to "id" because it is reserved.',
+    };
+  }
+  if (clean === from) {
+    return { ok: true, project, newName: from, updatedRefs: 0 };
+  }
+  const hasConflict = rows.some((row) => row && typeof row === 'object' && clean in row);
+  if (hasConflict) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: `A field named "${clean}" already exists in arrays.${arrayName}.`,
+    };
+  }
+
+  const nextRows = renameFieldInArrayRecords(rows, from, clean);
+  let updatedRefs = 0;
+
+  const matchesArraySource = (src?: string): boolean => {
+    if (!src) return false;
+    const trimmed = src.trim();
+    return trimmed === arrayName || trimmed === `arrays.${arrayName}`;
+  };
+
+  const rewriteDetailFields = (raw?: string): string | undefined => {
+    if (!raw) return raw;
+    let changed = false;
+    const parts = raw.split(',').map((token) => {
+      const trimmed = token.trim();
+      if (!trimmed) return token;
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx !== -1) {
+        const labelPart = trimmed.slice(0, colonIdx).trim();
+        const keyPart = trimmed.slice(colonIdx + 1).trim();
+        if (keyPart === from) {
+          changed = true;
+          updatedRefs += 1;
+          return `${labelPart}:${clean}`;
+        }
+        return trimmed;
+      }
+      if (trimmed === from) {
+        changed = true;
+        updatedRefs += 1;
+        return clean;
+      }
+      return trimmed;
+    });
+    return changed ? parts.join(', ') : raw;
+  };
+
+  const singleFieldPropKeys = [
+    'itemTitleKey',
+    'itemSubtitleKey',
+    'itemBadgeKey',
+    'itemMetaKey',
+    'itemImageKey',
+    'itemQtyKey',
+    'filterKey',
+    'highlightKey',
+    'clickSaveField',
+    'sortByKey',
+    'highlightRowKey',
+  ] as const;
+
+  const rewriteWidget = (widget: SceneWidget): SceneWidget => {
+    let nextProps = widget.props;
+    if (matchesArraySource(widget.props.dataSource)) {
+      let propsMutated = false;
+      const draft: WidgetProps = { ...widget.props };
+      for (const propKey of singleFieldPropKeys) {
+        if (draft[propKey] === from) {
+          draft[propKey] = clean;
+          updatedRefs += 1;
+          propsMutated = true;
+        }
+      }
+      if (draft.itemDetailFields) {
+        const nextDetail = rewriteDetailFields(draft.itemDetailFields);
+        if (nextDetail !== draft.itemDetailFields) {
+          draft.itemDetailFields = nextDetail;
+          propsMutated = true;
+        }
+      }
+      if (Array.isArray(draft.tableColumns)) {
+        let colsChanged = false;
+        const nextCols = draft.tableColumns.map((col) => {
+          if (col.key === from) {
+            colsChanged = true;
+            updatedRefs += 1;
+            return { ...col, key: clean };
+          }
+          return col;
+        });
+        if (colsChanged) {
+          draft.tableColumns = nextCols;
+          propsMutated = true;
+        }
+      }
+      if (propsMutated) nextProps = draft;
+    }
+
+    const nextChildren = widget.children ? widget.children.map(rewriteWidget) : widget.children;
+    if (nextProps === widget.props && nextChildren === widget.children) return widget;
+    return {
+      ...widget,
+      props: nextProps,
+      ...(nextChildren ? { children: nextChildren } : {}),
+    };
+  };
+
+  const rewriteEvents = (events: GameEvent[]): GameEvent[] =>
+    events.map((ev) => {
+      let evChanged = false;
+      const nextActions = ev.actions.map((act) => {
+        if (!matchesArraySource(act.arrayName)) return act;
+        let actChanged = false;
+        const nextAct = { ...act };
+        if (nextAct.itemField === from) {
+          nextAct.itemField = clean;
+          updatedRefs += 1;
+          actChanged = true;
+        }
+        if (nextAct.matchField === from) {
+          nextAct.matchField = clean;
+          updatedRefs += 1;
+          actChanged = true;
+        }
+        if (nextAct.recordTemplate && from in nextAct.recordTemplate) {
+          const rebuiltTpl: Record<string, string> = {};
+          for (const [tk, tv] of Object.entries(nextAct.recordTemplate)) {
+            rebuiltTpl[tk === from ? clean : tk] = tv;
+          }
+          nextAct.recordTemplate = rebuiltTpl;
+          updatedRefs += 1;
+          actChanged = true;
+        }
+        if (actChanged) {
+          evChanged = true;
+          return nextAct;
+        }
+        return act;
+      });
+      return evChanged ? { ...ev, actions: nextActions } : ev;
+    });
+
+  const escapedArr = escapeRegExpLiteral(arrayName);
+  const escapedField = escapeRegExpLiteral(from);
+  const indexedPathPattern = new RegExp(
+    `(?<![A-Za-z0-9_])arrays\\.${escapedArr}(\\.\\d+|\\[\\d+\\])\\.${escapedField}(?![A-Za-z0-9_])`,
+    'g',
+  );
+  const rewriteString = (value: string): string =>
+    value.replace(indexedPathPattern, (_match, idxPart: string) => {
+      updatedRefs += 1;
+      return `arrays.${arrayName}${idxPart}.${clean}`;
+    });
+
+  const updatedScenes = project.scenes.map((sc) => ({
+    ...sc,
+    widgets: sc.widgets.map(rewriteWidget),
+    events: rewriteEvents(sc.events),
+  }));
+  const updatedGlobalEvents = rewriteEvents(project.globalEvents ?? []);
+  const updatedPrefabs = (project.prefabs ?? []).map((pf) => ({
+    ...pf,
+    rootWidget: rewriteWidget(pf.rootWidget),
+  }));
+
+  const nextProject: GameProject = {
+    ...project,
+    data: {
+      ...project.data,
+      arrays: {
+        ...project.data.arrays,
+        [arrayName]: nextRows,
+      },
+    },
+    scenes: deepRewriteProjectStrings(updatedScenes, rewriteString),
+    globalEvents: deepRewriteProjectStrings(updatedGlobalEvents, rewriteString),
+    prefabs: deepRewriteProjectStrings(updatedPrefabs, rewriteString),
+    achievements: project.achievements
+      ? deepRewriteProjectStrings(project.achievements, rewriteString)
+      : project.achievements,
+    dialogueScripts: project.dialogueScripts
+      ? deepRewriteProjectStrings(project.dialogueScripts, rewriteString)
       : project.dialogueScripts,
   };
 
