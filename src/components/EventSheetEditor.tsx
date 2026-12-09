@@ -57,6 +57,7 @@ const TRIGGER_LABELS: Record<EventTriggerType, string> = {
   on_key_press: 'When Keyboard Key is Pressed',
   on_timer: 'Every X Seconds (Periodic Timer)',
   on_scene_start: 'When Scene Starts',
+  on_date_change: 'When Calendar Date Changes',
   on_custom_event: 'When Linked Custom Event is Triggered',
 };
 
@@ -73,6 +74,8 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   array_not_contains_id: 'array does NOT contain id',
   array_length_gte: 'array length >=',
   dict_has_key: 'dictionary has key',
+  is_birthday_today: 'is birthday today (MM-DD)',
+  array_has_birthday_today: 'array has birthday today (DOB field)',
 };
 
 const ACTION_LABELS: Record<EventActionType, string> = {
@@ -2362,6 +2365,12 @@ export function EventSheetEditor({
                           </div>
                         )}
 
+                        {ev.trigger.type === 'on_date_change' && (
+                          <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                            Runs automatically whenever <strong className="font-semibold">Advance Real-Life Date</strong>, <strong className="font-semibold">Sync to Real-World Today</strong>, or the Playtest calendar changes the day. Pair with <code className="font-mono">is birthday today (MM-DD)</code> or <code className="font-mono">array has birthday today</code>.
+                          </div>
+                        )}
+
                         {ev.trigger.type === 'on_custom_event' && (
                           <input
                             type="text"
@@ -2456,15 +2465,27 @@ export function EventSheetEditor({
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                               <select
+                                aria-label={`Condition ${ci + 1} operator`}
                                 value={cond.operator}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const nextOp = e.target.value as ConditionOperator;
                                   updateEvent(ev.id, (cur) => ({
                                     ...cur,
-                                    conditions: cur.conditions.map((c) =>
-                                      c.id === cond.id ? { ...c, operator: e.target.value as ConditionOperator } : c,
-                                    ),
-                                  }))
-                                }
+                                    conditions: cur.conditions.map((c) => {
+                                      if (c.id !== cond.id) return c;
+                                      let nextRight = c.rightValue;
+                                      if (nextOp === 'is_birthday_today') {
+                                        nextRight = '';
+                                      } else if (
+                                        nextOp === 'array_has_birthday_today' &&
+                                        (!c.rightValue.trim() || /^\d+$/.test(c.rightValue.trim()))
+                                      ) {
+                                        nextRight = 'dob';
+                                      }
+                                      return { ...c, operator: nextOp, rightValue: nextRight };
+                                    }),
+                                  }));
+                                }}
                                 className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
                               >
                                 {(Object.keys(OPERATOR_LABELS) as ConditionOperator[]).map((op) => (
@@ -2477,7 +2498,8 @@ export function EventSheetEditor({
                                 <input
                                   type="text"
                                   aria-label={`Condition ${ci + 1} comparison value`}
-                                  value={cond.rightValue}
+                                  disabled={cond.operator === 'is_birthday_today' || cond.operator === 'not_empty' || cond.operator === 'is_empty'}
+                                  value={cond.operator === 'is_birthday_today' ? '' : cond.rightValue}
                                   onChange={(e) =>
                                     updateEvent(ev.id, (cur) => ({
                                       ...cur,
@@ -2486,25 +2508,35 @@ export function EventSheetEditor({
                                       ),
                                     }))
                                   }
-                                  placeholder="Value or @clickedItem.id"
-                                  className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
-                                />
-                                <InsertVariableButton
-                                  project={project}
-                                  compact
-                                  mode="path"
-                                  includeEventSyntax
-                                  ariaLabel={`Pick variable or syntax for condition ${ci + 1} value`}
-                                  testId="cond-insert-right"
-                                  onInsert={(tok) =>
-                                    updateEvent(ev.id, (cur) => ({
-                                      ...cur,
-                                      conditions: cur.conditions.map((c) =>
-                                        c.id === cond.id ? { ...c, rightValue: tok } : c,
-                                      ),
-                                    }))
+                                  placeholder={
+                                    cond.operator === 'is_birthday_today'
+                                      ? "Auto-matches today's MM-DD"
+                                      : cond.operator === 'array_has_birthday_today'
+                                        ? 'DOB field name (default: dob)'
+                                        : 'Value or @clickedItem.id'
                                   }
+                                  className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono disabled:opacity-55 disabled:cursor-not-allowed"
                                 />
+                                {cond.operator !== 'is_birthday_today' &&
+                                  cond.operator !== 'not_empty' &&
+                                  cond.operator !== 'is_empty' && (
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      mode="path"
+                                      includeEventSyntax
+                                      ariaLabel={`Pick variable or syntax for condition ${ci + 1} value`}
+                                      testId="cond-insert-right"
+                                      onInsert={(tok) =>
+                                        updateEvent(ev.id, (cur) => ({
+                                          ...cur,
+                                          conditions: cur.conditions.map((c) =>
+                                            c.id === cond.id ? { ...c, rightValue: tok } : c,
+                                          ),
+                                        }))
+                                      }
+                                    />
+                                  )}
                               </div>
                             </div>
                           </div>

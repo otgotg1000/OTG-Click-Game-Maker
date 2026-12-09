@@ -16,6 +16,20 @@ export interface CustomFontAsset {
   format: 'woff2' | 'woff' | 'truetype' | 'opentype';
 }
 
+export type ArrayRowGroupMode = 'none' | 'manual' | 'field';
+
+export interface ArrayRowFolder {
+  id: string;
+  name: string;
+}
+
+export interface ArrayRowGroupingConfig {
+  mode: ArrayRowGroupMode;
+  groupByField?: string;
+  folders: ArrayRowFolder[];
+  rowFolderMap: Record<string, string>;
+}
+
 export interface LocalizationLanguage {
   code: string;
   label: string;
@@ -542,6 +556,7 @@ export type EventTriggerType =
   | 'on_key_press'
   | 'on_timer'
   | 'on_scene_start'
+  | 'on_date_change'
   | 'on_custom_event';
 
 export interface EventTrigger {
@@ -566,7 +581,9 @@ export type ConditionOperator =
   | 'array_contains_id'
   | 'array_not_contains_id'
   | 'array_length_gte'
-  | 'dict_has_key';
+  | 'dict_has_key'
+  | 'is_birthday_today'
+  | 'array_has_birthday_today';
 
 export interface EventCondition {
   id: string;
@@ -840,6 +857,7 @@ export interface GameProject {
   theme: GameThemeConfig;
   gameThemes?: NamedGameTheme[];
   data: UniversalDataStore;
+  arrayRowGroups?: Record<string, ArrayRowGroupingConfig>;
   audioTracks: AudioTrack[];
   monetaryConfig: MonetaryConfig;
   dateConfig: DateConfig;

@@ -6,7 +6,8 @@ export type EventRecipeId =
   | 'buy_upgrade'
   | 'unlock_celebrate'
   | 'passive_income'
-  | 'scene_transition';
+  | 'scene_transition'
+  | 'birthday_celebration';
 
 export interface EventRecipeMeta {
   id: EventRecipeId;
@@ -45,6 +46,12 @@ export const EVENT_RECIPES: EventRecipeMeta[] = [
     label: 'Scene Navigation with SFX',
     description: 'Plays a crisp click SFX and transitions smoothly to another scene.',
     group: 'Navigation',
+  },
+  {
+    id: 'birthday_celebration',
+    label: 'Birthday Event (Calendar MM-DD)',
+    description: 'Fires automatically when the calendar advances to a matching birthday (MM-DD), bursting confetti and showing a birthday toast.',
+    group: 'Calendar',
   },
 ];
 
@@ -223,6 +230,89 @@ export function createEventFromRecipe(
         ],
         elseActions: [],
       };
+
+    case 'birthday_celebration': {
+      const dobArrayEntry = Object.entries(project.data.arrays ?? {}).find(([, rows]) =>
+        Array.isArray(rows) && rows.some((row) => row && typeof row === 'object' && 'dob' in row),
+      );
+      if (dobArrayEntry) {
+        const arrName = dobArrayEntry[0];
+        return {
+          id: recipeUid('ev'),
+          name: `Birthday Celebration (${arrName})`,
+          group: 'Calendar',
+          enabled: true,
+          conditionLogic: 'all',
+          trigger: { type: 'on_date_change' },
+          conditions: [
+            {
+              id: recipeUid('cond'),
+              leftPath: `arrays.${arrName}`,
+              operator: 'array_has_birthday_today',
+              rightValue: 'dob',
+            },
+          ],
+          actions: [
+            {
+              id: recipeUid('act'),
+              type: 'screen_particles',
+              particleEffect: 'confetti',
+              durationMs: 2600,
+            },
+            {
+              id: recipeUid('act'),
+              type: 'play_sfx',
+              sfxPreset: 'sfx_levelup',
+            },
+            {
+              id: recipeUid('act'),
+              type: 'show_toast',
+              toastTitle: `Happy Birthday, {{birthdayNames(${arrName})}}!`,
+              toastSubtitle: 'Celebrating on {{date}}!',
+              toastIcon: 'sparkles',
+            },
+          ],
+          elseActions: [],
+        };
+      }
+      return {
+        id: recipeUid('ev'),
+        name: 'Player Birthday Celebration',
+        group: 'Calendar',
+        enabled: true,
+        conditionLogic: 'all',
+        trigger: { type: 'on_date_change' },
+        conditions: [
+          {
+            id: recipeUid('cond'),
+            leftPath: 'dictionaries.playerProfile.dob',
+            operator: 'is_birthday_today',
+            rightValue: '',
+          },
+        ],
+        actions: [
+          {
+            id: recipeUid('act'),
+            type: 'screen_particles',
+            particleEffect: 'confetti',
+            durationMs: 2600,
+          },
+          {
+            id: recipeUid('act'),
+            type: 'play_sfx',
+            sfxPreset: 'sfx_levelup',
+          },
+          {
+            id: recipeUid('act'),
+            type: 'show_toast',
+            toastTitle: 'Happy Birthday, {{dictionaries.playerProfile.name}}!',
+            toastSubtitle: 'You turned {{playerAge}} on {{date}}!',
+            toastIcon: 'sparkles',
+          },
+        ],
+        elseActions: [],
+      };
+    }
 
     case 'scene_transition':
     default:

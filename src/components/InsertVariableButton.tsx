@@ -17,6 +17,7 @@ interface InsertVariableButtonProps {
 interface VariableOption {
   group:
     | 'Shortcuts'
+    | 'Calendar & Birthday'
     | 'Event Syntax'
     | 'Variables'
     | 'Dictionaries'
@@ -105,12 +106,30 @@ export function InsertVariableButton({
     const wrap = (rawPath: string) => (mode === 'path' ? rawPath : `{{${rawPath}}}`);
     const list: VariableOption[] = [];
 
+    const firstDobArr =
+      Object.entries(project.data.arrays ?? {}).find(([, rows]) =>
+        Array.isArray(rows) && rows.some((r) => r && typeof r === 'object' && 'dob' in r),
+      )?.[0] || Object.keys(project.data.arrays ?? {})[0] || 'members';
+
     if (mode === 'template') {
       list.push(
         { group: 'Shortcuts', label: 'Formatted Money', token: '{{money}}', preview: 'Currency' },
         { group: 'Shortcuts', label: 'In-Game Date', token: '{{date}}', preview: 'Calendar' },
+        { group: 'Shortcuts', label: 'Calendar Month-Day (MM-DD)', token: '{{monthDay}}', preview: 'MM-DD' },
         { group: 'Shortcuts', label: 'Current Time', token: '{{time}}', preview: 'Clock' },
         { group: 'Shortcuts', label: 'Player Age (from DOB)', token: '{{playerAge}}', preview: 'Age' },
+        { group: 'Shortcuts', label: `Today's Birthday Names (${firstDobArr})`, token: `{{birthdayNames(${firstDobArr})}}`, preview: 'Birthday' },
+        { group: 'Shortcuts', label: `Today's Birthday Count (${firstDobArr})`, token: `{{birthdayCount(${firstDobArr})}}`, preview: 'Count' },
+        { group: 'Shortcuts', label: 'Age from Any DOB Path', token: '{{age(dictionaries.playerProfile.dob)}}', preview: 'Age' },
+      );
+    } else {
+      list.push(
+        { group: 'Calendar & Birthday', label: 'Calendar Month-Day (MM-DD)', token: 'monthDay', preview: '04-18' },
+        { group: 'Calendar & Birthday', label: 'Calendar Full ISO Date', token: 'isoDate', preview: 'YYYY-MM-DD' },
+        { group: 'Calendar & Birthday', label: 'Calendar Month (1–12)', token: 'currentMonth', preview: 'Month' },
+        { group: 'Calendar & Birthday', label: 'Calendar Day (1–31)', token: 'currentDay', preview: 'Day' },
+        { group: 'Calendar & Birthday', label: 'Calendar Year', token: 'currentYear', preview: 'Year' },
+        { group: 'Calendar & Birthday', label: `Birthday Count Today (${firstDobArr})`, token: `birthdayCount(${firstDobArr})`, preview: 'Count' },
       );
     }
 
@@ -240,6 +259,7 @@ export function InsertVariableButton({
     const order: VariableOption['group'][] = [
       'Event Syntax',
       'Shortcuts',
+      'Calendar & Birthday',
       'Variables',
       'Dictionaries',
       'Array Counts',

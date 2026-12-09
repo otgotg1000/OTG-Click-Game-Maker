@@ -6029,9 +6029,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        setState((prev) => ({ ...prev, currentDateIso: advanceCalendarDay(prev.currentDateIso, 1) }))
-                      }
+                      data-testid="playtest-advance-1-day"
+                      onClick={() => {
+                        const prev = stateRef.current;
+                        const nextDate = advanceCalendarDay(prev.currentDateIso, 1);
+                        const nextState = { ...prev, currentDateIso: nextDate };
+                        stateRef.current = nextState;
+                        setState(nextState);
+                        fireTrigger('on_date_change', {}, nextState);
+                      }}
                       className="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer"
                     >
                       +1 Day
@@ -6063,9 +6069,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     )}
                     <button
                       type="button"
-                      onClick={() =>
-                        setState((prev) => ({ ...prev, currentDateIso: advanceCalendarDay(prev.currentDateIso, 7) }))
-                      }
+                      data-testid="playtest-advance-7-days"
+                      onClick={() => {
+                        const prev = stateRef.current;
+                        const nextDate = advanceCalendarDay(prev.currentDateIso, 7);
+                        const nextState = { ...prev, currentDateIso: nextDate };
+                        stateRef.current = nextState;
+                        setState(nextState);
+                        fireTrigger('on_date_change', {}, nextState);
+                      }}
                       className="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer"
                     >
                       +7 Days

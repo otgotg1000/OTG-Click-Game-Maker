@@ -1,5 +1,7 @@
 import type {
   AchievementDef,
+  ArrayRowFolder,
+  ArrayRowGroupingConfig,
   BuiltInFontFamily,
   ConditionOperator,
   DataRecord,
@@ -666,6 +668,41 @@ export function calculateAgeFromDob(dobIso: string, referenceIso: string): numbe
   return age >= 0 ? age : null;
 }
 
+export function extractMonthDay(dateStr: string): string | null {
+  const raw = String(dateStr ?? '').trim();
+  if (!raw) return null;
+  const isoParts = parseIsoDateParts(raw);
+  if (isoParts) {
+    return `${String(isoParts.month).padStart(2, '0')}-${String(isoParts.day).padStart(2, '0')}`;
+  }
+  const shortMatch = /^(\d{1,2})-(\d{1,2})$/.exec(raw);
+  if (!shortMatch) return null;
+  const month = Number(shortMatch[1]);
+  const day = Number(shortMatch[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function isBirthdayOnDate(dobStr: string, referenceIso: string): boolean {
+  const dobMd = extractMonthDay(dobStr);
+  const refMd = extractMonthDay(referenceIso);
+  if (!dobMd || !refMd) return false;
+  return dobMd === refMd;
+}
+
+export function findBirthdayItemsInArray(
+  records: DataRecord[],
+  referenceIso: string,
+  dobField = 'dob',
+): DataRecord[] {
+  if (!Array.isArray(records) || records.length === 0) return [];
+  const fieldKey = String(dobField || 'dob').trim() || 'dob';
+  return records.filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    return isBirthdayOnDate(String(item[fieldKey] ?? ''), referenceIso);
+  });
+}
+
 // ============================================================
 // Safe Pure Recursive-Descent Math Expression Parser (No eval!)
 // ============================================================
@@ -866,6 +903,10 @@ export function resolvePathValue(
     return formatRealLifeDate(state.currentDateIso, project.dateConfig);
   }
   if (clean === 'isoDate') return state.currentDateIso;
+  if (clean === 'monthDay') return extractMonthDay(state.currentDateIso) ?? '';
+  if (clean === 'currentMonth') return parseIsoDateParts(state.currentDateIso)?.month ?? 0;
+  if (clean === 'currentDay') return parseIsoDateParts(state.currentDateIso)?.day ?? 0;
+  if (clean === 'currentYear') return parseIsoDateParts(state.currentDateIso)?.year ?? 0;
   if (clean === 'time') {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -931,6 +972,36 @@ export function resolvePathValue(
   if (clean.startsWith('count(') && clean.endsWith(')')) {
     const arrName = clean.slice(6, -1).trim();
     return state.data.arrays[arrName]?.length ?? 0;
+  }
+
+  // Age helper for any DOB path: age(dictionaries.playerProfile.dob) or age(@item.dob)
+  if (clean.startsWith('age(') && clean.endsWith(')')) {
+    const inner = clean.slice(4, -1).trim();
+    const rawDob = String(resolvePathValue(inner, state, project, ctx) ?? '');
+    const age = calculateAgeFromDob(rawDob, state.currentDateIso);
+    return age !== null ? `${age}` : '—';
+  }
+
+  // Birthday member helpers: birthdayNames(arrayName) or birthdayNames(arrayName:dobField)
+  if (clean.startsWith('birthdayNames(') && clean.endsWith(')')) {
+    const inner = clean.slice('birthdayNames('.length, -1).trim();
+    const [arrNameRaw, dobFieldRaw] = inner.split(':');
+    const arrName = (arrNameRaw ?? '').trim().replace(/^arrays\./, '');
+    const dobField = (dobFieldRaw ?? 'dob').trim() || 'dob';
+    const matches = findBirthdayItemsInArray(state.data.arrays[arrName] ?? [], state.currentDateIso, dobField);
+    return matches
+      .map((item) => String(item.name ?? item.title ?? item.id ?? '').trim())
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  // Birthday count helper: birthdayCount(arrayName) or birthdayCount(arrayName:dobField)
+  if (clean.startsWith('birthdayCount(') && clean.endsWith(')')) {
+    const inner = clean.slice('birthdayCount('.length, -1).trim();
+    const [arrNameRaw, dobFieldRaw] = inner.split(':');
+    const arrName = (arrNameRaw ?? '').trim().replace(/^arrays\./, '');
+    const dobField = (dobFieldRaw ?? 'dob').trim() || 'dob';
+    return findBirthdayItemsInArray(state.data.arrays[arrName] ?? [], state.currentDateIso, dobField).length;
   }
 
   const parts = clean.split('.');
@@ -1142,6 +1213,14 @@ export function evaluateSingleCondition(
       const dict =
         leftVal && typeof leftVal === 'object' ? (leftVal as Record<string, unknown>) : {};
       return rightStr in dict;
+    }
+    case 'is_birthday_today': {
+      return isBirthdayOnDate(String(leftVal ?? ''), state.currentDateIso);
+    }
+    case 'array_has_birthday_today': {
+      const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
+      const dobField = rightStr.trim() || 'dob';
+      return findBirthdayItemsInArray(arr, state.currentDateIso, dobField).length > 0;
     }
   }
 }
@@ -1915,22 +1994,74 @@ export function executeEventActions(
       }
 
       case 'advance_date': {
-        const nextDate = advanceCalendarDay(nextState.currentDateIso, action.days ?? 1);
+        const prevDate = nextState.currentDateIso;
+        const nextDate = advanceCalendarDay(prevDate, action.days ?? 1);
         nextState = {
           ...nextState,
           currentDateIso: nextDate,
         };
         notices.push(`Date advanced to ${formatRealLifeDate(nextDate, project.dateConfig)}.`);
+        if (nextDate !== prevDate && depth < 5) {
+          const chained = triggerAllEvents(
+            sceneEvents,
+            project.globalEvents ?? [],
+            'on_date_change',
+            {},
+            nextState,
+            project,
+            ctx,
+            depth + 1,
+            rng,
+          );
+          nextState = chained.nextState;
+          notices.push(...chained.notices);
+          toasts.push(...chained.toasts);
+          floatingTexts.push(...chained.floatingTexts);
+          sfxCommands.push(...chained.sfxCommands);
+          screenEffects.push(...chained.screenEffects);
+          traces.push(...chained.traces);
+          delayedContinuations.push(...chained.delayedContinuations);
+          if (chained.audioCommand) audioCommand = chained.audioCommand;
+          if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
+          if (chained.autoSave) autoSave = true;
+          if (chained.resetGame) resetGame = true;
+        }
         break;
       }
 
       case 'sync_real_date': {
+        const prevDate = nextState.currentDateIso;
         const today = getTodayIsoDate();
         nextState = {
           ...nextState,
           currentDateIso: today,
         };
         notices.push(`Synced to real-world date: ${formatRealLifeDate(today, project.dateConfig)}.`);
+        if (today !== prevDate && depth < 5) {
+          const chained = triggerAllEvents(
+            sceneEvents,
+            project.globalEvents ?? [],
+            'on_date_change',
+            {},
+            nextState,
+            project,
+            ctx,
+            depth + 1,
+            rng,
+          );
+          nextState = chained.nextState;
+          notices.push(...chained.notices);
+          toasts.push(...chained.toasts);
+          floatingTexts.push(...chained.floatingTexts);
+          sfxCommands.push(...chained.sfxCommands);
+          screenEffects.push(...chained.screenEffects);
+          traces.push(...chained.traces);
+          delayedContinuations.push(...chained.delayedContinuations);
+          if (chained.audioCommand) audioCommand = chained.audioCommand;
+          if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
+          if (chained.autoSave) autoSave = true;
+          if (chained.resetGame) resetGame = true;
+        }
         break;
       }
 
@@ -2137,6 +2268,8 @@ function triggerDisplayLabel(triggerType: EventTriggerType, matcher: EventMatche
       return `Timer Tick`;
     case 'on_scene_start':
       return `Scene Start`;
+    case 'on_date_change':
+      return `Calendar Date Changed`;
     case 'on_custom_event':
       return `Linked (${matcher.eventName ?? 'event'})`;
   }
@@ -3909,12 +4042,22 @@ export function renameProjectArray(
     return next;
   };
 
+  let nextArrayRowGroups = project.arrayRowGroups;
+  if (project.arrayRowGroups && oldName in project.arrayRowGroups) {
+    const rebuiltGroups: Record<string, ArrayRowGroupingConfig> = {};
+    for (const [gk, gv] of Object.entries(project.arrayRowGroups)) {
+      rebuiltGroups[gk === oldName ? clean : gk] = gv;
+    }
+    nextArrayRowGroups = rebuiltGroups;
+  }
+
   const nextProject: GameProject = {
     ...project,
     data: {
       ...project.data,
       arrays: nextArrays,
     },
+    ...(nextArrayRowGroups ? { arrayRowGroups: nextArrayRowGroups } : {}),
     scenes: deepRewriteProjectStrings(project.scenes, rewrite),
     globalEvents: deepRewriteProjectStrings(project.globalEvents, rewrite),
     prefabs: deepRewriteProjectStrings(project.prefabs, rewrite),
@@ -4163,6 +4306,18 @@ export function renameProjectArrayField(
     rootWidget: rewriteWidget(pf.rootWidget),
   }));
 
+  let nextArrayRowGroups = project.arrayRowGroups;
+  if (project.arrayRowGroups?.[arrayName]?.groupByField === from) {
+    nextArrayRowGroups = {
+      ...project.arrayRowGroups,
+      [arrayName]: {
+        ...project.arrayRowGroups[arrayName],
+        groupByField: clean,
+      },
+    };
+    updatedRefs += 1;
+  }
+
   const nextProject: GameProject = {
     ...project,
     data: {
@@ -4172,6 +4327,7 @@ export function renameProjectArrayField(
         [arrayName]: nextRows,
       },
     },
+    ...(nextArrayRowGroups ? { arrayRowGroups: nextArrayRowGroups } : {}),
     scenes: deepRewriteProjectStrings(updatedScenes, rewriteString),
     globalEvents: deepRewriteProjectStrings(updatedGlobalEvents, rewriteString),
     prefabs: deepRewriteProjectStrings(updatedPrefabs, rewriteString),
@@ -4374,5 +4530,266 @@ export function sortArrayRecords(
   });
 }
 
+export interface IndexedArrayRow {
+  row: DataRecord;
+  rowIdx: number;
+}
 
+export interface ArrayRowFolderSection {
+  id: string;
+  label: string;
+  isUngrouped: boolean;
+  isManualFolder: boolean;
+  items: IndexedArrayRow[];
+}
 
+export const UNGROUPED_ROW_FOLDER_ID = '__ungrouped__';
+
+export function getDefaultArrayRowGrouping(): ArrayRowGroupingConfig {
+  return {
+    mode: 'none',
+    folders: [],
+    rowFolderMap: {},
+  };
+}
+
+/**
+ * Computes a stable editor-only key for an array row item so manual folder assignments
+ * survive row filtering/reordering without adding extra fields to game data.
+ */
+export function getArrayRowStableKey(row: DataRecord, rowIdx: number): string {
+  const rawId = row?.id;
+  if (rawId !== undefined && rawId !== null && String(rawId).trim() !== '') {
+    return String(rawId).trim();
+  }
+  return `__idx_${rowIdx}`;
+}
+
+export function pickDefaultGroupByField(rows: DataRecord[]): string {
+  const keys = Array.from(
+    new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : []))),
+  ).filter(
+    (k) =>
+      k !== 'id' &&
+      !/photo|banner|image|avatar|icon|poster|sprite|portrait|backdrop|thumb|cover|picture|img/i.test(
+        k,
+      ),
+  );
+  const preferred = ['group', 'category', 'role', 'type', 'class', 'rarity', 'faction', 'tier', 'status'];
+  for (const p of preferred) {
+    const match = keys.find((k) => k.toLowerCase() === p);
+    if (match) return match;
+  }
+  return keys[0] ?? '';
+}
+
+export function createArrayRowFolder(
+  config: ArrayRowGroupingConfig | undefined,
+  rawName: string,
+  folderId: string,
+): { ok: boolean; config: ArrayRowGroupingConfig; folder?: ArrayRowFolder; error?: string } {
+  const base: ArrayRowGroupingConfig = config
+    ? {
+        ...config,
+        folders: [...(config.folders ?? [])],
+        rowFolderMap: { ...(config.rowFolderMap ?? {}) },
+      }
+    : getDefaultArrayRowGrouping();
+  const cleanName = rawName.trim().slice(0, 60);
+  if (!cleanName) {
+    return { ok: false, config: base, error: 'Enter a folder name.' };
+  }
+  const dup = base.folders.some((f) => f.name.trim().toLowerCase() === cleanName.toLowerCase());
+  if (dup) {
+    return { ok: false, config: base, error: `A folder named "${cleanName}" already exists.` };
+  }
+  const folder: ArrayRowFolder = { id: folderId, name: cleanName };
+  return {
+    ok: true,
+    folder,
+    config: {
+      ...base,
+      mode: 'manual',
+      folders: [...base.folders, folder],
+    },
+  };
+}
+
+export function renameArrayRowFolder(
+  config: ArrayRowGroupingConfig | undefined,
+  folderId: string,
+  rawName: string,
+): { ok: boolean; config: ArrayRowGroupingConfig; error?: string } {
+  const base: ArrayRowGroupingConfig = config
+    ? {
+        ...config,
+        folders: [...(config.folders ?? [])],
+        rowFolderMap: { ...(config.rowFolderMap ?? {}) },
+      }
+    : getDefaultArrayRowGrouping();
+  const cleanName = rawName.trim().slice(0, 60);
+  if (!cleanName) {
+    return { ok: false, config: base, error: 'Folder name cannot be empty.' };
+  }
+  const target = base.folders.find((f) => f.id === folderId);
+  if (!target) {
+    return { ok: false, config: base, error: 'Folder not found.' };
+  }
+  const dup = base.folders.some(
+    (f) => f.id !== folderId && f.name.trim().toLowerCase() === cleanName.toLowerCase(),
+  );
+  if (dup) {
+    return { ok: false, config: base, error: `A folder named "${cleanName}" already exists.` };
+  }
+  return {
+    ok: true,
+    config: {
+      ...base,
+      folders: base.folders.map((f) => (f.id === folderId ? { ...f, name: cleanName } : f)),
+    },
+  };
+}
+
+export function deleteArrayRowFolder(
+  config: ArrayRowGroupingConfig | undefined,
+  folderId: string,
+): ArrayRowGroupingConfig {
+  const base: ArrayRowGroupingConfig = config
+    ? {
+        ...config,
+        folders: [...(config.folders ?? [])],
+        rowFolderMap: { ...(config.rowFolderMap ?? {}) },
+      }
+    : getDefaultArrayRowGrouping();
+  const nextMap: Record<string, string> = {};
+  for (const [rowKey, fId] of Object.entries(base.rowFolderMap)) {
+    if (fId !== folderId) nextMap[rowKey] = fId;
+  }
+  return {
+    ...base,
+    folders: base.folders.filter((f) => f.id !== folderId),
+    rowFolderMap: nextMap,
+  };
+}
+
+export function assignArrayRowToFolder(
+  config: ArrayRowGroupingConfig | undefined,
+  rowKey: string,
+  folderId: string | null | undefined,
+): ArrayRowGroupingConfig {
+  const base: ArrayRowGroupingConfig = config
+    ? {
+        ...config,
+        folders: [...(config.folders ?? [])],
+        rowFolderMap: { ...(config.rowFolderMap ?? {}) },
+      }
+    : getDefaultArrayRowGrouping();
+  const nextMap = { ...base.rowFolderMap };
+  const cleanFolder = (folderId ?? '').trim();
+  if (!cleanFolder || cleanFolder === UNGROUPED_ROW_FOLDER_ID) {
+    delete nextMap[rowKey];
+  } else if (base.folders.some((f) => f.id === cleanFolder)) {
+    nextMap[rowKey] = cleanFolder;
+  }
+  return {
+    ...base,
+    rowFolderMap: nextMap,
+  };
+}
+
+/**
+ * Groups indexed array rows into collapsible folder sections for either
+ * Manual Folders (`mode === 'manual'`) or Auto-Group by Field (`mode === 'field'`).
+ */
+export function groupIndexedArrayRows(
+  indexedRows: IndexedArrayRow[],
+  config: ArrayRowGroupingConfig | undefined,
+  options?: { includeEmptyManualFolders?: boolean },
+): ArrayRowFolderSection[] {
+  if (!config || config.mode === 'none') return [];
+
+  if (config.mode === 'manual') {
+    const folders = config.folders ?? [];
+    const map = config.rowFolderMap ?? {};
+    const byFolderId = new Map<string, IndexedArrayRow[]>();
+    folders.forEach((f) => byFolderId.set(f.id, []));
+    const ungrouped: IndexedArrayRow[] = [];
+
+    for (const item of indexedRows) {
+      const key = getArrayRowStableKey(item.row, item.rowIdx);
+      const assigned = map[key];
+      if (assigned && byFolderId.has(assigned)) {
+        byFolderId.get(assigned)!.push(item);
+      } else {
+        ungrouped.push(item);
+      }
+    }
+
+    const sections: ArrayRowFolderSection[] = [];
+    const includeEmpty = options?.includeEmptyManualFolders ?? true;
+    for (const folder of folders) {
+      const items = byFolderId.get(folder.id) ?? [];
+      if (includeEmpty || items.length > 0) {
+        sections.push({
+          id: folder.id,
+          label: folder.name,
+          isUngrouped: false,
+          isManualFolder: true,
+          items,
+        });
+      }
+    }
+    if (ungrouped.length > 0 || sections.length === 0) {
+      sections.push({
+        id: UNGROUPED_ROW_FOLDER_ID,
+        label: 'Ungrouped',
+        isUngrouped: true,
+        isManualFolder: false,
+        items: ungrouped,
+      });
+    }
+    return sections;
+  }
+
+  if (config.mode === 'field') {
+    const fieldKey = (config.groupByField ?? '').trim();
+    if (!fieldKey) return [];
+    const buckets = new Map<string, IndexedArrayRow[]>();
+    const ungrouped: IndexedArrayRow[] = [];
+
+    for (const item of indexedRows) {
+      const raw = item.row?.[fieldKey];
+      const str = raw === undefined || raw === null ? '' : String(raw).trim();
+      if (!str) {
+        ungrouped.push(item);
+      } else {
+        const list = buckets.get(str);
+        if (list) list.push(item);
+        else buckets.set(str, [item]);
+      }
+    }
+
+    const sortedLabels = Array.from(buckets.keys()).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
+    );
+    const sections: ArrayRowFolderSection[] = sortedLabels.map((label) => ({
+      id: `field:${fieldKey}:${label}`,
+      label,
+      isUngrouped: false,
+      isManualFolder: false,
+      items: buckets.get(label) ?? [],
+    }));
+    if (ungrouped.length > 0) {
+      sections.push({
+        id: UNGROUPED_ROW_FOLDER_ID,
+        label: `No ${humanizeFieldKey(fieldKey)}`,
+        isUngrouped: true,
+        isManualFolder: false,
+        items: ungrouped,
+      });
+    }
+    return sections;
+  }
+
+  return [];
+}

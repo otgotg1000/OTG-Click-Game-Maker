@@ -349,6 +349,38 @@ ${
     dt.setUTCDate(dt.getUTCDate() + (days || 1));
     return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth()+1).padStart(2,'0') + '-' + String(dt.getUTCDate()).padStart(2,'0');
   }
+  function extractMonthDay(dateStr) {
+    const s = String(dateStr || '').trim();
+    if (!s) return null;
+    const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(s);
+    if (p) {
+      const m = Number(p[2]), d = Number(p[3]);
+      if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+      return String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+    }
+    const sm = /^(\\d{1,2})-(\\d{1,2})$/.exec(s);
+    if (!sm) return null;
+    const m = Number(sm[1]), d = Number(sm[2]);
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    return String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+  }
+  function isBirthdayOnDate(dobStr, refIso) {
+    const a = extractMonthDay(dobStr), b = extractMonthDay(refIso);
+    return !!(a && b && a === b);
+  }
+  function calcAge(dobStr, refIso) {
+    const d = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(dobStr || '').trim());
+    const r = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(refIso || '').trim());
+    if (!d || !r) return null;
+    let age = Number(r[1]) - Number(d[1]);
+    if (Number(r[2]) < Number(d[2]) || (Number(r[2]) === Number(d[2]) && Number(r[3]) < Number(d[3]))) age -= 1;
+    return age >= 0 ? age : null;
+  }
+  function findBirthdayItems(arr, refIso, dobField) {
+    if (!Array.isArray(arr) || !arr.length) return [];
+    const fk = String(dobField || 'dob').trim() || 'dob';
+    return arr.filter(x => x && typeof x === 'object' && isBirthdayOnDate(x[fk], refIso));
+  }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
   // Safe recursive-descent math parser (no eval)
@@ -773,6 +805,15 @@ ${
     if (!c) return '';
     if (c === 'date' || c === 'formattedDate') return formatDate(state.currentDateIso);
     if (c === 'isoDate') return state.currentDateIso;
+    if (c === 'monthDay') return extractMonthDay(state.currentDateIso) || '';
+    if (c === 'currentMonth') { const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(state.currentDateIso || ''); return p ? Number(p[2]) : 0; }
+    if (c === 'currentDay') { const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(state.currentDateIso || ''); return p ? Number(p[3]) : 0; }
+    if (c === 'currentYear') { const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(state.currentDateIso || ''); return p ? Number(p[1]) : 0; }
+    if (c === 'playerAge') {
+      const dob = String((state.data.dictionaries.playerProfile && state.data.dictionaries.playerProfile.dob) || state.data.variables.playerDob || '');
+      const age = calcAge(dob, state.currentDateIso);
+      return age !== null ? String(age) : '—';
+    }
     if (c === 'money' || c === 'formattedMoney') return formatMoney(state.data.variables.money || 0);
     if (c === '@clickedItem') return ctx && ctx.clickedItem;
     if (c.startsWith('@clickedItem.')) return getNested(ctx && ctx.clickedItem, c.slice(13).split('.'));
@@ -810,6 +851,24 @@ ${
     }
     if (c.startsWith('count(') && c.endsWith(')')) return (state.data.arrays[c.slice(6,-1).trim()] || []).length;
     if (c.startsWith('money(') && c.endsWith(')')) return formatMoney(resolvePath(c.slice(6,-1).trim(), ctx) || 0);
+    if (c.startsWith('age(') && c.endsWith(')')) {
+      const rawDob = String(resolvePath(c.slice(4,-1).trim(), ctx) || '');
+      const age = calcAge(rawDob, state.currentDateIso);
+      return age !== null ? String(age) : '—';
+    }
+    if (c.startsWith('birthdayNames(') && c.endsWith(')')) {
+      const segs = c.slice(14,-1).trim().split(':');
+      const arrName = (segs[0] || '').trim().replace(/^arrays\\./, '');
+      const dobField = (segs[1] || 'dob').trim() || 'dob';
+      return findBirthdayItems(state.data.arrays[arrName] || [], state.currentDateIso, dobField)
+        .map(x => String(x.name || x.title || x.id || '').trim()).filter(Boolean).join(', ');
+    }
+    if (c.startsWith('birthdayCount(') && c.endsWith(')')) {
+      const segs = c.slice(14,-1).trim().split(':');
+      const arrName = (segs[0] || '').trim().replace(/^arrays\\./, '');
+      const dobField = (segs[1] || 'dob').trim() || 'dob';
+      return findBirthdayItems(state.data.arrays[arrName] || [], state.currentDateIso, dobField).length;
+    }
     const parts = c.split('.');
     if (parts[0] === 'variables') return getNested(state.data.variables, parts.slice(1));
     if (parts[0] === 'arrays') return getNested(state.data.arrays, parts.slice(1));
@@ -857,6 +916,8 @@ ${
     if (c.operator === 'array_contains_id') return Array.isArray(l) && l.some(x => String(x.id) === r);
     if (c.operator === 'array_length_gte') return Array.isArray(l) && l.length >= Number(r);
     if (c.operator === 'dict_has_key') return !!(l && typeof l === 'object' && r in l);
+    if (c.operator === 'is_birthday_today') return isBirthdayOnDate(l, state.currentDateIso);
+    if (c.operator === 'array_has_birthday_today') return findBirthdayItems(Array.isArray(l) ? l : [], state.currentDateIso, r || 'dob').length > 0;
     return true;
   }
 
@@ -1063,8 +1124,18 @@ ${
       if (a.type === 'trigger_event' && a.eventName) {
         fireEvents(scene, 'on_custom_event', { eventName: a.eventName }, ctx, (depth || 0) + 1);
       }
-      if (a.type === 'advance_date') { state.currentDateIso = advanceDay(state.currentDateIso, a.days || 1); notice = 'Date advanced to ' + formatDate(state.currentDateIso); }
-      if (a.type === 'sync_real_date') { state.currentDateIso = todayIso(); notice = 'Synced date to ' + formatDate(state.currentDateIso); }
+      if (a.type === 'advance_date') {
+        const prevDate = state.currentDateIso;
+        state.currentDateIso = advanceDay(prevDate, a.days || 1);
+        notice = 'Date advanced to ' + formatDate(state.currentDateIso);
+        if (state.currentDateIso !== prevDate && (depth || 0) < 5) fireEvents(scene, 'on_date_change', {}, ctx, (depth || 0) + 1);
+      }
+      if (a.type === 'sync_real_date') {
+        const prevDate = state.currentDateIso;
+        state.currentDateIso = todayIso();
+        notice = 'Synced date to ' + formatDate(state.currentDateIso);
+        if (state.currentDateIso !== prevDate && (depth || 0) < 5) fireEvents(scene, 'on_date_change', {}, ctx, (depth || 0) + 1);
+      }
       if (a.type === 'play_audio' && a.trackId) playTrack(a.trackId);
       if (a.type === 'play_sfx') playSfxTrack(a.trackId, a.sfxPreset || 'sfx_click');
       if (a.type === 'stop_audio') stopAudio();

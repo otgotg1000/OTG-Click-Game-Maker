@@ -10,9 +10,12 @@ import {
   Copy,
   Database,
   Download,
+  Folder,
+  FolderOpen,
   FolderPlus,
   GripVertical,
   Image as ImageIcon,
+  Layers,
   List,
   Pencil,
   Plus,
@@ -25,17 +28,33 @@ import {
 import { ARTWORK_GALLERY } from '../engine/assets';
 import { arrayToCsv, csvToArrayRecords } from '../engine/csvUtils';
 import {
+  assignArrayRowToFolder,
+  createArrayRowFolder,
+  deleteArrayRowFolder,
   duplicateArrayRecordWithNewId,
   formatMoney,
+  getArrayRowStableKey,
+  getDefaultArrayRowGrouping,
+  groupIndexedArrayRows,
+  humanizeFieldKey,
+  pickDefaultGroupByField,
   removeFieldFromArrayRecords,
+  renameArrayRowFolder,
   renameProjectArray,
   renameProjectArrayField,
   renameProjectDictionary,
   reorderArrayRecordFields,
   sanitizeDataIdentifier,
   sortArrayRecordFields,
+  UNGROUPED_ROW_FOLDER_ID,
 } from '../engine/logic';
-import type { DataRecord, GameProject, PrimitiveValue } from '../engine/types';
+import type {
+  ArrayRowGroupMode,
+  ArrayRowGroupingConfig,
+  DataRecord,
+  GameProject,
+  PrimitiveValue,
+} from '../engine/types';
 import { SafeImage } from './SafeImage';
 
 interface DataManagerProps {
@@ -108,6 +127,16 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const [collapsedRowsByArray, setCollapsedRowsByArray] = useState<
     Record<string, Record<number, boolean>>
   >({});
+  const [collapsedFoldersByArray, setCollapsedFoldersByArray] = useState<
+    Record<string, Record<string, boolean>>
+  >({});
+  const [newRowFolderName, setNewRowFolderName] = useState('');
+  const [rowFolderError, setRowFolderError] = useState('');
+  const [editingRowFolderId, setEditingRowFolderId] = useState<string | null>(null);
+  const [rowFolderRenameDraft, setRowFolderRenameDraft] = useState('');
+  const [rowFolderRenameError, setRowFolderRenameError] = useState('');
+  const [draggingRowKey, setDraggingRowKey] = useState<string | null>(null);
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
 
   // Dictionaries state
   const dictNames = Object.keys(project.data.dictionaries);
@@ -160,6 +189,9 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const activeArrayItems: DataRecord[] = activeArrayName
     ? project.data.arrays[activeArrayName] ?? []
     : [];
+  const activeArrayGrouping: ArrayRowGroupingConfig =
+    (activeArrayName ? project.arrayRowGroups?.[activeArrayName] : undefined) ??
+    getDefaultArrayRowGrouping();
 
   const activeDictName =
     selectedDict && selectedDict in project.data.dictionaries ? selectedDict : dictNames[0] ?? '';
@@ -251,9 +283,16 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
     onUpdateProject((prev) => {
       const nextArrays = { ...prev.data.arrays };
       delete nextArrays[name];
+      let nextGroups = prev.arrayRowGroups;
+      if (prev.arrayRowGroups && name in prev.arrayRowGroups) {
+        const copy = { ...prev.arrayRowGroups };
+        delete copy[name];
+        nextGroups = copy;
+      }
       return {
         ...prev,
         data: { ...prev.data, arrays: nextArrays },
+        ...(nextGroups ? { arrayRowGroups: nextGroups } : {}),
       };
     });
   };
@@ -291,6 +330,13 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
         delete next[oldName];
         return next;
       });
+      setCollapsedFoldersByArray((prev) => {
+        if (!(oldName in prev)) return prev;
+        const next = { ...prev };
+        next[nextName] = next[oldName];
+        delete next[oldName];
+        return next;
+      });
       setCsvNotice(
         `Renamed array "${oldName}" to "${nextName}"${
           res.updatedRefs > 0
@@ -302,11 +348,117 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
     handleCancelRenameArray();
   };
 
-  const handleAddArrayRow = () => {
+  const updateActiveArrayGrouping = (
+    updater: (current: ArrayRowGroupingConfig, rows: DataRecord[]) => ArrayRowGroupingConfig,
+  ) => {
+    if (!activeArrayName) return;
+    const targetArray = activeArrayName;
+    onUpdateProject((prev) => {
+      const cur = prev.arrayRowGroups?.[targetArray] ?? getDefaultArrayRowGrouping();
+      const rows = prev.data.arrays[targetArray] ?? [];
+      return {
+        ...prev,
+        arrayRowGroups: {
+          ...(prev.arrayRowGroups ?? {}),
+          [targetArray]: updater(cur, rows),
+        },
+      };
+    });
+  };
+
+  const handleSetRowGroupMode = (mode: ArrayRowGroupMode) => {
+    setRowFolderError('');
+    setEditingRowFolderId(null);
+    setRowFolderRenameError('');
+    updateActiveArrayGrouping((cur, rows) => {
+      if (mode === 'field') {
+        const existingFields = new Set(rows.flatMap((r) => Object.keys(r)));
+        const nextField =
+          cur.groupByField && existingFields.has(cur.groupByField)
+            ? cur.groupByField
+            : pickDefaultGroupByField(rows);
+        return {
+          ...cur,
+          mode: 'field',
+          groupByField: nextField,
+        };
+      }
+      return {
+        ...cur,
+        mode,
+      };
+    });
+  };
+
+  const handleSetGroupByField = (fieldKey: string) => {
+    updateActiveArrayGrouping((cur) => ({
+      ...cur,
+      mode: 'field',
+      groupByField: fieldKey,
+    }));
+  };
+
+  const handleCreateRowFolder = () => {
+    if (!activeArrayName) return;
+    const folderId = `fld_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    const check = createArrayRowFolder(activeArrayGrouping, newRowFolderName, folderId);
+    if (!check.ok) {
+      setRowFolderError(check.error || 'Could not create folder.');
+      return;
+    }
+    const draft = newRowFolderName;
+    updateActiveArrayGrouping((cur) => {
+      const applied = createArrayRowFolder(cur, draft, folderId);
+      return applied.ok ? applied.config : cur;
+    });
+    setNewRowFolderName('');
+    setRowFolderError('');
+  };
+
+  const handleStartRenameRowFolder = (folderId: string, currentName: string) => {
+    setEditingRowFolderId(folderId);
+    setRowFolderRenameDraft(currentName);
+    setRowFolderRenameError('');
+  };
+
+  const handleCancelRenameRowFolder = () => {
+    setEditingRowFolderId(null);
+    setRowFolderRenameDraft('');
+    setRowFolderRenameError('');
+  };
+
+  const handleCommitRenameRowFolder = (folderId: string) => {
+    const check = renameArrayRowFolder(activeArrayGrouping, folderId, rowFolderRenameDraft);
+    if (!check.ok) {
+      setRowFolderRenameError(check.error || 'Could not rename folder.');
+      return;
+    }
+    const draft = rowFolderRenameDraft;
+    updateActiveArrayGrouping((cur) => {
+      const applied = renameArrayRowFolder(cur, folderId, draft);
+      return applied.ok ? applied.config : cur;
+    });
+    handleCancelRenameRowFolder();
+  };
+
+  const handleDeleteRowFolder = (folderId: string, folderName: string) => {
+    if (editingRowFolderId === folderId) handleCancelRenameRowFolder();
+    updateActiveArrayGrouping((cur) => deleteArrayRowFolder(cur, folderId));
+    setCsvNotice(
+      `Removed folder "${folderName}". All row items were kept and moved to Ungrouped (press Ctrl+Z to undo).`,
+    );
+  };
+
+  const handleAssignRowToFolder = (rowKey: string, folderId: string) => {
+    updateActiveArrayGrouping((cur) => assignArrayRowToFolder(cur, rowKey, folderId));
+  };
+
+  const handleAddArrayRow = (targetFolderId?: string) => {
     if (!activeArrayName) return;
     const templateRow = activeArrayItems[0];
+    const nextId = `${activeArrayName}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 4)}`;
     const nextRow: DataRecord = {
-      id: `${activeArrayName}_${Date.now().toString(36)}`,
+      id: nextId,
     };
     if (templateRow) {
       for (const [k, v] of Object.entries(templateRow)) {
@@ -320,16 +472,29 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
       nextRow.subtitle = '';
     }
 
-    onUpdateProject((prev) => ({
-      ...prev,
-      data: {
-        ...prev.data,
-        arrays: {
-          ...prev.data.arrays,
-          [activeArrayName]: [...(prev.data.arrays[activeArrayName] ?? []), nextRow],
+    const targetArray = activeArrayName;
+    onUpdateProject((prev) => {
+      const nextRows = [...(prev.data.arrays[targetArray] ?? []), nextRow];
+      let nextGroups = prev.arrayRowGroups;
+      if (targetFolderId && targetFolderId !== UNGROUPED_ROW_FOLDER_ID) {
+        const curCfg = prev.arrayRowGroups?.[targetArray] ?? getDefaultArrayRowGrouping();
+        nextGroups = {
+          ...(prev.arrayRowGroups ?? {}),
+          [targetArray]: assignArrayRowToFolder(curCfg, nextId, targetFolderId),
+        };
+      }
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          arrays: {
+            ...prev.data.arrays,
+            [targetArray]: nextRows,
+          },
         },
-      },
-    }));
+        ...(nextGroups ? { arrayRowGroups: nextGroups } : {}),
+      };
+    });
   };
 
   const handleAddArrayField = () => {
@@ -497,15 +662,27 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
     }
     onUpdateProject((prev) => {
       const rows = prev.data.arrays[activeArrayName] ?? [];
+      const nextRows = removeFieldFromArrayRecords(rows, fieldName);
+      let nextGroups = prev.arrayRowGroups;
+      if (prev.arrayRowGroups?.[activeArrayName]?.groupByField === fieldName) {
+        nextGroups = {
+          ...prev.arrayRowGroups,
+          [activeArrayName]: {
+            ...prev.arrayRowGroups[activeArrayName],
+            groupByField: pickDefaultGroupByField(nextRows),
+          },
+        };
+      }
       return {
         ...prev,
         data: {
           ...prev.data,
           arrays: {
             ...prev.data.arrays,
-            [activeArrayName]: removeFieldFromArrayRecords(rows, fieldName),
+            [activeArrayName]: nextRows,
           },
         },
+        ...(nextGroups ? { arrayRowGroups: nextGroups } : {}),
       };
     });
     setCsvNotice(
@@ -515,44 +692,79 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
 
   const handleUpdateArrayCell = (rowIndex: number, field: string, value: unknown) => {
     if (!activeArrayName) return;
+    const targetArray = activeArrayName;
     onUpdateProject((prev) => {
-      const rows = [...(prev.data.arrays[activeArrayName] ?? [])];
+      const rows = [...(prev.data.arrays[targetArray] ?? [])];
       if (!rows[rowIndex]) return prev;
+      const oldKey = getArrayRowStableKey(rows[rowIndex], rowIndex);
       rows[rowIndex] = { ...rows[rowIndex], [field]: value };
+      const newKey = getArrayRowStableKey(rows[rowIndex], rowIndex);
+      let nextGroups = prev.arrayRowGroups;
+      if (field === 'id' && oldKey !== newKey && prev.arrayRowGroups?.[targetArray]?.rowFolderMap?.[oldKey]) {
+        const curCfg = prev.arrayRowGroups[targetArray];
+        const nextMap = { ...curCfg.rowFolderMap };
+        nextMap[newKey] = nextMap[oldKey];
+        delete nextMap[oldKey];
+        nextGroups = {
+          ...prev.arrayRowGroups,
+          [targetArray]: { ...curCfg, rowFolderMap: nextMap },
+        };
+      }
       return {
         ...prev,
         data: {
           ...prev.data,
           arrays: {
             ...prev.data.arrays,
-            [activeArrayName]: rows,
+            [targetArray]: rows,
           },
         },
+        ...(nextGroups ? { arrayRowGroups: nextGroups } : {}),
       };
     });
   };
 
   const handleDeleteArrayRow = (rowIndex: number) => {
     if (!activeArrayName) return;
+    const targetArray = activeArrayName;
     onUpdateProject((prev) => {
-      const rows = (prev.data.arrays[activeArrayName] ?? []).filter((_, idx) => idx !== rowIndex);
+      const curRows = prev.data.arrays[targetArray] ?? [];
+      const removedRow = curRows[rowIndex];
+      const rows = curRows.filter((_, idx) => idx !== rowIndex);
+      let nextGroups = prev.arrayRowGroups;
+      if (removedRow && prev.arrayRowGroups?.[targetArray]) {
+        const removedKey = getArrayRowStableKey(removedRow, rowIndex);
+        if (removedKey in prev.arrayRowGroups[targetArray].rowFolderMap) {
+          const nextMap = { ...prev.arrayRowGroups[targetArray].rowFolderMap };
+          delete nextMap[removedKey];
+          nextGroups = {
+            ...prev.arrayRowGroups,
+            [targetArray]: {
+              ...prev.arrayRowGroups[targetArray],
+              rowFolderMap: nextMap,
+            },
+          };
+        }
+      }
       return {
         ...prev,
         data: {
           ...prev.data,
           arrays: {
             ...prev.data.arrays,
-            [activeArrayName]: rows,
+            [targetArray]: rows,
           },
         },
+        ...(nextGroups ? { arrayRowGroups: nextGroups } : {}),
       };
     });
   };
 
   const handleDuplicateArrayRow = (rowIndex: number) => {
     if (!activeArrayName) return;
+    const targetArray = activeArrayName;
     onUpdateProject((prev) => {
-      const rows = [...(prev.data.arrays[activeArrayName] ?? [])];
+      const rows = [...(prev.data.arrays[targetArray] ?? [])];
       const source = rows[rowIndex];
       if (!source) return prev;
       const existingIds = rows.map((r) => String(r.id ?? ''));
@@ -562,15 +774,26 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
         (prefix) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       );
       rows.splice(rowIndex + 1, 0, cloned);
+      let nextGroups = prev.arrayRowGroups;
+      const sourceKey = getArrayRowStableKey(source, rowIndex);
+      const sourceFolder = prev.arrayRowGroups?.[targetArray]?.rowFolderMap?.[sourceKey];
+      if (sourceFolder && prev.arrayRowGroups?.[targetArray]) {
+        const clonedKey = getArrayRowStableKey(cloned, rowIndex + 1);
+        nextGroups = {
+          ...prev.arrayRowGroups,
+          [targetArray]: assignArrayRowToFolder(prev.arrayRowGroups[targetArray], clonedKey, sourceFolder),
+        };
+      }
       return {
         ...prev,
         data: {
           ...prev.data,
           arrays: {
             ...prev.data.arrays,
-            [activeArrayName]: rows,
+            [targetArray]: rows,
           },
         },
+        ...(nextGroups ? { arrayRowGroups: nextGroups } : {}),
       };
     });
   };
@@ -1135,7 +1358,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                         </label>
                         <button
                           type="button"
-                          onClick={handleAddArrayRow}
+                          onClick={() => handleAddArrayRow()}
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
                         >
                           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -1439,71 +1662,230 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                       })()}
                     </div>
 
-                    {/* Search Rows Bar */}
-                    {activeArrayItems.length > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5">
-                        <div className="relative flex-1 min-w-[200px]">
-                          <Search
-                            className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                            aria-hidden="true"
-                          />
-                          <input
-                            type="text"
-                            data-testid="array-row-search"
-                            aria-label={`Search rows in ${activeArrayName}`}
-                            value={arrayRowSearch}
-                            onChange={(e) => setArrayRowSearch(e.target.value)}
-                            placeholder={`Search rows in arrays.${activeArrayName} by name, id, role, or field value...`}
-                            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
-                          />
+                    {/* Search, Row Collapse & Collapsible Folders Toolbar */}
+                    {(activeArrayItems.length > 0 || activeArrayGrouping.mode === 'manual') && (() => {
+                      const groupableFields = Array.from(
+                        new Set(activeArrayItems.flatMap((r) => Object.keys(r))),
+                      ).filter((k) => k !== 'id' && !isImageField(k));
+                      const allFolderSectionsPreview =
+                        activeArrayGrouping.mode !== 'none'
+                          ? groupIndexedArrayRows(
+                              activeArrayItems.map((row, rowIdx) => ({ row, rowIdx })),
+                              activeArrayGrouping,
+                              { includeEmptyManualFolders: true },
+                            )
+                          : [];
+
+                      return (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="relative flex-1 min-w-[200px]">
+                              <Search
+                                className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                aria-hidden="true"
+                              />
+                              <input
+                                type="text"
+                                data-testid="array-row-search"
+                                aria-label={`Search rows in ${activeArrayName}`}
+                                value={arrayRowSearch}
+                                onChange={(e) => setArrayRowSearch(e.target.value)}
+                                placeholder={`Search rows in arrays.${activeArrayName} by name, id, role, or field value...`}
+                                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                              />
+                            </div>
+                            {arrayRowSearch.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => setArrayRowSearch('')}
+                                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline px-1.5 cursor-pointer"
+                              >
+                                Clear Search
+                              </button>
+                            )}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                data-testid="collapse-all-array-rows"
+                                onClick={() => {
+                                  const nextMap: Record<number, boolean> = {};
+                                  activeArrayItems.forEach((_, idx) => {
+                                    nextMap[idx] = true;
+                                  });
+                                  setCollapsedRowsByArray((prev) => ({
+                                    ...prev,
+                                    [activeArrayName]: nextMap,
+                                  }));
+                                }}
+                                className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                Collapse All
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="expand-all-array-rows"
+                                onClick={() => {
+                                  setCollapsedRowsByArray((prev) => ({
+                                    ...prev,
+                                    [activeArrayName]: {},
+                                  }));
+                                }}
+                                className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                Expand All
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Row Folders & Auto-Group Controls */}
+                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                <Layers className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
+                                Row Folders:
+                              </span>
+                              <div
+                                role="group"
+                                aria-label="Array row folder grouping mode"
+                                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px]"
+                              >
+                                {(
+                                  [
+                                    ['none', 'Flat List'],
+                                    ['manual', 'Manual Folders'],
+                                    ['field', 'Group by Field'],
+                                  ] as const
+                                ).map(([modeId, label]) => {
+                                  const active = activeArrayGrouping.mode === modeId;
+                                  return (
+                                    <button
+                                      key={modeId}
+                                      type="button"
+                                      data-testid={`array-group-mode-${modeId}`}
+                                      aria-pressed={active}
+                                      onClick={() => handleSetRowGroupMode(modeId)}
+                                      className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                                        active
+                                          ? 'bg-blue-600 text-white shadow-xs'
+                                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
+                                      }`}
+                                    >
+                                      {label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {activeArrayGrouping.mode === 'field' && (
+                                <select
+                                  data-testid="array-group-by-field-select"
+                                  aria-label="Group rows by field"
+                                  value={activeArrayGrouping.groupByField ?? ''}
+                                  onChange={(e) => handleSetGroupByField(e.target.value)}
+                                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                                >
+                                  {groupableFields.length === 0 ? (
+                                    <option value="">No fields available</option>
+                                  ) : (
+                                    groupableFields.map((fk) => (
+                                      <option key={fk} value={fk}>
+                                        {humanizeFieldKey(fk)} ({fk})
+                                      </option>
+                                    ))
+                                  )}
+                                </select>
+                              )}
+
+                              {activeArrayGrouping.mode === 'manual' && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    data-testid="new-array-folder-input"
+                                    aria-label="New folder name"
+                                    value={newRowFolderName}
+                                    onChange={(e) => {
+                                      setNewRowFolderName(e.target.value);
+                                      if (rowFolderError) setRowFolderError('');
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleCreateRowFolder();
+                                      }
+                                    }}
+                                    placeholder="New folder (e.g. Group A)"
+                                    className="w-44 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    data-testid="create-array-folder-btn"
+                                    onClick={handleCreateRowFolder}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 cursor-pointer"
+                                  >
+                                    <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Add Folder
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {activeArrayGrouping.mode !== 'none' && allFolderSectionsPreview.length > 0 && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  data-testid="collapse-all-array-folders"
+                                  onClick={() => {
+                                    const nextMap: Record<string, boolean> = {};
+                                    allFolderSectionsPreview.forEach((sec) => {
+                                      nextMap[sec.id] = true;
+                                    });
+                                    setCollapsedFoldersByArray((prev) => ({
+                                      ...prev,
+                                      [activeArrayName]: nextMap,
+                                    }));
+                                  }}
+                                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Collapse Folders
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="expand-all-array-folders"
+                                  onClick={() => {
+                                    setCollapsedFoldersByArray((prev) => ({
+                                      ...prev,
+                                      [activeArrayName]: {},
+                                    }));
+                                  }}
+                                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Expand Folders
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {rowFolderError && (
+                            <p
+                              role="alert"
+                              data-testid="array-folder-error"
+                              className="text-[11px] font-medium text-red-600 dark:text-red-400"
+                            >
+                              {rowFolderError}
+                            </p>
+                          )}
+                          {activeArrayGrouping.mode === 'manual' && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Editor-only folders — drag any row onto a folder or pick its folder dropdown. Game array data and Event Sheets remain untouched.
+                            </p>
+                          )}
                         </div>
-                        {arrayRowSearch.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => setArrayRowSearch('')}
-                            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline px-1.5 cursor-pointer"
-                          >
-                            Clear Search
-                          </button>
-                        )}
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            data-testid="collapse-all-array-rows"
-                            onClick={() => {
-                              const nextMap: Record<number, boolean> = {};
-                              activeArrayItems.forEach((_, idx) => {
-                                nextMap[idx] = true;
-                              });
-                              setCollapsedRowsByArray((prev) => ({
-                                ...prev,
-                                [activeArrayName]: nextMap,
-                              }));
-                            }}
-                            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            Collapse All
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="expand-all-array-rows"
-                            onClick={() => {
-                              setCollapsedRowsByArray((prev) => ({
-                                ...prev,
-                                [activeArrayName]: {},
-                              }));
-                            }}
-                            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            Expand All
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Items List */}
                     <div className="space-y-3">
-                      {activeArrayItems.length === 0 ? (
+                      {activeArrayItems.length === 0 && activeArrayGrouping.mode !== 'manual' ? (
                         <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                           This array currently starts empty (items can be added here or pushed at runtime via Event Sheet actions like <strong>Copy Item to Array</strong>).
                         </div>
@@ -1524,7 +1906,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                             });
                           });
 
-                        if (indexedRows.length === 0) {
+                        if (indexedRows.length === 0 && rowQ) {
                           return (
                             <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                               No rows in <code className="font-mono">arrays.{activeArrayName}</code> match &ldquo;{arrayRowSearch}&rdquo;.
@@ -1532,9 +1914,14 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           );
                         }
 
-                        return indexedRows.map(({ row, rowIdx }) => {
+                        const renderRowCard = ({ row, rowIdx }: { row: DataRecord; rowIdx: number }) => {
                           const entries = Object.entries(row);
                           const isCollapsed = Boolean(collapsedRowsByArray[activeArrayName]?.[rowIdx]);
+                          const rowKey = getArrayRowStableKey(row, rowIdx);
+                          const assignedFolderId =
+                            activeArrayGrouping.mode === 'manual'
+                              ? activeArrayGrouping.rowFolderMap[rowKey] ?? UNGROUPED_ROW_FOLDER_ID
+                              : UNGROUPED_ROW_FOLDER_ID;
                           const toggleRowCollapsed = () => {
                             setCollapsedRowsByArray((prev) => ({
                               ...prev,
@@ -1544,52 +1931,100 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               },
                             }));
                           };
+                          const isManualDraggable = activeArrayGrouping.mode === 'manual';
+
                           return (
                             <div
                               key={`${activeArrayName}-${rowIdx}`}
                               data-testid="array-row-card"
                               data-collapsed={isCollapsed ? 'true' : 'false'}
-                              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+                              draggable={isManualDraggable}
+                              onDragStart={
+                                isManualDraggable
+                                  ? (e) => {
+                                      setDraggingRowKey(rowKey);
+                                      e.dataTransfer.effectAllowed = 'move';
+                                      e.dataTransfer.setData('text/plain', rowKey);
+                                    }
+                                  : undefined
+                              }
+                              onDragEnd={
+                                isManualDraggable
+                                  ? () => {
+                                      setDraggingRowKey(null);
+                                      setDragOverFolderId(null);
+                                    }
+                                  : undefined
+                              }
+                              className={`rounded-xl border bg-white dark:bg-slate-900 p-4 space-y-3 transition-opacity ${
+                                draggingRowKey === rowKey
+                                  ? 'opacity-50 border-blue-400 dark:border-blue-500'
+                                  : 'border-slate-200 dark:border-slate-800'
+                              }`}
                             >
                               <div
-                                className={`flex items-center justify-between gap-2 ${
+                                className={`flex flex-wrap items-center justify-between gap-2 ${
                                   isCollapsed ? '' : 'border-b border-slate-100 dark:border-slate-800 pb-2'
                                 }`}
                               >
-                                <button
-                                  type="button"
-                                  data-testid={`toggle-array-row-${rowIdx}`}
-                                  aria-expanded={!isCollapsed}
-                                  onClick={toggleRowCollapsed}
-                                  className="flex-1 min-w-0 flex items-center gap-2 text-xs text-left cursor-pointer group"
-                                >
-                                  {isCollapsed ? (
-                                    <ChevronRight
-                                      className="h-4 w-4 text-slate-400 group-hover:text-blue-600 shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                  ) : (
-                                    <ChevronDown
-                                      className="h-4 w-4 text-slate-400 group-hover:text-blue-600 shrink-0"
+                                <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                                  {isManualDraggable && (
+                                    <GripVertical
+                                      className="h-3.5 w-3.5 text-slate-400 shrink-0 cursor-grab active:cursor-grabbing"
                                       aria-hidden="true"
                                     />
                                   )}
-                                  <span className="font-mono font-semibold text-slate-400 tabular-nums shrink-0">
-                                    #{rowIdx + 1}
-                                  </span>
-                                  <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                    {String(row.name ?? row.title ?? row.id ?? `Item ${rowIdx + 1}`)}
-                                  </span>
-                                  {row.id != null && String(row.id) !== '' && (
-                                    <span className="font-mono text-slate-400 truncate">id: {String(row.id)}</span>
-                                  )}
-                                  {isCollapsed && (
-                                    <span className="text-[11px] text-slate-400 shrink-0">
-                                      · {entries.length} {entries.length === 1 ? 'field' : 'fields'}
+                                  <button
+                                    type="button"
+                                    data-testid={`toggle-array-row-${rowIdx}`}
+                                    aria-expanded={!isCollapsed}
+                                    onClick={toggleRowCollapsed}
+                                    className="flex-1 min-w-0 flex items-center gap-2 text-xs text-left cursor-pointer group"
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronRight
+                                        className="h-4 w-4 text-slate-400 group-hover:text-blue-600 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <ChevronDown
+                                        className="h-4 w-4 text-slate-400 group-hover:text-blue-600 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span className="font-mono font-semibold text-slate-400 tabular-nums shrink-0">
+                                      #{rowIdx + 1}
                                     </span>
+                                    <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                      {String(row.name ?? row.title ?? row.id ?? `Item ${rowIdx + 1}`)}
+                                    </span>
+                                    {row.id != null && String(row.id) !== '' && (
+                                      <span className="font-mono text-slate-400 truncate">id: {String(row.id)}</span>
+                                    )}
+                                    {isCollapsed && (
+                                      <span className="text-[11px] text-slate-400 shrink-0">
+                                        · {entries.length} {entries.length === 1 ? 'field' : 'fields'}
+                                      </span>
+                                    )}
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-2.5 shrink-0">
+                                  {activeArrayGrouping.mode === 'manual' && activeArrayGrouping.folders.length > 0 && (
+                                    <select
+                                      data-testid={`row-folder-select-${rowIdx}`}
+                                      aria-label={`Folder for row ${rowIdx + 1}`}
+                                      value={assignedFolderId}
+                                      onChange={(e) => handleAssignRowToFolder(rowKey, e.target.value)}
+                                      className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer max-w-[140px]"
+                                    >
+                                      <option value={UNGROUPED_ROW_FOLDER_ID}>Ungrouped</option>
+                                      {activeArrayGrouping.folders.map((f) => (
+                                        <option key={f.id} value={f.id}>
+                                          {f.name}
+                                        </option>
+                                      ))}
+                                    </select>
                                   )}
-                                </button>
-                                <div className="flex items-center gap-3 shrink-0">
                                   <button
                                     type="button"
                                     data-testid="duplicate-array-row"
@@ -1732,6 +2167,244 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                   );
                                 })}
                               </div>
+                              )}
+                            </div>
+                          );
+                        };
+
+                        if (activeArrayGrouping.mode === 'none') {
+                          return indexedRows.map(renderRowCard);
+                        }
+
+                        const folderSections = groupIndexedArrayRows(indexedRows, activeArrayGrouping, {
+                          includeEmptyManualFolders: !rowQ,
+                        });
+
+                        if (folderSections.length === 0) {
+                          return indexedRows.map(renderRowCard);
+                        }
+
+                        return folderSections.map((section) => {
+                          const isFolderCollapsed = Boolean(
+                            collapsedFoldersByArray[activeArrayName]?.[section.id],
+                          );
+                          const isEditingThisFolder =
+                            section.isManualFolder && editingRowFolderId === section.id;
+                          const isDropTarget =
+                            activeArrayGrouping.mode === 'manual' && dragOverFolderId === section.id;
+                          const toggleFolderCollapsed = () => {
+                            setCollapsedFoldersByArray((prev) => ({
+                              ...prev,
+                              [activeArrayName]: {
+                                ...(prev[activeArrayName] ?? {}),
+                                [section.id]: !prev[activeArrayName]?.[section.id],
+                              },
+                            }));
+                          };
+
+                          return (
+                            <div
+                              key={section.id}
+                              data-testid="array-folder-section"
+                              data-folder-id={section.id}
+                              data-collapsed={isFolderCollapsed ? 'true' : 'false'}
+                              onDragOver={
+                                activeArrayGrouping.mode === 'manual'
+                                  ? (e) => {
+                                      e.preventDefault();
+                                      e.dataTransfer.dropEffect = 'move';
+                                      if (dragOverFolderId !== section.id) {
+                                        setDragOverFolderId(section.id);
+                                      }
+                                    }
+                                  : undefined
+                              }
+                              onDragLeave={
+                                activeArrayGrouping.mode === 'manual'
+                                  ? (e) => {
+                                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                        setDragOverFolderId((cur) => (cur === section.id ? null : cur));
+                                      }
+                                    }
+                                  : undefined
+                              }
+                              onDrop={
+                                activeArrayGrouping.mode === 'manual'
+                                  ? (e) => {
+                                      e.preventDefault();
+                                      const droppedKey =
+                                        draggingRowKey || e.dataTransfer.getData('text/plain');
+                                      if (droppedKey) {
+                                        handleAssignRowToFolder(droppedKey, section.id);
+                                      }
+                                      setDraggingRowKey(null);
+                                      setDragOverFolderId(null);
+                                    }
+                                  : undefined
+                              }
+                              className={`rounded-xl border transition-colors ${
+                                isDropTarget
+                                  ? 'border-blue-500 ring-2 ring-blue-500/25 bg-blue-50/40 dark:bg-blue-950/30'
+                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                                {isEditingThisFolder ? (
+                                  <div className="flex-1 min-w-[200px] space-y-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <FolderOpen
+                                        className="h-4 w-4 text-blue-500 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      <input
+                                        type="text"
+                                        data-testid="rename-array-folder-input"
+                                        aria-label={`Rename folder ${section.label}`}
+                                        value={rowFolderRenameDraft}
+                                        autoFocus
+                                        onChange={(e) => {
+                                          setRowFolderRenameDraft(e.target.value);
+                                          if (rowFolderRenameError) setRowFolderRenameError('');
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleCommitRenameRowFolder(section.id);
+                                          } else if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            handleCancelRenameRowFolder();
+                                          }
+                                        }}
+                                        className="w-52 rounded-md border border-blue-500 bg-white dark:bg-slate-950 px-2 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        data-testid="save-array-folder-rename"
+                                        aria-label="Save folder name"
+                                        onClick={() => handleCommitRenameRowFolder(section.id)}
+                                        className="p-1 rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+                                      >
+                                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        aria-label="Cancel folder rename"
+                                        onClick={handleCancelRenameRowFolder}
+                                        className="p-1 rounded border border-slate-300 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                      >
+                                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                    {rowFolderRenameError && (
+                                      <p
+                                        role="alert"
+                                        className="text-[11px] font-medium text-red-600 dark:text-red-400"
+                                      >
+                                        {rowFolderRenameError}
+                                      </p>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    data-testid={`toggle-array-folder-${section.id}`}
+                                    aria-expanded={!isFolderCollapsed}
+                                    onClick={toggleFolderCollapsed}
+                                    className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer group"
+                                  >
+                                    {isFolderCollapsed ? (
+                                      <ChevronRight
+                                        className="h-4 w-4 text-slate-400 group-hover:text-blue-500 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <ChevronDown
+                                        className="h-4 w-4 text-slate-400 group-hover:text-blue-500 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    {isFolderCollapsed ? (
+                                      <Folder
+                                        className={`h-4 w-4 shrink-0 ${
+                                          section.isUngrouped
+                                            ? 'text-slate-400'
+                                            : 'text-blue-500 dark:text-blue-400'
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <FolderOpen
+                                        className={`h-4 w-4 shrink-0 ${
+                                          section.isUngrouped
+                                            ? 'text-slate-400'
+                                            : 'text-blue-500 dark:text-blue-400'
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                      {section.label}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                                      {section.items.length}{' '}
+                                      {section.items.length === 1 ? 'item' : 'items'}
+                                    </span>
+                                    {activeArrayGrouping.mode === 'field' && !section.isUngrouped && (
+                                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                        {activeArrayGrouping.groupByField}
+                                      </span>
+                                    )}
+                                  </button>
+                                )}
+
+                                {section.isManualFolder && !isEditingThisFolder && (
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      data-testid={`add-row-in-folder-${section.id}`}
+                                      aria-label={`Add row item in folder ${section.label}`}
+                                      onClick={() => handleAddArrayRow(section.id)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                                    >
+                                      <Plus className="h-3 w-3" aria-hidden="true" />
+                                      Add Item
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`rename-folder-btn-${section.id}`}
+                                      aria-label={`Rename folder ${section.label}`}
+                                      onClick={() =>
+                                        handleStartRenameRowFolder(section.id, section.label)
+                                      }
+                                      className="p-1 rounded-md text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`delete-folder-btn-${section.id}`}
+                                      aria-label={`Delete folder ${section.label}`}
+                                      onClick={() =>
+                                        handleDeleteRowFolder(section.id, section.label)
+                                      }
+                                      className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              {!isFolderCollapsed && (
+                                <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-slate-200/70 dark:border-slate-800/70">
+                                  {section.items.length === 0 ? (
+                                    <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-4 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                                      Folder is empty — drag a row item here, use a row&apos;s folder dropdown, or click <strong>Add Item</strong>.
+                                    </div>
+                                  ) : (
+                                    section.items.map(renderRowCard)
+                                  )}
+                                </div>
                               )}
                             </div>
                           );

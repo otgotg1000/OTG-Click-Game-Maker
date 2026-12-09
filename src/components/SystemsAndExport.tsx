@@ -1592,6 +1592,8 @@ export function SystemsAndExport({
                         <option value="equals">== (equals)</option>
                         <option value="array_length_gte">array count &gt;=</option>
                         <option value="not_empty">is not empty</option>
+                        <option value="is_birthday_today">is birthday today (MM-DD)</option>
+                        <option value="array_has_birthday_today">array has birthday today</option>
                       </select>
                       <input
                         type="text"

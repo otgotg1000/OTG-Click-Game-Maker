@@ -5,6 +5,7 @@ import {
   advanceCalendarDay,
   applyBackgroundOpacity,
   applyOfflineProgressToState,
+  assignArrayRowToFolder,
   BUILT_IN_FONTS,
   calculateAgeFromDob,
   calculateOfflineProgress,
@@ -15,8 +16,10 @@ import {
   computeDialogueGraph,
   copyEventToTarget,
   countMediaAssetUsage,
+  createArrayRowFolder,
   createInitialRuntimeState,
   DEFAULT_THEME_PRESETS,
+  deleteArrayRowFolder,
   duplicateArrayRecordWithNewId,
   duplicateDialogueScriptWithNewIds,
   duplicateEventWithNewIds,
@@ -25,8 +28,10 @@ import {
   evaluateConditions,
   evaluateMathExpression,
   extractChartData,
+  extractMonthDay,
   extractRowDetailItems,
   filterDataListItems,
+  findBirthdayItemsInArray,
   formatElapsedAwayDuration,
   formatMoney,
   formatRealLifeDate,
@@ -51,8 +56,10 @@ import {
   getProjectThemes,
   getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
+  groupIndexedArrayRows,
   HOVER_ANIMATION_OPTIONS,
   humanizeFieldKey,
+  isBirthdayOnDate,
   isDarkGameTheme,
   isGlassTheme,
   isUnlockableItemUnlocked,
@@ -60,6 +67,8 @@ import {
   moveItemInList,
   normalizeBindPath,
   parseItemDetailFields,
+  pickDefaultGroupByField,
+  renameArrayRowFolder,
   renameFieldInArrayRecords,
   renameProjectArray,
   renameProjectArrayField,
@@ -2713,4 +2722,204 @@ test('51. Twilight Amber theme is registered across Engine UI, Game Theme preset
   assert.ok(html.includes('#E2E6F5'));
   assert.ok(html.includes('#F6B17A'));
   assert.ok(html.includes('#424769'));
+});
+
+test('52. Array row collapsible folders support Manual Folders, Auto-Group by Field, and array/field rename syncing', () => {
+  const sampleRows = [
+    { id: 'm1', name: 'Sora', group: 'Starlight', role: 'Vocal', photo: 'a.png' },
+    { id: 'm2', name: 'Hana', group: 'Eclipse', role: 'Dance', photo: 'b.png' },
+    { id: 'm3', name: 'Mina', group: 'Starlight', role: 'Visual', photo: 'c.png' },
+    { id: 'm4', name: 'Yuri', group: '', role: 'Rapper', photo: 'd.png' },
+  ];
+  const indexed = sampleRows.map((row, rowIdx) => ({ row, rowIdx }));
+
+  // 1. Default group-by field smartly prefers category/group over id & photo
+  assert.equal(pickDefaultGroupByField(sampleRows), 'group');
+
+  // 2. Manual Folders CRUD: create, block duplicate/empty, rename, assign, delete (keeps all rows!)
+  const badEmpty = createArrayRowFolder(undefined, '   ', 'f_bad');
+  assert.equal(badEmpty.ok, false);
+
+  const c1 = createArrayRowFolder(undefined, 'Main Lineup', 'fld_1');
+  assert.equal(c1.ok, true);
+  assert.equal(c1.config.mode, 'manual');
+
+  const dup = createArrayRowFolder(c1.config, 'main lineup', 'fld_dup');
+  assert.equal(dup.ok, false);
+
+  const c2 = createArrayRowFolder(c1.config, 'Trainees', 'fld_2');
+  assert.equal(c2.ok, true);
+
+  let cfg = assignArrayRowToFolder(c2.config, 'm1', 'fld_1');
+  cfg = assignArrayRowToFolder(cfg, 'm3', 'fld_1');
+  cfg = assignArrayRowToFolder(cfg, 'm4', 'fld_2');
+
+  const manualSections = groupIndexedArrayRows(indexed, cfg);
+  assert.deepEqual(
+    manualSections.map((s) => `${s.label}:${s.items.map((i) => i.row.id).join(',')}`),
+    ['Main Lineup:m1,m3', 'Trainees:m4', 'Ungrouped:m2'],
+  );
+
+  // Rename folder
+  const renamedFolder = renameArrayRowFolder(cfg, 'fld_2', 'Rookies');
+  assert.equal(renamedFolder.ok, true);
+  assert.equal(renamedFolder.config.folders[1].name, 'Rookies');
+
+  // Delete folder preserves all rows and moves its members back to Ungrouped
+  const afterDelete = deleteArrayRowFolder(renamedFolder.config, 'fld_1');
+  const afterDeleteSections = groupIndexedArrayRows(indexed, afterDelete);
+  assert.deepEqual(
+    afterDeleteSections.map((s) => `${s.label}:${s.items.map((i) => i.row.id).join(',')}`),
+    ['Rookies:m4', 'Ungrouped:m1,m2,m3'],
+  );
+
+  // 3. Auto-Group by Field sorts folders naturally A-Z and puts empty values in "No <Field>"
+  const fieldSections = groupIndexedArrayRows(indexed, {
+    mode: 'field',
+    groupByField: 'group',
+    folders: [],
+    rowFolderMap: {},
+  });
+  assert.deepEqual(
+    fieldSections.map((s) => `${s.label}:${s.items.map((i) => i.row.id).join(',')}`),
+    ['Eclipse:m2', 'Starlight:m1,m3', 'No Group:m4'],
+  );
+
+  // 4. Renaming an array or its grouped field keeps arrayRowGroups in sync without modifying row data
+  const project = createDefaultProject();
+  project.data.arrays.members = sampleRows;
+  project.arrayRowGroups = {
+    members: {
+      mode: 'field',
+      groupByField: 'group',
+      folders: [{ id: 'fld_1', name: 'Favorites' }],
+      rowFolderMap: { m1: 'fld_1' },
+    },
+  };
+  const fieldRenamed = renameProjectArrayField(project, 'members', 'group', 'unit');
+  assert.equal(fieldRenamed.ok, true);
+  assert.equal(fieldRenamed.project.arrayRowGroups?.members?.groupByField, 'unit');
+
+  const arrRenamed = renameProjectArray(fieldRenamed.project, 'members', 'roster');
+  assert.equal(arrRenamed.ok, true);
+  assert.equal(arrRenamed.project.arrayRowGroups?.members, undefined);
+  assert.equal(arrRenamed.project.arrayRowGroups?.roster?.groupByField, 'unit');
+  assert.equal(arrRenamed.project.arrayRowGroups?.roster?.rowFolderMap.m1, 'fld_1');
+  // Game array rows remain completely untouched (no editor-only folder keys injected)
+  assert.equal('folder' in arrRenamed.project.data.arrays.roster[0], false);
+});
+
+test('53. Calendar birthday matching (MM-DD), date tokens, on_date_change trigger, birthday recipe, and HTML export parity', () => {
+  // 1. Pure MM-DD parsing & birthday comparison across different years
+  assert.equal(extractMonthDay('2001-04-18'), '04-18');
+  assert.equal(extractMonthDay('4-8'), '04-08');
+  assert.equal(extractMonthDay('invalid-date'), null);
+  assert.equal(isBirthdayOnDate('2001-04-18', '2026-04-18'), true);
+  assert.equal(isBirthdayOnDate('04-18', '2026-04-18'), true);
+  assert.equal(isBirthdayOnDate('2001-04-18', '2026-04-19'), false);
+
+  const roster = [
+    { id: 'm1', name: 'Sora Aoi', dob: '2001-04-18' },
+    { id: 'm2', name: 'Mina Kim', dob: '1999-04-18' },
+    { id: 'm3', name: 'Hana Lin', dob: '2000-09-22' },
+  ];
+  assert.deepEqual(
+    findBirthdayItemsInArray(roster, '2026-04-18', 'dob').map((r) => r.name),
+    ['Sora Aoi', 'Mina Kim'],
+  );
+  assert.equal(findBirthdayItemsInArray(roster, '2026-04-19', 'dob').length, 0);
+
+  // 2. Built-in tokens: monthDay, currentMonth, currentDay, currentYear, age(), birthdayNames(), birthdayCount()
+  const project = createDefaultProject();
+  project.dateConfig = { mode: 'calendar', startDateIso: '2026-04-17', format: 'MMM D, YYYY' };
+  project.data.dictionaries.playerProfile = { name: 'Riku', dob: '2000-04-18' };
+  project.data.arrays.members = roster;
+
+  let state = createInitialRuntimeState(project);
+  assert.equal(state.currentDateIso, '2026-04-17');
+  assert.equal(
+    resolveTemplateString(
+      '{{monthDay}}|{{currentMonth}}|{{currentDay}}|{{currentYear}}|{{age(dictionaries.playerProfile.dob)}}|{{birthdayCount(members)}}',
+      state,
+      project,
+    ),
+    '04-17|4|17|2026|25|0',
+  );
+
+  // 3. Advancing calendar date automatically fires on_date_change + matches both is_birthday_today and array_has_birthday_today
+  project.globalEvents = [
+    {
+      id: 'ev_bday_player',
+      name: 'Player Birthday',
+      enabled: true,
+      trigger: { type: 'on_date_change' },
+      conditions: [
+        { id: 'c_p', leftPath: 'dictionaries.playerProfile.dob', operator: 'is_birthday_today', rightValue: 'ignored_stale_text' },
+      ],
+      actions: [
+        { id: 'a_p', type: 'set_value', targetPath: 'variables.playerBdayMsg', valueExpr: 'Happy {{age(dictionaries.playerProfile.dob)}}th, {{dictionaries.playerProfile.name}}!' },
+      ],
+    },
+    {
+      id: 'ev_bday_members',
+      name: 'Member Birthday',
+      enabled: true,
+      trigger: { type: 'on_date_change' },
+      conditions: [
+        { id: 'c_m', leftPath: 'arrays.members', operator: 'array_has_birthday_today', rightValue: 'dob' },
+      ],
+      actions: [
+        { id: 'a_m', type: 'show_toast', toastTitle: 'Birthday: {{birthdayNames(members)}} ({{birthdayCount(members)}})', toastSubtitle: 'Date: {{monthDay}}' },
+      ],
+    },
+  ];
+  project.scenes[0].events.push({
+    id: 'ev_next_day',
+    name: 'Next Day Button',
+    enabled: true,
+    trigger: { type: 'on_widget_click', widgetId: 'btn_next_day' },
+    conditions: [],
+    actions: [{ id: 'a_adv', type: 'advance_date', days: 1 }],
+  });
+
+  // Advance 2026-04-17 -> 2026-04-18 (matches player + Sora Aoi + Mina Kim!)
+  const hitRes = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents,
+    'on_widget_click',
+    { widgetId: 'btn_next_day' },
+    state,
+    project,
+  );
+  state = hitRes.nextState;
+  assert.equal(state.currentDateIso, '2026-04-18');
+  assert.equal(state.data.variables.playerBdayMsg, 'Happy 26th, Riku!');
+  assert.equal(hitRes.toasts.length, 1);
+  assert.equal(hitRes.toasts[0].title, 'Birthday: Sora Aoi, Mina Kim (2)');
+  assert.equal(hitRes.toasts[0].subtitle, 'Date: 04-18');
+
+  // Advance 2026-04-18 -> 2026-04-19 (no birthdays)
+  const missRes = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents,
+    'on_widget_click',
+    { widgetId: 'btn_next_day' },
+    state,
+    project,
+  );
+  assert.equal(missRes.nextState.currentDateIso, '2026-04-19');
+  assert.equal(missRes.toasts.length, 0);
+
+  // 4. Birthday recipe generates a valid on_date_change event
+  const recipeEv = createEventFromRecipe('birthday_celebration', project, project.scenes[0]);
+  assert.equal(recipeEv.trigger.type, 'on_date_change');
+  assert.equal(recipeEv.conditions[0].operator, 'array_has_birthday_today');
+
+  // 5. Standalone HTML export includes full birthday parity
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function isBirthdayOnDate('));
+  assert.ok(html.includes("c.operator === 'is_birthday_today'"));
+  assert.ok(html.includes("c.operator === 'array_has_birthday_today'"));
+  assert.ok(html.includes("fireEvents(scene, 'on_date_change'"));
+  assert.ok(html.includes("c.startsWith('birthdayNames(')"));
 });
