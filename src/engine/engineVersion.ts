@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.13.0';
-export const ENGINE_SHORT_VERSION = 'v2.13';
-export const ENGINE_RELEASE_SUMMARY = 'Array Field Sorting (Manual & A–Z) & Dynamic Data List Image Key Switching';
+export const ENGINE_VERSION = '2.15.0';
+export const ENGINE_SHORT_VERSION = 'v2.15';
+export const ENGINE_RELEASE_SUMMARY = 'Dark Edge (#EEEEEE Text) & Twilight Amber Color Theme';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

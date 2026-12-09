@@ -75,6 +75,7 @@ import {
   resolveSelectWidgetOptions,
   resolveTemplateString,
   sortArrayRecords,
+  THEME_PRESET_LABELS,
   toggleItemDetailField,
   triggerAllEvents,
   triggerSceneEvents,
@@ -99,7 +100,12 @@ import {
   parseEngineVersionManifest,
   resolveAppRelativeUrl,
 } from './pwaController';
-import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption } from './studioThemes';
+import {
+  DEFAULT_STUDIO_THEME_ID,
+  getStudioThemeOption,
+  isValidStudioThemeId,
+  STUDIO_THEMES,
+} from './studioThemes';
 import {
   cloneProjectWithNewId,
   createPlaytestCheckpoint,
@@ -2582,9 +2588,129 @@ test('reorderArrayRecordFields, sortArrayRecordFields (A-Z / Z-A), and dynamic i
   assert.ok(html.includes("a.propName === 'itemImageKey'"));
 });
 
+test('50. Dark Edge theme is registered across Engine UI, Game Theme presets, Event Sheet switching, and HTML export', () => {
+  // 1. Studio / Engine UI theme option
+  assert.equal(isValidStudioThemeId('dark_edge'), true);
+  assert.ok(STUDIO_THEMES.some((t) => t.id === 'dark_edge'));
+  const studioDarkEdge = getStudioThemeOption('dark_edge');
+  assert.equal(studioDarkEdge.id, 'dark_edge');
+  assert.equal(studioDarkEdge.label, 'Dark Edge');
+  assert.equal(studioDarkEdge.mode, 'dark');
+  assert.equal(studioDarkEdge.swatchBg.toLowerCase(), '#0a0c0e');
+  assert.equal(studioDarkEdge.swatchAccent.toLowerCase(), '#405273');
+  assert.equal(studioDarkEdge.swatchAccent2?.toLowerCase(), '#6c81a1');
 
+  // 2. Game Theme preset with exact requested palette
+  const gameDarkEdge = DEFAULT_THEME_PRESETS.dark_edge;
+  assert.ok(gameDarkEdge);
+  assert.equal(gameDarkEdge.preset, 'dark_edge');
+  assert.equal(THEME_PRESET_LABELS.dark_edge, 'Dark Edge');
+  assert.equal(gameDarkEdge.backgroundColor.toLowerCase(), '#0a0c0e');
+  assert.equal(gameDarkEdge.textColor.toLowerCase(), '#eeeeee');
+  assert.equal(gameDarkEdge.accentColor.toLowerCase(), '#405273');
+  assert.equal(gameDarkEdge.secondaryAccentColor?.toLowerCase(), '#6c81a1');
+  assert.equal(isDarkGameTheme(gameDarkEdge), true);
+  assert.equal(getContrastTextColor(gameDarkEdge.accentColor), '#ffffff');
 
+  // 3. Runtime theme resolution & Event Sheet set_game_theme switching
+  const project = createDefaultProject();
+  const resolvedPreset = resolveActiveGameTheme(project, 'dark_edge');
+  assert.equal(resolvedPreset.preset, 'dark_edge');
+  assert.equal(resolvedPreset.backgroundColor.toLowerCase(), '#0a0c0e');
+  assert.equal(resolvedPreset.textColor.toLowerCase(), '#eeeeee');
+  assert.equal(resolvedPreset.accentColor.toLowerCase(), '#405273');
+  assert.equal(resolvedPreset.secondaryAccentColor?.toLowerCase(), '#6c81a1');
 
+  project.scenes[0].events.push({
+    id: 'ev_switch_dark_edge',
+    name: 'Switch to Dark Edge',
+    enabled: true,
+    trigger: { type: 'on_widget_click', widgetId: 'btn_dark_edge' },
+    conditions: [],
+    actions: [{ id: 'a_de', type: 'set_game_theme', themeId: 'dark_edge' }],
+  });
+  const initialState = createInitialRuntimeState(project);
+  const res = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_widget_click',
+    { widgetId: 'btn_dark_edge' },
+    initialState,
+    project,
+  );
+  assert.equal(res.nextState.settings.activeThemeId, 'dark_edge');
+  assert.equal(resolveActiveGameTheme(project, res.nextState.settings.activeThemeId).preset, 'dark_edge');
 
+  // 4. Standalone HTML export parity
+  project.theme = { ...DEFAULT_THEME_PRESETS.dark_edge };
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("dark_edge: { preset:'dark_edge'"));
+  assert.ok(html.includes('#0a0c0e'));
+  assert.ok(html.includes('#EEEEEE'));
+  assert.ok(html.includes('#405273'));
+  assert.ok(html.includes('#6c81a1'));
+  assert.ok(html.includes('--sc-accent-2'));
+});
 
+test('51. Twilight Amber theme is registered across Engine UI, Game Theme presets, Event Sheet switching, and HTML export', () => {
+  // 1. Studio / Engine UI theme option
+  assert.equal(isValidStudioThemeId('twilight_amber'), true);
+  assert.ok(STUDIO_THEMES.some((t) => t.id === 'twilight_amber'));
+  const studioTwilight = getStudioThemeOption('twilight_amber');
+  assert.equal(studioTwilight.id, 'twilight_amber');
+  assert.equal(studioTwilight.label, 'Twilight Amber');
+  assert.equal(studioTwilight.mode, 'dark');
+  assert.equal(studioTwilight.swatchBg.toLowerCase(), '#2d3250');
+  assert.equal(studioTwilight.swatchAccent.toLowerCase(), '#f6b17a');
+  assert.equal(studioTwilight.swatchAccent2?.toLowerCase(), '#424769');
 
+  // 2. Game Theme preset with exact requested palette
+  const gameTwilight = DEFAULT_THEME_PRESETS.twilight_amber;
+  assert.ok(gameTwilight);
+  assert.equal(gameTwilight.preset, 'twilight_amber');
+  assert.equal(THEME_PRESET_LABELS.twilight_amber, 'Twilight Amber');
+  assert.equal(gameTwilight.backgroundColor.toLowerCase(), '#2d3250');
+  assert.equal(gameTwilight.surfaceColor.toLowerCase(), '#424769');
+  assert.equal(gameTwilight.textColor.toLowerCase(), '#e2e6f5');
+  assert.equal(gameTwilight.accentColor.toLowerCase(), '#f6b17a');
+  assert.equal(gameTwilight.secondaryAccentColor?.toLowerCase(), '#424769');
+  assert.equal(isDarkGameTheme(gameTwilight), true);
+  // Warm amber #F6B17A gets dark legible button ink automatically
+  assert.equal(getContrastTextColor(gameTwilight.accentColor), '#0f172a');
+
+  // 3. Runtime theme resolution & Event Sheet set_game_theme switching
+  const project = createDefaultProject();
+  const resolved = resolveActiveGameTheme(project, 'twilight_amber');
+  assert.equal(resolved.preset, 'twilight_amber');
+  assert.equal(resolved.backgroundColor.toLowerCase(), '#2d3250');
+  assert.equal(resolved.textColor.toLowerCase(), '#e2e6f5');
+  assert.equal(resolved.accentColor.toLowerCase(), '#f6b17a');
+  assert.equal(resolved.secondaryAccentColor?.toLowerCase(), '#424769');
+
+  project.scenes[0].events.push({
+    id: 'ev_switch_twilight',
+    name: 'Switch to Twilight Amber',
+    enabled: true,
+    trigger: { type: 'on_widget_click', widgetId: 'btn_twilight' },
+    conditions: [],
+    actions: [{ id: 'a_tw', type: 'set_game_theme', themeId: 'twilight_amber' }],
+  });
+  const res = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_widget_click',
+    { widgetId: 'btn_twilight' },
+    createInitialRuntimeState(project),
+    project,
+  );
+  assert.equal(res.nextState.settings.activeThemeId, 'twilight_amber');
+
+  // 4. Standalone HTML export parity
+  project.theme = { ...DEFAULT_THEME_PRESETS.twilight_amber };
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("twilight_amber: { preset:'twilight_amber'"));
+  assert.ok(html.includes('#2D3250'));
+  assert.ok(html.includes('#E2E6F5'));
+  assert.ok(html.includes('#F6B17A'));
+  assert.ok(html.includes('#424769'));
+});

@@ -453,7 +453,9 @@ ${
     velvet_gold: { preset:'velvet_gold', accentColor:'#eab308', backgroundColor:'#0a0908', surfaceColor:'#1a1714', textColor:'#fef9c3', borderRadius:'rounded' },
     cyberpunk_volt: { preset:'cyberpunk_volt', accentColor:'#d9ff00', backgroundColor:'#070812', surfaceColor:'#13162b', textColor:'#f8fafc', borderRadius:'sharp' },
     glass_frost: { preset:'glass_frost', accentColor:'#38bdf8', backgroundColor:'#070d1f', surfaceColor:'#16233d', textColor:'#f1f5f9', borderRadius:'rounded', glassmorphism:true, glassBlurPx:18 },
-    glass_aurora: { preset:'glass_aurora', accentColor:'#2563eb', backgroundColor:'#dcecff', surfaceColor:'#ffffff', textColor:'#0f172a', borderRadius:'rounded', glassmorphism:true, glassBlurPx:16 }
+    glass_aurora: { preset:'glass_aurora', accentColor:'#2563eb', backgroundColor:'#dcecff', surfaceColor:'#ffffff', textColor:'#0f172a', borderRadius:'rounded', glassmorphism:true, glassBlurPx:16 },
+    dark_edge: { preset:'dark_edge', accentColor:'#405273', secondaryAccentColor:'#6c81a1', backgroundColor:'#0a0c0e', surfaceColor:'#13171c', textColor:'#EEEEEE', borderRadius:'sharp' },
+    twilight_amber: { preset:'twilight_amber', accentColor:'#F6B17A', secondaryAccentColor:'#424769', backgroundColor:'#2D3250', surfaceColor:'#424769', textColor:'#E2E6F5', borderRadius:'rounded' }
   };
   function hexLuminance(hex) {
     const c = String(hex || '').trim().replace(/^#/, '');
@@ -494,16 +496,20 @@ ${
     }
     THEME = resolved;
     const bgLum = hexLuminance(THEME.backgroundColor);
-    IS_DARK_THEME = bgLum !== null ? bgLum < 0.35 : (THEME.preset === 'dark' || THEME.preset === 'neon' || THEME.preset === 'velvet_gold' || THEME.preset === 'cyberpunk_volt' || THEME.preset === 'glass_frost');
+    IS_DARK_THEME = bgLum !== null ? bgLum < 0.35 : (THEME.preset === 'dark' || THEME.preset === 'neon' || THEME.preset === 'velvet_gold' || THEME.preset === 'cyberpunk_volt' || THEME.preset === 'glass_frost' || THEME.preset === 'dark_edge' || THEME.preset === 'twilight_amber');
     IS_GLASS_THEME = Boolean(THEME.glassmorphism || THEME.preset === 'glass_frost' || THEME.preset === 'glass_aurora');
     GLASS_BLUR_PX = Math.max(4, Math.min(32, Number(THEME.glassBlurPx || 16)));
     THEME_RADIUS = THEME.borderRadius === 'sharp' ? '4px' : THEME.borderRadius === 'pill' ? '18px' : '12px';
     ACCENT_INK = getContrastInk(THEME.accentColor);
+    const secondaryAccent = THEME.secondaryAccentColor || THEME.accentColor;
+    const secondaryMatchesSurface = Boolean(THEME.secondaryAccentColor) && String(THEME.secondaryAccentColor).toLowerCase() === String(THEME.surfaceColor || '').toLowerCase();
     const borderCol = IS_GLASS_THEME
       ? (IS_DARK_THEME ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.72)')
-      : 'color-mix(in srgb, ' + THEME.textColor + ' ' + (IS_DARK_THEME ? '18%' : '15%') + ', transparent)';
+      : (THEME.secondaryAccentColor && !secondaryMatchesSurface)
+        ? 'color-mix(in srgb, ' + THEME.secondaryAccentColor + ' ' + (IS_DARK_THEME ? '34%' : '26%') + ', transparent)'
+        : 'color-mix(in srgb, ' + THEME.textColor + ' ' + (IS_DARK_THEME ? '26%' : '15%') + ', transparent)';
     const trackCol = 'color-mix(in srgb, ' + THEME.textColor + ' 16%, transparent)';
-    const accentSoft = 'color-mix(in srgb, ' + THEME.accentColor + ' 16%, transparent)';
+    const accentSoft = 'color-mix(in srgb, ' + (secondaryMatchesSurface ? THEME.accentColor : secondaryAccent) + ' 18%, transparent)';
     const stageEl = document.getElementById('stage-frame');
     if (stageEl) {
       stageEl.classList.toggle('sc-glass-theme', IS_GLASS_THEME);
@@ -521,6 +527,7 @@ ${
     targets.forEach(el => {
       if (!el) return;
       el.style.setProperty('--sc-accent', THEME.accentColor);
+      el.style.setProperty('--sc-accent-2', secondaryAccent);
       el.style.setProperty('--sc-accent-ink', ACCENT_INK);
       el.style.setProperty('--sc-bg', THEME.backgroundColor);
       el.style.setProperty('--sc-surface', IS_GLASS_THEME ? applyBgOpacity(THEME.surfaceColor, IS_DARK_THEME ? 44 : 58) : THEME.surfaceColor);

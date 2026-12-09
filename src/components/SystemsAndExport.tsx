@@ -396,6 +396,8 @@ export function SystemsAndExport({
                   ['cotton_candy', 'Cotton Candy'],
                   ['velvet_gold', 'Velvet Noir & Gold'],
                   ['cyberpunk_volt', 'Cyberpunk Volt'],
+                  ['dark_edge', 'Dark Edge'],
+                  ['twilight_amber', 'Twilight Amber'],
                   ['glass_frost', 'Frosted Glass (Dark)'],
                   ['glass_aurora', 'Aurora Glass (Light)'],
                   ['sakura', 'Sakura Bloom'],
@@ -418,7 +420,9 @@ export function SystemsAndExport({
                     <span
                       className="h-3 w-3 rounded-full border border-black/15 dark:border-white/25 shrink-0"
                       style={{
-                        background: `linear-gradient(135deg, ${preset.backgroundColor} 50%, ${preset.accentColor} 50%)`,
+                        background: preset.secondaryAccentColor
+                          ? `linear-gradient(135deg, ${preset.backgroundColor} 40%, ${preset.accentColor} 40% 72%, ${preset.secondaryAccentColor} 72%)`
+                          : `linear-gradient(135deg, ${preset.backgroundColor} 50%, ${preset.accentColor} 50%)`,
                       }}
                       aria-hidden="true"
                     />
@@ -432,10 +436,11 @@ export function SystemsAndExport({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
             <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="block font-semibold text-slate-700 dark:text-slate-300">Accent / Primary Color</span>
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Accent 1 / Primary</span>
                 <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
                   <input
                     type="color"
+                    aria-label="Accent 1 / Primary"
                     value={theme.accentColor}
                     onChange={(e) => updateThemeField('accentColor', e.target.value)}
                     className="h-6 w-8 rounded border-0 cursor-pointer"
@@ -445,10 +450,28 @@ export function SystemsAndExport({
               </label>
 
               <label className="space-y-1">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Accent 2 / Secondary</span>
+                <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
+                  <input
+                    type="color"
+                    aria-label="Accent 2 / Secondary"
+                    data-testid="game-theme-secondary-accent"
+                    value={theme.secondaryAccentColor || theme.accentColor}
+                    onChange={(e) => updateThemeField('secondaryAccentColor', e.target.value)}
+                    className="h-6 w-8 rounded border-0 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                    {theme.secondaryAccentColor || theme.accentColor}
+                  </span>
+                </div>
+              </label>
+
+              <label className="space-y-1">
                 <span className="block font-semibold text-slate-700 dark:text-slate-300">Stage Background</span>
                 <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
                   <input
                     type="color"
+                    aria-label="Stage Background"
                     value={theme.backgroundColor}
                     onChange={(e) => updateThemeField('backgroundColor', e.target.value)}
                     className="h-6 w-8 rounded border-0 cursor-pointer"
@@ -462,6 +485,7 @@ export function SystemsAndExport({
                 <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
                   <input
                     type="color"
+                    aria-label="Card / Panel Surface"
                     value={theme.surfaceColor}
                     onChange={(e) => updateThemeField('surfaceColor', e.target.value)}
                     className="h-6 w-8 rounded border-0 cursor-pointer"
@@ -475,6 +499,7 @@ export function SystemsAndExport({
                 <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1.5 bg-white dark:bg-slate-900">
                   <input
                     type="color"
+                    aria-label="Base Text Color"
                     value={theme.textColor}
                     onChange={(e) => updateThemeField('textColor', e.target.value)}
                     className="h-6 w-8 rounded border-0 cursor-pointer"
@@ -483,16 +508,16 @@ export function SystemsAndExport({
                 </div>
               </label>
 
-              <label className="space-y-1 sm:col-span-2">
-                <span className="block font-semibold text-slate-700 dark:text-slate-300">Button & Card Corner Style</span>
+              <label className="space-y-1">
+                <span className="block font-semibold text-slate-700 dark:text-slate-300">Corner Style</span>
                 <select
                   value={theme.borderRadius}
                   onChange={(e) => updateThemeField('borderRadius', e.target.value as GameThemeConfig['borderRadius'])}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
                 >
-                  <option value="sharp">Sharp Corners (4px)</option>
-                  <option value="rounded">Modern Rounded (12px)</option>
-                  <option value="pill">Soft Rounded (20px)</option>
+                  <option value="sharp">Sharp (4px)</option>
+                  <option value="rounded">Rounded (12px)</option>
+                  <option value="pill">Soft (20px)</option>
                 </select>
               </label>
 
@@ -558,7 +583,11 @@ export function SystemsAndExport({
                 className="p-4 border space-y-2.5"
                 style={{
                   backgroundColor: theme.surfaceColor,
-                  borderColor: 'rgba(148, 163, 184, 0.25)',
+                  borderColor:
+                    theme.secondaryAccentColor &&
+                    theme.secondaryAccentColor.toLowerCase() !== theme.surfaceColor.toLowerCase()
+                      ? `color-mix(in srgb, ${theme.secondaryAccentColor} 45%, transparent)`
+                      : `color-mix(in srgb, ${theme.textColor} 32%, transparent)`,
                   ...(isGlassTheme(theme)
                     ? getGlassSurfaceCssProps(
                         isDarkGameTheme(theme),
@@ -574,11 +603,21 @@ export function SystemsAndExport({
                         : '12px',
                 }}
               >
-                <div className="text-xs font-bold uppercase tracking-wide opacity-65">
+                <div
+                  className="text-xs font-bold uppercase tracking-wide"
+                  style={{
+                    color:
+                      theme.secondaryAccentColor &&
+                      theme.secondaryAccentColor.toLowerCase() !== theme.surfaceColor.toLowerCase()
+                        ? theme.secondaryAccentColor
+                        : theme.accentColor,
+                    opacity: 0.95,
+                  }}
+                >
                   Theme Preview · {project.title}
                 </div>
                 <div className="text-sm font-bold">Welcome to your playable scene!</div>
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <span
                     data-testid="theme-preview-primary-btn"
                     className="inline-block px-3.5 py-1.5 text-xs font-semibold"
@@ -595,6 +634,31 @@ export function SystemsAndExport({
                   >
                     Primary Action
                   </span>
+                  {theme.secondaryAccentColor && (
+                    <span
+                      data-testid="theme-preview-secondary-btn"
+                      className="inline-block px-3 py-1.5 text-xs font-semibold border"
+                      style={{
+                        backgroundColor:
+                          theme.secondaryAccentColor.toLowerCase() === theme.surfaceColor.toLowerCase()
+                            ? theme.backgroundColor
+                            : `color-mix(in srgb, ${theme.secondaryAccentColor} 20%, transparent)`,
+                        borderColor:
+                          theme.secondaryAccentColor.toLowerCase() === theme.surfaceColor.toLowerCase()
+                            ? `color-mix(in srgb, ${theme.accentColor} 55%, ${theme.secondaryAccentColor})`
+                            : theme.secondaryAccentColor,
+                        color: theme.textColor,
+                        borderRadius:
+                          theme.borderRadius === 'sharp'
+                            ? '4px'
+                            : theme.borderRadius === 'pill'
+                              ? '999px'
+                              : '8px',
+                      }}
+                    >
+                      Secondary Accent
+                    </span>
+                  )}
                   <span className="text-xs opacity-75">Secondary Text</span>
                 </div>
               </div>
@@ -725,6 +789,8 @@ export function SystemsAndExport({
                       gameThemes: [
                         { id: 'thm_dark', name: 'Midnight Dark', theme: { ...DEFAULT_THEME_PRESETS.dark } },
                         { id: 'thm_light', name: 'Clean Light', theme: { ...DEFAULT_THEME_PRESETS.light } },
+                        { id: 'thm_dark_edge', name: 'Dark Edge', theme: { ...DEFAULT_THEME_PRESETS.dark_edge } },
+                        { id: 'thm_twilight', name: 'Twilight Amber', theme: { ...DEFAULT_THEME_PRESETS.twilight_amber } },
                         { id: 'thm_cyber', name: 'Cyberpunk Volt', theme: { ...DEFAULT_THEME_PRESETS.cyberpunk_volt } },
                         { id: 'thm_velvet', name: 'Velvet Noir & Gold', theme: { ...DEFAULT_THEME_PRESETS.velvet_gold } },
                       ],
@@ -732,7 +798,7 @@ export function SystemsAndExport({
                   }
                   className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
-                  + Add 4-Theme Starter Pack (Dark, Light, Volt, Gold)
+                  + Add 6-Theme Starter Pack (Dark, Light, Dark Edge, Twilight Amber, Volt, Gold)
                 </button>
               </div>
             )}

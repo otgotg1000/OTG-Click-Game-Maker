@@ -56,13 +56,17 @@ export type ThemePresetId =
   | 'velvet_gold'
   | 'cyberpunk_volt'
   | 'glass_frost'
-  | 'glass_aurora';
+  | 'glass_aurora'
+  | 'dark_edge'
+  | 'twilight_amber';
 export type StudioThemeId =
   | 'dark'
   | 'light'
   | 'cotton_candy'
   | 'velvet_gold'
   | 'cyberpunk_volt'
+  | 'dark_edge'
+  | 'twilight_amber'
   | 'paper';
 export type ProjectTemplateId =
   | 'starter_agency'
@@ -77,6 +81,7 @@ export type DevicePreviewMode = 'desktop' | 'tablet' | 'phone';
 export interface GameThemeConfig {
   preset: ThemePresetId;
   accentColor: string;
+  secondaryAccentColor?: string;
   backgroundColor: string;
   surfaceColor: string;
   textColor: string;

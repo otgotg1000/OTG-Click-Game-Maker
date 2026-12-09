@@ -6,6 +6,7 @@ export interface StudioThemeOption {
   mode: 'dark' | 'light';
   swatchBg: string;
   swatchAccent: string;
+  swatchAccent2?: string;
 }
 
 export const STUDIO_THEMES: StudioThemeOption[] = [
@@ -43,6 +44,22 @@ export const STUDIO_THEMES: StudioThemeOption[] = [
     mode: 'dark',
     swatchBg: '#101223',
     swatchAccent: '#d9ff00',
+  },
+  {
+    id: 'dark_edge',
+    label: 'Dark Edge',
+    mode: 'dark',
+    swatchBg: '#0a0c0e',
+    swatchAccent: '#405273',
+    swatchAccent2: '#6c81a1',
+  },
+  {
+    id: 'twilight_amber',
+    label: 'Twilight Amber',
+    mode: 'dark',
+    swatchBg: '#2D3250',
+    swatchAccent: '#F6B17A',
+    swatchAccent2: '#424769',
   },
   {
     id: 'paper',

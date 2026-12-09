@@ -392,6 +392,24 @@ export const DEFAULT_THEME_PRESETS: Record<ThemePresetId, GameThemeConfig> = {
     glassmorphism: true,
     glassBlurPx: 16,
   },
+  dark_edge: {
+    preset: 'dark_edge',
+    accentColor: '#405273',
+    secondaryAccentColor: '#6c81a1',
+    backgroundColor: '#0a0c0e',
+    surfaceColor: '#13171c',
+    textColor: '#EEEEEE',
+    borderRadius: 'sharp',
+  },
+  twilight_amber: {
+    preset: 'twilight_amber',
+    accentColor: '#F6B17A',
+    secondaryAccentColor: '#424769',
+    backgroundColor: '#2D3250',
+    surfaceColor: '#424769',
+    textColor: '#E2E6F5',
+    borderRadius: 'rounded',
+  },
 };
 
 export const THEME_PRESET_LABELS: Record<ThemePresetId, string> = {
@@ -408,6 +426,8 @@ export const THEME_PRESET_LABELS: Record<ThemePresetId, string> = {
   cyberpunk_volt: 'Cyberpunk Volt',
   glass_frost: 'Frosted Glass (Dark)',
   glass_aurora: 'Aurora Glass (Light)',
+  dark_edge: 'Dark Edge',
+  twilight_amber: 'Twilight Amber',
 };
 
 function parseHexColorRgb(hex: string): [number, number, number] | null {
@@ -459,7 +479,9 @@ export function isDarkGameTheme(theme: GameThemeConfig): boolean {
     theme.preset === 'ocean' ||
     theme.preset === 'sunset' ||
     theme.preset === 'velvet_gold' ||
-    theme.preset === 'cyberpunk_volt'
+    theme.preset === 'cyberpunk_volt' ||
+    theme.preset === 'dark_edge' ||
+    theme.preset === 'twilight_amber'
   );
 }
 

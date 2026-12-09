@@ -1728,6 +1728,8 @@ export function EventSheetEditor({
                   <optgroup label="Built-In Theme Presets">
                     <option value="dark">Midnight Dark</option>
                     <option value="light">Clean Light</option>
+                    <option value="dark_edge">Dark Edge</option>
+                    <option value="twilight_amber">Twilight Amber</option>
                     <option value="warm">Warm Paper</option>
                     <option value="cyberpunk_volt">Cyberpunk Volt</option>
                     <option value="velvet_gold">Velvet Noir & Gold</option>

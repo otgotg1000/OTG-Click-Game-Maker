@@ -527,9 +527,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const theme = resolveActiveGameTheme(project, state.settings.activeThemeId);
   const isDarkTheme = isDarkGameTheme(theme);
   const accentInk = getContrastTextColor(theme.accentColor);
-  const themeBorder = `color-mix(in srgb, ${theme.textColor} ${isDarkTheme ? '18%' : '14%'}, transparent)`;
+  const secondaryAccent = theme.secondaryAccentColor || theme.accentColor;
+  const secondaryMatchesSurface =
+    Boolean(theme.secondaryAccentColor) &&
+    theme.secondaryAccentColor!.toLowerCase() === theme.surfaceColor.toLowerCase();
+  const themeBorder =
+    theme.secondaryAccentColor && !secondaryMatchesSurface
+      ? `color-mix(in srgb, ${theme.secondaryAccentColor} ${isDarkTheme ? '34%' : '26%'}, transparent)`
+      : `color-mix(in srgb, ${theme.textColor} ${isDarkTheme ? '26%' : '14%'}, transparent)`;
   const themeTrack = `color-mix(in srgb, ${theme.textColor} 16%, transparent)`;
-  const themeAccentSoft = `color-mix(in srgb, ${theme.accentColor} 16%, transparent)`;
+  const themeAccentSoft = `color-mix(in srgb, ${secondaryMatchesSurface ? theme.accentColor : secondaryAccent} 18%, transparent)`;
   const availableThemes = useMemo(() => getProjectThemes(project), [project]);
   const themeRadius = getThemeRadiusPx(theme.borderRadius);
   const glassActive = isGlassTheme(theme);
