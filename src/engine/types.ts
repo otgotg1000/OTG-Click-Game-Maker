@@ -578,6 +578,7 @@ export type EventActionType =
   | 'set_random_number'
   | 'weighted_choice'
   | 'for_each_array'
+  | 'update_array_items'
   | 'copy_item_to_array'
   | 'remove_item_from_array'
   | 'set_dict_entry'
@@ -622,9 +623,11 @@ export interface EventAction {
   minVal?: number;
   maxVal?: number;
   choices?: WeightedChoiceDef[];
-  // For-Each Array Loop
+  // For-Each Array Loop & Update Matching Array Items
   itemField?: string;
   loopOp?: 'add' | 'set' | 'multiply';
+  matchField?: string;
+  matchValueExpr?: string;
   // Array / Dictionary ops
   arrayName?: string;
   sourceExpr?: string;

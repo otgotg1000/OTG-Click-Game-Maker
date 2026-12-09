@@ -1214,6 +1214,8 @@ function summarizeAction(action: EventAction): string {
       return `Weighted Choice → ${action.targetPath ?? 'var'}`;
     case 'for_each_array':
       return `For-Each arrays.${action.arrayName ?? '?'} (${action.itemField ?? 'item'})`;
+    case 'update_array_items':
+      return `Update arrays.${action.arrayName ?? '?'} where ${action.matchField || 'all'}=${action.matchValueExpr ?? '*'} (${action.itemField ?? 'field'})`;
     case 'open_modal':
       return `Open Modal ${action.targetWidgetId ?? ''}`;
     case 'close_modal':
@@ -1544,6 +1546,44 @@ export function executeEventActions(
           }
           nextState = setPathValue(nextState, action.targetPath, Math.max(0, acc));
         }
+        break;
+      }
+
+      case 'update_array_items': {
+        const arrName = action.arrayName;
+        const targetField = (action.itemField ?? '').trim();
+        if (!arrName || !targetField) break;
+        const list = nextState.data.arrays[arrName] ?? [];
+        if (list.length === 0) break;
+
+        const matchField = (action.matchField ?? '').trim();
+        const matchVal = matchField
+          ? String(resolveExpression(action.matchValueExpr ?? '', nextState, project, ctx) ?? '')
+          : '';
+        const op = action.loopOp ?? 'set';
+
+        const updatedList = updateMatchingArrayRecords(list, {
+          matchField,
+          matchValue: matchVal,
+          itemField: targetField,
+          op,
+          resolveValue: (row) =>
+            resolveTemplateString(action.valueExpr ?? '', nextState, project, {
+              ...ctx,
+              loopItem: row,
+            }),
+        });
+
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: updatedList,
+            },
+          },
+        };
         break;
       }
 
@@ -3547,3 +3587,288 @@ export function computeAutoFitFontSize(
   }
   return { fontSizePx: safeMin, needsWrap: true };
 }
+
+// ============================================================
+// Reference-Safe Array & Dictionary Renaming
+// ============================================================
+
+export function sanitizeDataIdentifier(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[^a-zA-Z0-9_]/g, '_')
+    .replace(/^(\d)/, '_$1');
+}
+
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function deepRewriteProjectStrings<T>(
+  node: T,
+  transformString: (value: string, key?: string) => string,
+  currentKey?: string,
+): T {
+  if (typeof node === 'string') {
+    if (node.startsWith('data:')) return node;
+    return transformString(node, currentKey) as unknown as T;
+  }
+  if (Array.isArray(node)) {
+    let changed = false;
+    const mapped = node.map((item) => {
+      const next = deepRewriteProjectStrings(item, transformString);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return (changed ? mapped : node) as unknown as T;
+  }
+  if (node && typeof node === 'object') {
+    const record = node as Record<string, unknown>;
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(record)) {
+      const next = deepRewriteProjectStrings(v, transformString, k);
+      if (next !== v) changed = true;
+      out[k] = next;
+    }
+    return (changed ? out : node) as T;
+  }
+  return node;
+}
+
+export interface RenameDataContainerResult {
+  ok: boolean;
+  project: GameProject;
+  newName?: string;
+  updatedRefs: number;
+  error?: string;
+}
+
+/**
+ * Renames an array key in `project.data.arrays` while preserving key ordering
+ * and automatically updating references across scenes, widgets, prefabs, events,
+ * achievements, and dialogue scripts.
+ */
+export function renameProjectArray(
+  project: GameProject,
+  oldName: string,
+  rawNewName: string,
+): RenameDataContainerResult {
+  if (!(oldName in project.data.arrays)) {
+    return { ok: false, project, updatedRefs: 0, error: `Array "${oldName}" was not found.` };
+  }
+  const clean = sanitizeDataIdentifier(rawNewName);
+  if (!clean) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: 'Enter a valid name using letters, numbers, or underscores.',
+    };
+  }
+  if (clean === oldName) {
+    return { ok: true, project, newName: oldName, updatedRefs: 0 };
+  }
+  if (clean in project.data.arrays) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: `An array named "${clean}" already exists.`,
+    };
+  }
+
+  // Rebuild arrays map in original key order
+  const nextArrays: Record<string, DataRecord[]> = {};
+  for (const [k, v] of Object.entries(project.data.arrays)) {
+    nextArrays[k === oldName ? clean : k] = v;
+  }
+
+  const escaped = escapeRegExpLiteral(oldName);
+  const pathPattern = new RegExp(`(?<![A-Za-z0-9_])arrays\\.${escaped}(?![A-Za-z0-9_])`, 'g');
+  const countPattern = new RegExp(`(?<![A-Za-z0-9_])count\\(\\s*${escaped}\\s*\\)`, 'g');
+
+  let updatedRefs = 0;
+  const rewrite = (value: string, key?: string): string => {
+    if ((key === 'arrayName' || key === 'dataSource') && value === oldName) {
+      updatedRefs += 1;
+      return clean;
+    }
+    let next = value;
+    next = next.replace(pathPattern, () => {
+      updatedRefs += 1;
+      return `arrays.${clean}`;
+    });
+    next = next.replace(countPattern, () => {
+      updatedRefs += 1;
+      return `count(${clean})`;
+    });
+    return next;
+  };
+
+  const nextProject: GameProject = {
+    ...project,
+    data: {
+      ...project.data,
+      arrays: nextArrays,
+    },
+    scenes: deepRewriteProjectStrings(project.scenes, rewrite),
+    globalEvents: deepRewriteProjectStrings(project.globalEvents, rewrite),
+    prefabs: deepRewriteProjectStrings(project.prefabs, rewrite),
+    achievements: project.achievements
+      ? deepRewriteProjectStrings(project.achievements, rewrite)
+      : project.achievements,
+    dialogueScripts: project.dialogueScripts
+      ? deepRewriteProjectStrings(project.dialogueScripts, rewrite)
+      : project.dialogueScripts,
+  };
+
+  return {
+    ok: true,
+    project: nextProject,
+    newName: clean,
+    updatedRefs,
+  };
+}
+
+/**
+ * Renames a dictionary key in `project.data.dictionaries` while preserving key ordering
+ * and automatically updating references across scenes, widgets, prefabs, events,
+ * achievements, and dialogue scripts.
+ */
+export function renameProjectDictionary(
+  project: GameProject,
+  oldName: string,
+  rawNewName: string,
+): RenameDataContainerResult {
+  if (!(oldName in project.data.dictionaries)) {
+    return { ok: false, project, updatedRefs: 0, error: `Dictionary "${oldName}" was not found.` };
+  }
+  const clean = sanitizeDataIdentifier(rawNewName);
+  if (!clean) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: 'Enter a valid name using letters, numbers, or underscores.',
+    };
+  }
+  if (clean === oldName) {
+    return { ok: true, project, newName: oldName, updatedRefs: 0 };
+  }
+  if (clean in project.data.dictionaries) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: `A dictionary named "${clean}" already exists.`,
+    };
+  }
+
+  // Rebuild dictionaries map in original key order
+  const nextDicts: Record<string, Record<string, DataRecord | PrimitiveValue>> = {};
+  for (const [k, v] of Object.entries(project.data.dictionaries)) {
+    nextDicts[k === oldName ? clean : k] = v;
+  }
+
+  const escaped = escapeRegExpLiteral(oldName);
+  const pathPattern = new RegExp(`(?<![A-Za-z0-9_])dictionaries\\.${escaped}(?![A-Za-z0-9_])`, 'g');
+  const lookupPattern = new RegExp(`(?<![A-Za-z0-9_])lookup:${escaped}(?=[:}\\s]|$)`, 'g');
+
+  let updatedRefs = 0;
+  const rewrite = (value: string, key?: string): string => {
+    if (key === 'dictName' && value === oldName) {
+      updatedRefs += 1;
+      return clean;
+    }
+    let next = value;
+    next = next.replace(pathPattern, () => {
+      updatedRefs += 1;
+      return `dictionaries.${clean}`;
+    });
+    next = next.replace(lookupPattern, () => {
+      updatedRefs += 1;
+      return `lookup:${clean}`;
+    });
+    return next;
+  };
+
+  const nextProject: GameProject = {
+    ...project,
+    data: {
+      ...project.data,
+      dictionaries: nextDicts,
+    },
+    scenes: deepRewriteProjectStrings(project.scenes, rewrite),
+    globalEvents: deepRewriteProjectStrings(project.globalEvents, rewrite),
+    prefabs: deepRewriteProjectStrings(project.prefabs, rewrite),
+    achievements: project.achievements
+      ? deepRewriteProjectStrings(project.achievements, rewrite)
+      : project.achievements,
+    dialogueScripts: project.dialogueScripts
+      ? deepRewriteProjectStrings(project.dialogueScripts, rewrite)
+      : project.dialogueScripts,
+  };
+
+  return {
+    ok: true,
+    project: nextProject,
+    newName: clean,
+    updatedRefs,
+  };
+}
+
+export interface UpdateMatchingArrayRecordsParams {
+  matchField?: string;
+  matchValue?: string;
+  itemField: string;
+  op: 'set' | 'add' | 'multiply';
+  resolveValue: (row: DataRecord) => string;
+}
+
+/**
+ * Pure immutable helper that updates a single field on rows matching
+ * `matchField === matchValue` (or all rows if `matchField` is empty).
+ * Supports `set`, `add`, and `multiply` operations while preserving
+ * string/boolean/number types safely.
+ */
+export function updateMatchingArrayRecords(
+  list: DataRecord[],
+  params: UpdateMatchingArrayRecordsParams,
+): DataRecord[] {
+  const matchField = (params.matchField ?? '').trim();
+  const targetField = params.itemField.trim();
+  if (!targetField || list.length === 0) return list;
+
+  return list.map((row) => {
+    if (matchField && String(row[matchField] ?? '') !== String(params.matchValue ?? '')) {
+      return row;
+    }
+    const resolvedVal = params.resolveValue(row);
+    const nextRow: DataRecord = { ...row };
+    const existingVal = row[targetField];
+    const curNum = Number(existingVal ?? 0);
+    const valNum = Number(resolvedVal);
+
+    if (params.op === 'add' && Number.isFinite(valNum)) {
+      nextRow[targetField] = (Number.isFinite(curNum) ? curNum : 0) + valNum;
+    } else if (params.op === 'multiply' && Number.isFinite(valNum)) {
+      nextRow[targetField] = Math.round((Number.isFinite(curNum) ? curNum : 0) * valNum * 100) / 100;
+    } else {
+      const trimmed = resolvedVal.trim();
+      if (typeof existingVal === 'boolean' && (trimmed === 'true' || trimmed === 'false')) {
+        nextRow[targetField] = trimmed === 'true';
+      } else if (
+        trimmed !== '' &&
+        Number.isFinite(valNum) &&
+        typeof existingVal !== 'string'
+      ) {
+        nextRow[targetField] = valNum;
+      } else {
+        nextRow[targetField] = resolvedVal;
+      }
+    }
+    return nextRow;
+  });
+}
+
+

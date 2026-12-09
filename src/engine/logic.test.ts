@@ -58,9 +58,12 @@ import {
   moveItemInList,
   normalizeBindPath,
   parseItemDetailFields,
+  renameProjectArray,
+  renameProjectDictionary,
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
+  updateMatchingArrayRecords,
   resolveLocalizedText,
   resolveSelectWidgetOptions,
   resolveTemplateString,
@@ -1936,4 +1939,230 @@ test('43. Auto-fitting card text sizing scales down long text cleanly and export
   assert.ok(html.includes('sc-autofit-text'));
   assert.ok(html.includes('data-autofit-max'));
 });
+
+test('44. Reference-safe array and dictionary renaming preserves key order, updates references, and blocks duplicates', () => {
+  const project = createDefaultProject();
+  const originalArrayKeys = Object.keys(project.data.arrays);
+  assert.ok(originalArrayKeys.includes('scoutMembers'));
+  const scoutIdx = originalArrayKeys.indexOf('scoutMembers');
+
+  // Add explicit references across widget, condition, event action, and achievement
+  project.scenes[0].widgets.push({
+    id: 'w_rename_test',
+    type: 'text',
+    name: 'Roster Count Label',
+    props: {
+      text: 'Total scouts: {{count(scoutMembers)}} | First: {{arrays.scoutMembers.0.name}} | Agency: {{dictionaries.playerProfile.agencyName}} | Lookup: {{lookup:playerProfile:variables.selectedId:name}}',
+      dataSource: 'arrays.scoutMembers',
+    },
+  });
+  project.scenes[0].events.push({
+    id: 'ev_rename_test',
+    name: 'Rename Ref Test',
+    enabled: true,
+    trigger: { type: 'on_scene_start' },
+    conditions: [
+      { id: 'c_r1', leftPath: 'arrays.scoutMembers', operator: 'array_length_gte', rightValue: '1' },
+      { id: 'c_r2', leftPath: 'dictionaries.playerProfile.agencyName', operator: 'not_empty', rightValue: '' },
+    ],
+    actions: [
+      { id: 'a_r1', type: 'copy_item_to_array', arrayName: 'scoutMembers', sourceExpr: '@clickedItem' },
+      { id: 'a_r2', type: 'set_dict_entry', dictName: 'playerProfile', dictKeyExpr: 'title', valueExpr: 'CEO' },
+    ],
+  });
+
+  // 1. Validation: empty and duplicate array names are rejected cleanly
+  const emptyArrRes = renameProjectArray(project, 'scoutMembers', '   ');
+  assert.equal(emptyArrRes.ok, false);
+  assert.ok(emptyArrRes.error);
+
+  const otherArr = originalArrayKeys.find((k) => k !== 'scoutMembers')!;
+  const dupArrRes = renameProjectArray(project, 'scoutMembers', otherArr);
+  assert.equal(dupArrRes.ok, false);
+  assert.ok(dupArrRes.error?.includes('already exists'));
+
+  // 2. Rename array with spaces -> sanitized, preserves key order, updates all references
+  const arrRes = renameProjectArray(project, 'scoutMembers', 'idol trainees');
+  assert.equal(arrRes.ok, true);
+  assert.equal(arrRes.newName, 'idol_trainees');
+  assert.ok(arrRes.updatedRefs >= 4, `Expected >= 4 updated array refs, got ${arrRes.updatedRefs}`);
+
+  const nextArrayKeys = Object.keys(arrRes.project.data.arrays);
+  assert.equal(nextArrayKeys[scoutIdx], 'idol_trainees');
+  assert.equal('scoutMembers' in arrRes.project.data.arrays, false);
+  assert.equal(arrRes.project.data.arrays.idol_trainees.length, project.data.arrays.scoutMembers.length);
+
+  const renamedTextWidget = arrRes.project.scenes[0].widgets.find((w) => w.id === 'w_rename_test')!;
+  assert.equal(renamedTextWidget.props.dataSource, 'arrays.idol_trainees');
+  assert.ok(renamedTextWidget.props.text?.includes('{{count(idol_trainees)}}'));
+  assert.ok(renamedTextWidget.props.text?.includes('{{arrays.idol_trainees.0.name}}'));
+
+  const renamedEvent = arrRes.project.scenes[0].events.find((e) => e.id === 'ev_rename_test')!;
+  assert.equal(renamedEvent.conditions[0].leftPath, 'arrays.idol_trainees');
+  assert.equal(renamedEvent.actions[0].arrayName, 'idol_trainees');
+
+  // 3. Dictionary rename: rejects empty/duplicate, preserves key order, updates paths + dictName + lookup:
+  const originalDictKeys = Object.keys(arrRes.project.data.dictionaries);
+  const profileIdx = originalDictKeys.indexOf('playerProfile');
+  assert.ok(profileIdx >= 0);
+
+  const emptyDictRes = renameProjectDictionary(arrRes.project, 'playerProfile', '');
+  assert.equal(emptyDictRes.ok, false);
+
+  const otherDict = originalDictKeys.find((k) => k !== 'playerProfile');
+  if (otherDict) {
+    const dupDictRes = renameProjectDictionary(arrRes.project, 'playerProfile', otherDict);
+    assert.equal(dupDictRes.ok, false);
+  }
+
+  const dictRes = renameProjectDictionary(arrRes.project, 'playerProfile', 'agencyProfile');
+  assert.equal(dictRes.ok, true);
+  assert.equal(dictRes.newName, 'agencyProfile');
+  assert.ok(dictRes.updatedRefs >= 4, `Expected >= 4 updated dict refs, got ${dictRes.updatedRefs}`);
+
+  const nextDictKeys = Object.keys(dictRes.project.data.dictionaries);
+  assert.equal(nextDictKeys[profileIdx], 'agencyProfile');
+  assert.equal('playerProfile' in dictRes.project.data.dictionaries, false);
+
+  const dictTextWidget = dictRes.project.scenes[0].widgets.find((w) => w.id === 'w_rename_test')!;
+  assert.ok(dictTextWidget.props.text?.includes('{{dictionaries.agencyProfile.agencyName}}'));
+  assert.ok(dictTextWidget.props.text?.includes('{{lookup:agencyProfile:variables.selectedId:name}}'));
+
+  const dictEvent = dictRes.project.scenes[0].events.find((e) => e.id === 'ev_rename_test')!;
+  assert.equal(dictEvent.conditions[1].leftPath, 'dictionaries.agencyProfile.agencyName');
+  assert.equal(dictEvent.actions[1].dictName, 'agencyProfile');
+});
+
+test('45. Update Matching Array Items updates specific ID or group rows, preserves others, resets cleanly, and exports HTML parity', () => {
+  // 1. Pure helper checks: set string, add number, multiply number, boolean preservation
+  const rows = [
+    { id: 'm1', name: 'Hana', groupId: 'grp_solaris', vocal: 80, active: true },
+    { id: 'm2', name: 'Ren', groupId: 'grp_solaris', vocal: 75, active: true },
+    { id: 'm3', name: 'Mina', groupId: 'grp_nova', vocal: 90, active: false },
+  ];
+
+  // Recruit m1 into my_group (only m1 changes)
+  const recruited = updateMatchingArrayRecords(rows, {
+    matchField: 'id',
+    matchValue: 'm1',
+    itemField: 'groupId',
+    op: 'set',
+    resolveValue: () => 'my_group',
+  });
+  assert.equal(recruited[0].groupId, 'my_group');
+  assert.equal(recruited[1].groupId, 'grp_solaris');
+  assert.equal(recruited[2].groupId, 'grp_nova');
+
+  // Train only my_group (+2 vocal)
+  const trained = updateMatchingArrayRecords(recruited, {
+    matchField: 'groupId',
+    matchValue: 'my_group',
+    itemField: 'vocal',
+    op: 'add',
+    resolveValue: () => '2',
+  });
+  assert.equal(trained[0].vocal, 82);
+  assert.equal(trained[1].vocal, 75);
+  assert.equal(trained[2].vocal, 90);
+
+  // 2. End-to-end executeEventActions via triggerEvents on a project
+  const project = createDefaultProject();
+  project.data.arrays.members = [
+    { id: 'm1', name: 'Hana', groupId: 'grp_solaris', vocal: 80, popularity: 100 },
+    { id: 'm2', name: 'Ren', groupId: 'my_group', vocal: 70, popularity: 95 },
+    { id: 'm3', name: 'Mina', groupId: 'grp_nova', vocal: 88, popularity: 140 },
+  ];
+  project.data.variables.selectedMemberId = 'm3';
+
+  project.scenes[0].events.push(
+    {
+      id: 'ev_recruit_in_place',
+      name: 'Recruit Member In Place',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'recruit_clicked' },
+      conditions: [],
+      actions: [
+        {
+          id: 'a_rec',
+          type: 'update_array_items',
+          arrayName: 'members',
+          matchField: 'id',
+          matchValueExpr: '@clickedItem.id',
+          itemField: 'groupId',
+          loopOp: 'set',
+          valueExpr: 'my_group',
+        },
+      ],
+    },
+    {
+      id: 'ev_train_my_group',
+      name: 'Train My Group Vocal +2',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'train_vocal' },
+      conditions: [],
+      actions: [
+        {
+          id: 'a_trn',
+          type: 'update_array_items',
+          arrayName: 'members',
+          matchField: 'groupId',
+          matchValueExpr: 'my_group',
+          itemField: 'vocal',
+          loopOp: 'add',
+          valueExpr: '2',
+        },
+        {
+          id: 'a_pop',
+          type: 'update_array_items',
+          arrayName: 'members',
+          matchField: 'id',
+          matchValueExpr: '{{variables.selectedMemberId}}',
+          itemField: 'popularity',
+          loopOp: 'add',
+          valueExpr: '15',
+        },
+      ],
+    },
+  );
+
+  let state = createInitialRuntimeState(project);
+  // Recruit m1 via clickedItem
+  state = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_custom_event',
+    { eventName: 'recruit_clicked' },
+    state,
+    project,
+    { clickedItem: state.data.arrays.members[0] },
+  ).nextState;
+  assert.equal(state.data.arrays.members[0].groupId, 'my_group');
+  assert.equal(state.data.arrays.members[2].groupId, 'grp_nova');
+
+  // Train my_group (+2 vocal for m1 & m2, m3 stays 88) and boost m3 popularity (+15 -> 155)
+  state = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents ?? [],
+    'on_custom_event',
+    { eventName: 'train_vocal' },
+    state,
+    project,
+  ).nextState;
+  assert.equal(state.data.arrays.members[0].vocal, 82);
+  assert.equal(state.data.arrays.members[1].vocal, 72);
+  assert.equal(state.data.arrays.members[2].vocal, 88);
+  assert.equal(state.data.arrays.members[2].popularity, 155);
+
+  // Starting a New Game resets all array stats back to initial project values
+  const fresh = createInitialRuntimeState(project);
+  assert.equal(fresh.data.arrays.members[0].groupId, 'grp_solaris');
+  assert.equal(fresh.data.arrays.members[0].vocal, 80);
+  assert.equal(fresh.data.arrays.members[2].popularity, 140);
+
+  // 3. Standalone HTML export includes update_array_items runtime handler
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("a.type === 'update_array_items'"));
+});
+
+
 

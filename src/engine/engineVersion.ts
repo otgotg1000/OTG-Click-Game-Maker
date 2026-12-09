@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.7.0';
-export const ENGINE_SHORT_VERSION = 'v2.7';
-export const ENGINE_RELEASE_SUMMARY = 'Auto-Fitting Card Text Sizing Across All Card Layout Styles';
+export const ENGINE_VERSION = '2.9.0';
+export const ENGINE_SHORT_VERSION = 'v2.9';
+export const ENGINE_RELEASE_SUMMARY = 'Update Matching Array Items Action (by ID or Filter)';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

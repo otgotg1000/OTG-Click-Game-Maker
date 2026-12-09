@@ -985,6 +985,23 @@ ${
           setPath(a.targetPath, Math.max(0, acc));
         }
       }
+      if (a.type === 'update_array_items' && a.arrayName && a.itemField) {
+        const arr = state.data.arrays[a.arrayName] || [];
+        const mf = (a.matchField || '').trim();
+        const mv = mf ? String(tpl(a.matchValueExpr || '', ctx) || '') : '';
+        const op = a.loopOp || 'set';
+        arr.forEach(row => {
+          if (mf && String(row[mf] == null ? '' : row[mf]) !== mv) return;
+          const vStr = tpl(a.valueExpr || '', Object.assign({}, ctx, { loopItem: row }));
+          const curVal = row[a.itemField];
+          const cur = Number(curVal || 0), vn = Number(vStr);
+          if (op === 'add' && Number.isFinite(vn)) row[a.itemField] = (Number.isFinite(cur) ? cur : 0) + vn;
+          else if (op === 'multiply' && Number.isFinite(vn)) row[a.itemField] = Math.round((Number.isFinite(cur) ? cur : 0) * vn * 100) / 100;
+          else if (typeof curVal === 'boolean' && (vStr.trim() === 'true' || vStr.trim() === 'false')) row[a.itemField] = vStr.trim() === 'true';
+          else if (vStr.trim() !== '' && Number.isFinite(vn) && typeof curVal !== 'string') row[a.itemField] = vn;
+          else row[a.itemField] = vStr;
+        });
+      }
       if (a.type === 'copy_item_to_array' && a.arrayName) {
         const src = resolvePath(a.sourceExpr || '@clickedItem', ctx);
         if (src && typeof src === 'object') {

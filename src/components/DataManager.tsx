@@ -10,6 +10,7 @@ import {
   FolderPlus,
   Image as ImageIcon,
   List,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -23,6 +24,9 @@ import {
   duplicateArrayRecordWithNewId,
   formatMoney,
   removeFieldFromArrayRecords,
+  renameProjectArray,
+  renameProjectDictionary,
+  sanitizeDataIdentifier,
 } from '../engine/logic';
 import type { DataRecord, GameProject, PrimitiveValue } from '../engine/types';
 import { SafeImage } from './SafeImage';
@@ -74,10 +78,7 @@ function readImageFileAsDataUrl(file: File, onLoaded: (dataUrl: string) => void)
 }
 
 function sanitizeIdentifier(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[^a-zA-Z0-9_]/g, '_')
-    .replace(/^(\d)/, '_$1');
+  return sanitizeDataIdentifier(raw);
 }
 
 export function DataManager({ project, onUpdateProject }: DataManagerProps) {
@@ -111,6 +112,22 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [confirmDeleteArrayName, setConfirmDeleteArrayName] = useState<string | null>(null);
   const [confirmDeleteDictName, setConfirmDeleteDictName] = useState<string | null>(null);
+
+  // Inline rename state for Arrays & Dictionaries
+  const [editingArrayTarget, setEditingArrayTarget] = useState<{
+    name: string;
+    source: 'sidebar' | 'header';
+  } | null>(null);
+  const [arrayRenameDraft, setArrayRenameDraft] = useState('');
+  const [arrayRenameError, setArrayRenameError] = useState('');
+
+  const [editingDictTarget, setEditingDictTarget] = useState<{
+    name: string;
+    source: 'sidebar' | 'header';
+  } | null>(null);
+  const [dictRenameDraft, setDictRenameDraft] = useState('');
+  const [dictRenameError, setDictRenameError] = useState('');
+  const [dictNotice, setDictNotice] = useState('');
 
   const handleCopySyntax = (token: string) => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -210,6 +227,11 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   };
 
   const handleDeleteArray = (name: string) => {
+    if (editingArrayTarget?.name === name) {
+      setEditingArrayTarget(null);
+      setArrayRenameDraft('');
+      setArrayRenameError('');
+    }
     onUpdateProject((prev) => {
       const nextArrays = { ...prev.data.arrays };
       delete nextArrays[name];
@@ -218,6 +240,50 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
         data: { ...prev.data, arrays: nextArrays },
       };
     });
+  };
+
+  const handleStartRenameArray = (name: string, source: 'sidebar' | 'header') => {
+    setConfirmDeleteArrayName(null);
+    setEditingArrayTarget({ name, source });
+    setArrayRenameDraft(name);
+    setArrayRenameError('');
+  };
+
+  const handleCancelRenameArray = () => {
+    setEditingArrayTarget(null);
+    setArrayRenameDraft('');
+    setArrayRenameError('');
+  };
+
+  const handleCommitRenameArray = (oldName: string) => {
+    const res = renameProjectArray(project, oldName, arrayRenameDraft);
+    if (!res.ok) {
+      setArrayRenameError(res.error || 'Could not rename array.');
+      return;
+    }
+    const nextName = res.newName ?? oldName;
+    if (nextName !== oldName) {
+      onUpdateProject((prev) => {
+        const applied = renameProjectArray(prev, oldName, arrayRenameDraft);
+        return applied.ok ? applied.project : prev;
+      });
+      setSelectedArray(nextName);
+      setCollapsedRowsByArray((prev) => {
+        if (!(oldName in prev)) return prev;
+        const next = { ...prev };
+        next[nextName] = next[oldName];
+        delete next[oldName];
+        return next;
+      });
+      setCsvNotice(
+        `Renamed array "${oldName}" to "${nextName}"${
+          res.updatedRefs > 0
+            ? ` and updated ${res.updatedRefs} project ${res.updatedRefs === 1 ? 'reference' : 'references'}`
+            : ''
+        }.`,
+      );
+    }
+    handleCancelRenameArray();
   };
 
   const handleAddArrayRow = () => {
@@ -389,6 +455,11 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   };
 
   const handleDeleteDict = (name: string) => {
+    if (editingDictTarget?.name === name) {
+      setEditingDictTarget(null);
+      setDictRenameDraft('');
+      setDictRenameError('');
+    }
     onUpdateProject((prev) => {
       const nextDicts = { ...prev.data.dictionaries };
       delete nextDicts[name];
@@ -397,6 +468,43 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
         data: { ...prev.data, dictionaries: nextDicts },
       };
     });
+  };
+
+  const handleStartRenameDict = (name: string, source: 'sidebar' | 'header') => {
+    setConfirmDeleteDictName(null);
+    setEditingDictTarget({ name, source });
+    setDictRenameDraft(name);
+    setDictRenameError('');
+  };
+
+  const handleCancelRenameDict = () => {
+    setEditingDictTarget(null);
+    setDictRenameDraft('');
+    setDictRenameError('');
+  };
+
+  const handleCommitRenameDict = (oldName: string) => {
+    const res = renameProjectDictionary(project, oldName, dictRenameDraft);
+    if (!res.ok) {
+      setDictRenameError(res.error || 'Could not rename dictionary.');
+      return;
+    }
+    const nextName = res.newName ?? oldName;
+    if (nextName !== oldName) {
+      onUpdateProject((prev) => {
+        const applied = renameProjectDictionary(prev, oldName, dictRenameDraft);
+        return applied.ok ? applied.project : prev;
+      });
+      setSelectedDict(nextName);
+      setDictNotice(
+        `Renamed dictionary "${oldName}" to "${nextName}"${
+          res.updatedRefs > 0
+            ? ` and updated ${res.updatedRefs} project ${res.updatedRefs === 1 ? 'reference' : 'references'}`
+            : ''
+        }.`,
+      );
+    }
+    handleCancelRenameDict();
   };
 
   const handleAddDictEntry = () => {
@@ -531,6 +639,10 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                       const count = project.data.arrays[name]?.length ?? 0;
                       const selected = name === activeArrayName;
                       const confirming = confirmDeleteArrayName === name;
+                      const isRenaming =
+                        editingArrayTarget?.name === name &&
+                        editingArrayTarget.source === 'sidebar';
+                      const sanitizedPreview = sanitizeIdentifier(arrayRenameDraft);
                       return (
                         <div
                           key={name}
@@ -540,30 +652,107 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedArray(name);
-                                setArrayRowSearch('');
-                                setConfirmDeleteArrayName(null);
-                              }}
-                              className="flex-1 text-left truncate cursor-pointer"
-                            >
-                              <span className="font-mono text-xs">{name}</span>
-                              <span className="ml-2 text-xs text-slate-400 tabular-nums">({count})</span>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Delete array ${name}`}
-                              onClick={() =>
-                                setConfirmDeleteArrayName((cur) => (cur === name ? null : name))
-                              }
-                              className="text-slate-400 hover:text-red-600 p-1 rounded cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
+                          {isRenaming ? (
+                            <div className="space-y-1.5 font-normal">
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  aria-label={`Edit name for array ${name}`}
+                                  data-testid="rename-array-input"
+                                  value={arrayRenameDraft}
+                                  autoFocus
+                                  onChange={(e) => {
+                                    setArrayRenameDraft(e.target.value);
+                                    if (arrayRenameError) setArrayRenameError('');
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleCommitRenameArray(name);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      handleCancelRenameArray();
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 rounded border border-blue-400 dark:border-blue-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Save array name ${name}`}
+                                  data-testid="save-array-rename-btn"
+                                  onClick={() => handleCommitRenameArray(name)}
+                                  className="p-1 rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shrink-0"
+                                  title="Save name"
+                                >
+                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Cancel renaming array ${name}`}
+                                  onClick={handleCancelRenameArray}
+                                  className="p-1 rounded border border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                                  title="Cancel"
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                              {arrayRenameDraft.trim() &&
+                                sanitizedPreview &&
+                                sanitizedPreview !== arrayRenameDraft.trim() && (
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                    Will save as: {sanitizedPreview}
+                                  </p>
+                                )}
+                              {arrayRenameError && (
+                                <p
+                                  role="alert"
+                                  data-testid="rename-array-error"
+                                  className="text-[11px] text-red-600 dark:text-red-400"
+                                >
+                                  {arrayRenameError}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedArray(name);
+                                  setArrayRowSearch('');
+                                  setConfirmDeleteArrayName(null);
+                                }}
+                                className="flex-1 min-w-0 text-left truncate cursor-pointer"
+                              >
+                                <span className="font-mono text-xs">{name}</span>
+                                <span className="ml-2 text-xs text-slate-400 tabular-nums">({count})</span>
+                              </button>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Rename array ${name}`}
+                                  title={`Rename array ${name}`}
+                                  data-testid={`rename-array-btn-${name}`}
+                                  onClick={() => handleStartRenameArray(name, 'sidebar')}
+                                  className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete array ${name}`}
+                                  title={`Delete array ${name}`}
+                                  onClick={() => {
+                                    handleCancelRenameArray();
+                                    setConfirmDeleteArrayName((cur) => (cur === name ? null : name));
+                                  }}
+                                  className="text-slate-400 hover:text-red-600 p-1 rounded cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           {confirming && (
                             <div
                               data-testid="array-delete-confirm"
@@ -633,14 +822,79 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                   <>
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
-                            arrays.{activeArrayName}
-                          </h2>
-                          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                            {activeArrayItems.length} {activeArrayItems.length === 1 ? 'item' : 'items'}
-                          </span>
-                        </div>
+                        {editingArrayTarget?.name === activeArrayName &&
+                        editingArrayTarget.source === 'header' ? (
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-base font-bold text-slate-500 dark:text-slate-400 font-mono">
+                                arrays.
+                              </span>
+                              <input
+                                type="text"
+                                aria-label={`Edit title for array ${activeArrayName}`}
+                                data-testid="rename-array-header-input"
+                                value={arrayRenameDraft}
+                                autoFocus
+                                onChange={(e) => {
+                                  setArrayRenameDraft(e.target.value);
+                                  if (arrayRenameError) setArrayRenameError('');
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleCommitRenameArray(activeArrayName);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    handleCancelRenameArray();
+                                  }
+                                }}
+                                className="rounded-lg border border-blue-400 dark:border-blue-600 bg-white dark:bg-slate-950 px-2.5 py-1 text-sm font-mono font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                              />
+                              <button
+                                type="button"
+                                aria-label="Save array title"
+                                onClick={() => handleCommitRenameArray(activeArrayName)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                              >
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cancel array title edit"
+                                onClick={handleCancelRenameArray}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                Cancel
+                              </button>
+                            </div>
+                            {arrayRenameError && (
+                              <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                                {arrayRenameError}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
+                              arrays.{activeArrayName}
+                            </h2>
+                            <button
+                              type="button"
+                              aria-label={`Edit array title ${activeArrayName}`}
+                              data-testid="rename-array-header-btn"
+                              onClick={() => handleStartRenameArray(activeArrayName, 'header')}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer transition-colors"
+                            >
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                              Rename
+                            </button>
+                            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              {activeArrayItems.length} {activeArrayItems.length === 1 ? 'item' : 'items'}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                           <button
                             type="button"
@@ -1161,6 +1415,10 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                       const entryCount = Object.keys(project.data.dictionaries[name] ?? {}).length;
                       const selected = name === activeDictName;
                       const confirming = confirmDeleteDictName === name;
+                      const isRenaming =
+                        editingDictTarget?.name === name &&
+                        editingDictTarget.source === 'sidebar';
+                      const sanitizedPreview = sanitizeIdentifier(dictRenameDraft);
                       return (
                         <div
                           key={name}
@@ -1170,31 +1428,108 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedDict(name);
-                                setConfirmDeleteDictName(null);
-                              }}
-                              className="flex-1 text-left truncate cursor-pointer"
-                            >
-                              <span className="font-mono text-xs">{name}</span>
-                              <span className="ml-2 text-xs text-slate-400 tabular-nums">
-                                ({entryCount})
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Delete dictionary ${name}`}
-                              onClick={() =>
-                                setConfirmDeleteDictName((cur) => (cur === name ? null : name))
-                              }
-                              className="text-slate-400 hover:text-red-600 p-1 rounded cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
+                          {isRenaming ? (
+                            <div className="space-y-1.5 font-normal">
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  aria-label={`Edit name for dictionary ${name}`}
+                                  data-testid="rename-dict-input"
+                                  value={dictRenameDraft}
+                                  autoFocus
+                                  onChange={(e) => {
+                                    setDictRenameDraft(e.target.value);
+                                    if (dictRenameError) setDictRenameError('');
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleCommitRenameDict(name);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      handleCancelRenameDict();
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 rounded border border-blue-400 dark:border-blue-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Save dictionary name ${name}`}
+                                  data-testid="save-dict-rename-btn"
+                                  onClick={() => handleCommitRenameDict(name)}
+                                  className="p-1 rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shrink-0"
+                                  title="Save name"
+                                >
+                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Cancel renaming dictionary ${name}`}
+                                  onClick={handleCancelRenameDict}
+                                  className="p-1 rounded border border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                                  title="Cancel"
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                              {dictRenameDraft.trim() &&
+                                sanitizedPreview &&
+                                sanitizedPreview !== dictRenameDraft.trim() && (
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                    Will save as: {sanitizedPreview}
+                                  </p>
+                                )}
+                              {dictRenameError && (
+                                <p
+                                  role="alert"
+                                  data-testid="rename-dict-error"
+                                  className="text-[11px] text-red-600 dark:text-red-400"
+                                >
+                                  {dictRenameError}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedDict(name);
+                                  setConfirmDeleteDictName(null);
+                                }}
+                                className="flex-1 min-w-0 text-left truncate cursor-pointer"
+                              >
+                                <span className="font-mono text-xs">{name}</span>
+                                <span className="ml-2 text-xs text-slate-400 tabular-nums">
+                                  ({entryCount})
+                                </span>
+                              </button>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Rename dictionary ${name}`}
+                                  title={`Rename dictionary ${name}`}
+                                  data-testid={`rename-dict-btn-${name}`}
+                                  onClick={() => handleStartRenameDict(name, 'sidebar')}
+                                  className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete dictionary ${name}`}
+                                  title={`Delete dictionary ${name}`}
+                                  onClick={() => {
+                                    handleCancelRenameDict();
+                                    setConfirmDeleteDictName((cur) => (cur === name ? null : name));
+                                  }}
+                                  className="text-slate-400 hover:text-red-600 p-1 rounded cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           {confirming && (
                             <div className="mt-2 pt-2 border-t border-red-200 dark:border-red-900/60 flex items-center justify-between gap-1.5 text-[11px] font-normal">
                               <span className="font-semibold text-red-700 dark:text-red-400">Delete map?</span>
@@ -1255,10 +1590,77 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                 {activeDictName ? (
                   <>
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-                      <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
-                        dictionaries.{activeDictName}
-                      </h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                      {editingDictTarget?.name === activeDictName &&
+                      editingDictTarget.source === 'header' ? (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-base font-bold text-slate-500 dark:text-slate-400 font-mono">
+                              dictionaries.
+                            </span>
+                            <input
+                              type="text"
+                              aria-label={`Edit title for dictionary ${activeDictName}`}
+                              data-testid="rename-dict-header-input"
+                              value={dictRenameDraft}
+                              autoFocus
+                              onChange={(e) => {
+                                setDictRenameDraft(e.target.value);
+                                if (dictRenameError) setDictRenameError('');
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleCommitRenameDict(activeDictName);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  handleCancelRenameDict();
+                                }
+                              }}
+                              className="rounded-lg border border-blue-400 dark:border-blue-600 bg-white dark:bg-slate-950 px-2.5 py-1 text-sm font-mono font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                            />
+                            <button
+                              type="button"
+                              aria-label="Save dictionary title"
+                              onClick={() => handleCommitRenameDict(activeDictName)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Cancel dictionary title edit"
+                              onClick={handleCancelRenameDict}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              Cancel
+                            </button>
+                          </div>
+                          {dictRenameError && (
+                            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                              {dictRenameError}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
+                            dictionaries.{activeDictName}
+                          </h2>
+                          <button
+                            type="button"
+                            aria-label={`Edit dictionary title ${activeDictName}`}
+                            data-testid="rename-dict-header-btn"
+                            onClick={() => handleStartRenameDict(activeDictName, 'header')}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer transition-colors"
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                            Rename
+                          </button>
+                        </div>
+                      )}
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                         Read fields directly with{' '}
                         <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">
                           {`{{dictionaries.${activeDictName}.key}}`}
@@ -1270,6 +1672,20 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                         .
                       </p>
                     </div>
+
+                    {dictNotice && (
+                      <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2">
+                        <span>{dictNotice}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDictNotice('')}
+                          aria-label="Dismiss dictionary notice"
+                          className="text-emerald-600 dark:text-emerald-300 hover:underline font-semibold cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
 
                     {/* Add Entry Form */}
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">

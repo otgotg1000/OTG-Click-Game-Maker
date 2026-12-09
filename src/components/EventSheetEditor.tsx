@@ -17,7 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { EVENT_RECIPES, createEventFromRecipe, type EventRecipeId } from '../engine/eventRecipes';
-import { duplicateEventWithNewIds, moveItemInList } from '../engine/logic';
+import { duplicateEventWithNewIds, getArrayFieldKeys, moveItemInList } from '../engine/logic';
 import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
 import type {
   ConditionOperator,
@@ -78,6 +78,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   set_random_number: 'Set Random Number (Min..Max)',
   weighted_choice: 'Weighted Random Roll / Gacha',
   for_each_array: 'For-Each Array Loop (Update All Items)',
+  update_array_items: 'Update Matching Array Items (by ID or Filter)',
   copy_item_to_array: 'Copy / Transfer Item to Array',
   remove_item_from_array: 'Remove Item from Array',
   set_dict_entry: 'Store Entry in Dictionary',
@@ -296,6 +297,13 @@ export function EventSheetEditor({
                       defaults.itemField = act.itemField || 'stamina';
                       defaults.loopOp = act.loopOp || 'add';
                       defaults.valueExpr = act.valueExpr || '2';
+                    } else if (nextType === 'update_array_items') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.matchField = act.matchField ?? 'id';
+                      defaults.matchValueExpr = act.matchValueExpr ?? '@clickedItem.id';
+                      defaults.itemField = act.itemField || 'groupId';
+                      defaults.loopOp = act.loopOp || 'set';
+                      defaults.valueExpr = act.valueExpr ?? 'my_group';
                     } else if (nextType === 'wait') {
                       defaults.delaySec = act.delaySec ?? 1;
                     } else if (nextType === 'open_modal' || nextType === 'close_modal') {
@@ -691,6 +699,145 @@ export function EventSheetEditor({
                 </div>
               </div>
             )}
+
+            {act.type === 'update_array_items' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const fieldListId = `update-arr-fields-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="update-array-items-editor">
+                  <datalist id={fieldListId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Target Array
+                      </label>
+                      <select
+                        aria-label="Target array to update"
+                        value={chosenArr}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Match Field (Where)
+                      </label>
+                      <input
+                        type="text"
+                        list={fieldListId}
+                        aria-label="Match field"
+                        value={act.matchField ?? ''}
+                        onChange={(e) => updateAction(act.id, { matchField: e.target.value })}
+                        placeholder="id or groupId (blank = all)"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Equals Value
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          aria-label="Match equals value"
+                          value={act.matchValueExpr ?? ''}
+                          onChange={(e) => updateAction(act.id, { matchValueExpr: e.target.value })}
+                          placeholder="@clickedItem.id or my_group"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="template"
+                          includeEventSyntax
+                          ariaLabel="Insert variable or syntax into Match Equals value"
+                          testId="action-insert-match-value-expr"
+                          onInsert={(tok) =>
+                            updateAction(act.id, { matchValueExpr: `${act.matchValueExpr ?? ''}${tok}` })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Field to Update
+                      </label>
+                      <input
+                        type="text"
+                        list={fieldListId}
+                        aria-label="Field to update"
+                        value={act.itemField ?? ''}
+                        onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                        placeholder="e.g. groupId, vocal, popularity"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Operation
+                      </label>
+                      <select
+                        aria-label="Update operation"
+                        value={act.loopOp ?? 'set'}
+                        onChange={(e) =>
+                          updateAction(act.id, { loopOp: e.target.value as 'add' | 'set' | 'multiply' })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="set">Set (=)</option>
+                        <option value="add">Add (+)</option>
+                        <option value="multiply">Multiply (×)</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        New Value / Amount
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          aria-label="New value or amount"
+                          value={act.valueExpr ?? ''}
+                          onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                          placeholder="e.g. my_group or 2"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="template"
+                          includeEventSyntax
+                          ariaLabel="Insert variable or syntax into Update value"
+                          testId="action-insert-update-value-expr"
+                          onInsert={(tok) =>
+                            updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Tip: Recruit a member by setting <code className="font-mono">id = @clickedItem.id</code> →{' '}
+                    <code className="font-mono">Set groupId = my_group</code>, or train only your group with{' '}
+                    <code className="font-mono">groupId = my_group</code> →{' '}
+                    <code className="font-mono">Add vocal + 2</code>.
+                  </p>
+                </div>
+              );
+            })()}
 
             {act.type === 'copy_item_to_array' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
