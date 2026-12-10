@@ -29,6 +29,7 @@ import {
   CARD_LAYOUT_STYLE_OPTIONS,
   duplicateEventWithNewIds,
   getArrayFieldKeys,
+  getMultiArrayFieldKeys,
   moveItemInList,
 } from '../engine/logic';
 import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
@@ -99,6 +100,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   for_each_array: 'For-Each Array Loop (Update All Items)',
   update_array_items: 'Update Matching Array Items (by ID or Filter)',
   sort_array: 'Sort Array (A–Z / Highest / Lowest)',
+  merge_arrays: 'Merge Multiple Arrays into One (Combined Leaderboard)',
   copy_item_to_array: 'Copy / Transfer Item to Array',
   remove_item_from_array: 'Remove Item from Array',
   set_dict_entry: 'Store Entry in Dictionary',
@@ -415,6 +417,15 @@ export function EventSheetEditor({
                       defaults.arrayName = act.arrayName || arrayNames[0] || '';
                       defaults.itemField = act.itemField || 'name';
                       defaults.sortDirection = act.sortDirection || 'asc';
+                    } else if (nextType === 'merge_arrays') {
+                      defaults.sourceArrays =
+                        act.sourceArrays && act.sourceArrays.length > 0
+                          ? act.sourceArrays
+                          : arrayNames.slice(0, 2);
+                      defaults.targetArrayName = act.targetArrayName || 'combined_leaderboard';
+                      defaults.itemField = act.itemField || '';
+                      defaults.sortDirection = act.sortDirection || 'desc';
+                      defaults.preventDuplicates = act.preventDuplicates ?? true;
                     } else if (nextType === 'wait') {
                       defaults.delaySec = act.delaySec ?? 1;
                     } else if (nextType === 'open_modal' || nextType === 'close_modal') {
@@ -1020,6 +1031,120 @@ export function EventSheetEditor({
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Tip: Attach this to a Button (e.g. &quot;Sort A–Z&quot; or &quot;Top Vocal&quot;) to reorder any Data List or Item Grid bound to <code className="font-mono">arrays.{chosenArr || 'members'}</code>.
                   </p>
+                </div>
+              );
+            })()}
+
+            {act.type === 'merge_arrays' && (() => {
+              const selectedSources = (act.sourceArrays ?? []).map((s) => s.replace(/^arrays\./, ''));
+              const mergedFieldKeys =
+                selectedSources.length > 0
+                  ? getMultiArrayFieldKeys(project.data.arrays, selectedSources[0], selectedSources.slice(1))
+                  : [];
+              const mergeFieldListId = `merge-arr-fields-${act.id}`;
+              const mergeTargetListId = `merge-arr-targets-${act.id}`;
+              const toggleSource = (name: string) => {
+                const exists = selectedSources.includes(name);
+                const next = exists
+                  ? selectedSources.filter((s) => s !== name)
+                  : [...selectedSources, name];
+                updateAction(act.id, { sourceArrays: next });
+              };
+              return (
+                <div className="space-y-2.5" data-testid="merge-arrays-editor">
+                  <datalist id={mergeFieldListId}>
+                    {mergedFieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <datalist id={mergeTargetListId}>
+                    {arrayNames.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Source Arrays to Combine
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {arrayNames.map((name) => {
+                        const checked = selectedSources.includes(name);
+                        return (
+                          <label
+                            key={name}
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-mono cursor-pointer transition ${
+                              checked
+                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-400 dark:bg-blue-950/60 dark:text-blue-200 font-semibold'
+                                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSource(name)}
+                              className="h-3.5 w-3.5 accent-blue-600"
+                            />
+                            <span>arrays.{name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Destination Array Name
+                      </label>
+                      <input
+                        type="text"
+                        list={mergeTargetListId}
+                        aria-label="Destination array name"
+                        value={act.targetArrayName ?? ''}
+                        onChange={(e) => updateAction(act.id, { targetArrayName: e.target.value })}
+                        placeholder="e.g. leaderboard"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Sort Combined By (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        list={mergeFieldListId}
+                        aria-label="Merge sort field"
+                        value={act.itemField ?? ''}
+                        onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                        placeholder="e.g. fans, popularity"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Sort Order
+                      </label>
+                      <select
+                        aria-label="Merge sort direction"
+                        value={act.sortDirection ?? 'desc'}
+                        onChange={(e) =>
+                          updateAction(act.id, { sortDirection: e.target.value as 'asc' | 'desc' })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="desc">Descending (High → Low / Z → A)</option>
+                        <option value="asc">Ascending (Low → High / A → Z)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(act.preventDuplicates)}
+                      onChange={(e) => updateAction(act.id, { preventDuplicates: e.target.checked })}
+                      className="h-3.5 w-3.5 accent-blue-600"
+                    />
+                    <span>Skip duplicate IDs when merging</span>
+                  </label>
                 </div>
               );
             })()}

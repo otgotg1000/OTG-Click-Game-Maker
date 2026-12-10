@@ -81,7 +81,9 @@ import {
   normalizeBindPath,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
+  resolveDynamicSelectOptions,
   resolveEffectiveListColumns,
+  resolveMultiArrayRecords,
   resolveGameStageConfig,
   resolveListItemRawImage,
   resolvePathValue,
@@ -2564,7 +2566,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         ? resolvePathValue(normPath, state, project)
         : (localInputValues[widget.id] ?? '');
       const inputId = `rt-${widget.id}`;
-      const resolvedOptions = resolveSelectWidgetOptions(normPath || p.bindPath, p.options, project);
+      const resolvedOptions = resolveDynamicSelectOptions(p, state, project);
       return (
         <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
           {p.fieldLabel && (
@@ -2574,6 +2576,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           )}
           <select
             id={inputId}
+            data-testid="runtime-select"
+            data-options-source={p.optionsDataSource || ''}
             value={String(currentVal ?? '')}
             onChange={(e) => handleInputChange(widget, e.target.value)}
             style={{
@@ -2583,8 +2587,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             }}
             className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
-            {resolvedOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
+            {resolvedOptions.map((opt, optIdx) => (
+              <option key={`${opt.value}-${optIdx}`} value={opt.value}>
                 {opt.label}
               </option>
             ))}
@@ -2624,8 +2628,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     // ---- ITEM / INVENTORY GRID ----
     if (widget.type === 'item_grid') {
-      const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
-      const rawItems: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+      const rawItems: DataRecord[] =
+        p.extraDataSources && p.extraDataSources.length > 0
+          ? resolveMultiArrayRecords(state.data.arrays, p.dataSource, p.extraDataSources)
+          : (() => {
+              const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
+              return Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+            })();
       const filteredItems: DataRecord[] = filterDataListItems(
         rawItems,
         p.filterKey,
@@ -2638,9 +2647,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           ? resolveTemplateString(p.sortByKey, state, project).trim()
           : p.sortByKey.trim()
         : '';
-      const items: DataRecord[] = resolvedGridSortKey
+      const sortedGridItems: DataRecord[] = resolvedGridSortKey
         ? sortArrayRecords(filteredItems, resolvedGridSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
         : filteredItems;
+      const items: DataRecord[] =
+        p.maxItems && p.maxItems > 0 ? sortedGridItems.slice(0, p.maxItems) : sortedGridItems;
       if (items.length === 0) {
         return (
           <div
@@ -2999,8 +3010,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     // ---- UNIVERSAL DATA LIST ----
     if (widget.type === 'data_list') {
-      const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
-      const rawItems: DataRecord[] = Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+      const rawItems: DataRecord[] =
+        p.extraDataSources && p.extraDataSources.length > 0
+          ? resolveMultiArrayRecords(state.data.arrays, p.dataSource, p.extraDataSources)
+          : (() => {
+              const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
+              return Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
+            })();
       const filteredItems: DataRecord[] = filterDataListItems(
         rawItems,
         p.filterKey,
@@ -3013,9 +3029,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           ? resolveTemplateString(p.sortByKey, state, project).trim()
           : p.sortByKey.trim()
         : '';
-      const items: DataRecord[] = resolvedListSortKey
+      const sortedListItems: DataRecord[] = resolvedListSortKey
         ? sortArrayRecords(filteredItems, resolvedListSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
         : filteredItems;
+      const items: DataRecord[] =
+        p.maxItems && p.maxItems > 0 ? sortedListItems.slice(0, p.maxItems) : sortedListItems;
 
       const highlightExpected =
         p.highlightKey && p.highlightEqualsExpr
@@ -4222,11 +4240,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     // ---- UNIVERSAL DATA TABLE ----
     if (widget.type === 'data_table') {
-      const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
-      let rows: DataRecord[] = Array.isArray(rawArr) ? [...(rawArr as DataRecord[])] : [];
+      let rows: DataRecord[] =
+        p.extraDataSources && p.extraDataSources.length > 0
+          ? resolveMultiArrayRecords(state.data.arrays, p.dataSource, p.extraDataSources)
+          : (() => {
+              const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
+              return Array.isArray(rawArr) ? [...(rawArr as DataRecord[])] : [];
+            })();
 
       if (p.sortByKey) {
         rows = sortArrayRecords(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
+      }
+      if (p.maxItems && p.maxItems > 0) {
+        rows = rows.slice(0, p.maxItems);
       }
 
       const cols = p.tableColumns ?? [];

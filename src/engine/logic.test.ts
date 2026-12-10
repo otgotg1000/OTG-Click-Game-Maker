@@ -101,6 +101,11 @@ import {
   toggleItemDetailField,
   buildImageDirectionalFadeCss,
   getDataListAlignLayout,
+  formatSelectArrayItemLabel,
+  getCombinedArraySources,
+  getMultiArrayFieldKeys,
+  resolveDynamicSelectOptions,
+  resolveMultiArrayRecords,
   resolveRadioSegmentedColors,
   triggerAllEvents,
   triggerSceneEvents,
@@ -3610,6 +3615,326 @@ test('v2.25: Segmented Bar Radio Button style helper and HTML5 export parity', (
   assert.ok(html.includes("p.radioStyle === 'segmented'"));
   assert.ok(html.includes('data-radio-style="segmented"'));
   assert.ok(html.includes('class="sc-sr-only"'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
+test('v2.27: Array-powered Dropdown Options composite label formatting, filtering, sorting, and HTML5 export parity', () => {
+  const karina = {
+    id: 'idol_karina',
+    groupAsal: 'aespa',
+    nama: 'Karina',
+    role: 'Leader',
+    rank: 2,
+  };
+  const winter = {
+    id: 'idol_winter',
+    groupAsal: 'aespa',
+    nama: 'Winter',
+    role: 'Lead Vocalist',
+    rank: 1,
+  };
+  const ahyeon = {
+    id: 'idol_ahyeon',
+    groupAsal: 'BABYMONSTER',
+    nama: 'Ahyeon',
+    role: 'Main Vocalist',
+    rank: 3,
+  };
+
+  // 1. Composite label expressions with/without parens, quoted separators, mustache, single field, fallback
+  assert.equal(
+    formatSelectArrayItemLabel(karina, '(arrays.allIdols.groupAsal + arrays.allIdols.nama)', 'allIdols'),
+    'aespa Karina',
+  );
+  assert.equal(
+    formatSelectArrayItemLabel(karina, 'arrays.allIdols.groupAsal + " - " + arrays.allIdols.nama', 'allIdols'),
+    'aespa - Karina',
+  );
+  assert.equal(
+    formatSelectArrayItemLabel(karina, '{{groupAsal}} {{nama}}', 'allIdols'),
+    'aespa Karina',
+  );
+  assert.equal(
+    formatSelectArrayItemLabel(karina, '{{item.groupAsal}} ({{item.role}})', 'allIdols'),
+    'aespa (Leader)',
+  );
+  assert.equal(
+    formatSelectArrayItemLabel(karina, '{{arrays.allIdols.groupAsal}} - {{arrays.allIdols.nama}}', 'allIdols'),
+    'aespa - Karina',
+  );
+  assert.equal(
+    formatSelectArrayItemLabel(karina, 'nama', 'allIdols'),
+    'Karina',
+  );
+  assert.equal(
+    formatSelectArrayItemLabel(karina, '', 'allIdols'),
+    'Karina',
+  );
+
+  // 2. resolveDynamicSelectOptions with placeholder, sorting, filtering, and live runtime state updates
+  const project = createDefaultProject();
+  project.data.arrays.allIdols = [karina, winter, ahyeon];
+  const state = createInitialRuntimeState(project);
+
+  const allOptions = resolveDynamicSelectOptions(
+    {
+      optionsDataSource: 'arrays.allIdols',
+      optionsLabelTemplate: '(arrays.allIdols.groupAsal + arrays.allIdols.nama)',
+      optionsValueField: 'id',
+      optionsPlaceholder: '-- Pilih Member --',
+      optionsSortField: 'nama',
+      optionsSortDirection: 'asc',
+    },
+    state,
+    project,
+  );
+  assert.deepEqual(allOptions, [
+    { label: '-- Pilih Member --', value: '' },
+    { label: 'BABYMONSTER Ahyeon', value: 'idol_ahyeon' },
+    { label: 'aespa Karina', value: 'idol_karina' },
+    { label: 'aespa Winter', value: 'idol_winter' },
+  ]);
+
+  // Filtered by groupAsal == 'aespa'
+  const aespaOnly = resolveDynamicSelectOptions(
+    {
+      optionsDataSource: 'arrays.allIdols',
+      optionsLabelTemplate: '(arrays.allIdols.groupAsal + arrays.allIdols.nama)',
+      optionsValueField: 'id',
+      optionsFilterKey: 'groupAsal',
+      optionsFilterEqualsExpr: 'aespa',
+      optionsSortField: 'rank',
+      optionsSortDirection: 'asc',
+    },
+    state,
+    project,
+  );
+  assert.deepEqual(aespaOnly, [
+    { label: 'aespa Winter', value: 'idol_winter' },
+    { label: 'aespa Karina', value: 'idol_karina' },
+  ]);
+
+  // Reflects live runtime state.data.arrays mutations
+  state.data.arrays.allIdols.push({
+    id: 'idol_giselle',
+    groupAsal: 'aespa',
+    nama: 'Giselle',
+    role: 'Main Rapper',
+    rank: 4,
+  });
+  const afterPush = resolveDynamicSelectOptions(
+    {
+      optionsDataSource: 'arrays.allIdols',
+      optionsLabelTemplate: '(arrays.allIdols.groupAsal + arrays.allIdols.nama)',
+      optionsValueField: 'id',
+      optionsFilterKey: 'groupAsal',
+      optionsFilterEqualsExpr: 'aespa',
+    },
+    state,
+    project,
+  );
+  assert.equal(afterPush.length, 3);
+  assert.equal(afterPush[2].label, 'aespa Giselle');
+  assert.equal(afterPush[2].value, 'idol_giselle');
+
+  // Manual fallback still works when optionsDataSource is empty
+  const manualOptions = resolveDynamicSelectOptions(
+    {
+      options: [
+        { label: 'Choice A', value: 'a' },
+        { label: 'Choice B', value: 'b' },
+      ],
+    },
+    state,
+    project,
+  );
+  assert.deepEqual(manualOptions, [
+    { label: 'Choice A', value: 'a' },
+    { label: 'Choice B', value: 'b' },
+  ]);
+
+  // 3. Standalone HTML5 export parity & script syntax check
+  project.scenes[0].widgets.push({
+    id: 'w_v227_select',
+    type: 'select',
+    name: 'Idol Picker',
+    props: {
+      fieldLabel: 'Pilih Member',
+      bindPath: 'variables.selectedIdolId',
+      optionsDataSource: 'arrays.allIdols',
+      optionsLabelTemplate: '(arrays.allIdols.groupAsal + arrays.allIdols.nama)',
+      optionsValueField: 'id',
+      optionsPlaceholder: '-- Pilih Member --',
+      optionsSortField: 'nama',
+      optionsSortDirection: 'asc',
+    },
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('p.optionsDataSource'));
+  assert.ok(html.includes('formatSelectItemLabel'));
+  assert.ok(html.includes('data-options-source'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
+test('v2.28: Multi-Array combining (girlgroups + boygroups leaderboard), multi-array dropdowns, merge_arrays action, rename syncing, and HTML5 export parity', () => {
+  const project = createDefaultProject();
+  project.data.arrays.girlgroups = [
+    { id: 'gg_aespa', name: 'aespa', agency: 'SM', fans: 950000 },
+    { id: 'gg_babymonster', name: 'BABYMONSTER', agency: 'YG', fans: 720000 },
+  ];
+  project.data.arrays.boygroups = [
+    { id: 'bg_seventeen', name: 'SEVENTEEN', agency: 'PLEDIS', fans: 1100000 },
+    { id: 'bg_riize', name: 'RIIZE', agency: 'SM', fans: 840000 },
+  ];
+
+  // 1. Combined sources, records, field union, and Top-3 combined leaderboard ranking
+  assert.deepEqual(
+    getCombinedArraySources('arrays.girlgroups', ['arrays.boygroups', 'arrays.girlgroups']),
+    ['girlgroups', 'boygroups'],
+  );
+  const combined = resolveMultiArrayRecords(
+    project.data.arrays,
+    'arrays.girlgroups',
+    ['arrays.boygroups'],
+  );
+  assert.equal(combined.length, 4);
+  assert.equal(combined[0]._sourceArray, 'girlgroups');
+  assert.equal(combined[2]._sourceArray, 'boygroups');
+  // Original source records are not mutated
+  assert.equal('_sourceArray' in project.data.arrays.girlgroups[0], false);
+
+  const rankedTop3 = sortArrayRecords(combined, 'fans', 'desc').slice(0, 3);
+  assert.deepEqual(
+    rankedTop3.map((r) => r.name),
+    ['SEVENTEEN', 'aespa', 'RIIZE'],
+  );
+
+  // Union of field keys across arrays with differing extra keys
+  project.data.arrays.boygroups[0].debutYear = 2015;
+  const fieldUnion = getMultiArrayFieldKeys(
+    project.data.arrays,
+    'arrays.girlgroups',
+    ['arrays.boygroups'],
+  );
+  assert.ok(fieldUnion.includes('name'));
+  assert.ok(fieldUnion.includes('fans'));
+  assert.ok(fieldUnion.includes('debutYear'));
+
+  // 2. Multi-array Dropdown options with composite labels + descending sort
+  const state = createInitialRuntimeState(project);
+  const dropdownOpts = resolveDynamicSelectOptions(
+    {
+      optionsDataSource: 'arrays.girlgroups',
+      optionsExtraDataSources: ['arrays.boygroups'],
+      optionsLabelTemplate: '{{agency}} {{name}}',
+      optionsValueField: 'id',
+      optionsSortField: 'fans',
+      optionsSortDirection: 'desc',
+    },
+    state,
+    project,
+  );
+  assert.deepEqual(dropdownOpts, [
+    { label: 'PLEDIS SEVENTEEN', value: 'bg_seventeen' },
+    { label: 'SM aespa', value: 'gg_aespa' },
+    { label: 'SM RIIZE', value: 'bg_riize' },
+    { label: 'YG BABYMONSTER', value: 'gg_babymonster' },
+  ]);
+
+  // 3. Event Sheet merge_arrays action builds sorted combined array & skips duplicate IDs
+  state.data.arrays.boygroups.push({ id: 'gg_aespa', name: 'aespa DUP', agency: 'SM', fans: 10 });
+  const mergeResult = executeEventActions(
+    [
+      {
+        id: 'act_merge_lb',
+        type: 'merge_arrays',
+        sourceArrays: ['girlgroups', 'boygroups'],
+        targetArrayName: 'overallLeaderboard',
+        itemField: 'fans',
+        sortDirection: 'desc',
+        preventDuplicates: true,
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  const mergedArr = mergeResult.nextState.data.arrays.overallLeaderboard;
+  assert.equal(mergedArr.length, 4);
+  assert.deepEqual(
+    mergedArr.map((r) => r.name),
+    ['SEVENTEEN', 'aespa', 'RIIZE', 'BABYMONSTER'],
+  );
+
+  // 4. Reference-safe renameProjectArray updates extraDataSources, optionsExtraDataSources, and merge_arrays
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_v228_multi_list',
+      type: 'data_list',
+      name: 'Combined Leaderboard',
+      props: {
+        dataSource: 'arrays.girlgroups',
+        extraDataSources: ['arrays.boygroups'],
+        sortByKey: 'fans',
+        sortDirection: 'desc',
+        maxItems: 3,
+      },
+    },
+    {
+      id: 'w_v228_multi_select',
+      type: 'select',
+      name: 'All Groups Picker',
+      props: {
+        optionsDataSource: 'arrays.girlgroups',
+        optionsExtraDataSources: ['arrays.boygroups'],
+        optionsLabelTemplate: '{{agency}} {{name}}',
+      },
+    },
+  );
+  project.scenes[0].events.push({
+    id: 'ev_v228_merge',
+    name: 'Build Leaderboard',
+    enabled: true,
+    trigger: { type: 'on_scene_start' },
+    conditions: [],
+    actions: [
+      {
+        id: 'act_v228_merge',
+        type: 'merge_arrays',
+        sourceArrays: ['girlgroups', 'boygroups'],
+        targetArrayName: 'overallLeaderboard',
+        itemField: 'fans',
+        sortDirection: 'desc',
+        preventDuplicates: true,
+      },
+    ],
+  });
+
+  const renamedRes = renameProjectArray(project, 'boygroups', 'boyGroupsAll');
+  assert.equal(renamedRes.ok, true);
+  const listAfterRename = renamedRes.project.scenes[0].widgets.find((w) => w.id === 'w_v228_multi_list');
+  const selectAfterRename = renamedRes.project.scenes[0].widgets.find((w) => w.id === 'w_v228_multi_select');
+  const mergeActAfterRename = renamedRes.project.scenes[0].events.find((e) => e.id === 'ev_v228_merge')?.actions[0];
+  assert.deepEqual(listAfterRename?.props.extraDataSources, ['arrays.boyGroupsAll']);
+  assert.deepEqual(selectAfterRename?.props.optionsExtraDataSources, ['arrays.boyGroupsAll']);
+  assert.deepEqual(mergeActAfterRename?.sourceArrays, ['girlgroups', 'boyGroupsAll']);
+
+  // 5. Standalone HTML5 export parity & script syntax check
+  const html = generateStandaloneHtml(renamedRes.project);
+  assert.ok(html.includes('function resolveMultiArray(primary, extras, dedup)'));
+  assert.ok(html.includes("if (a.type === 'merge_arrays')"));
+  assert.ok(html.includes('p.extraDataSources'));
+  assert.ok(html.includes('p.optionsExtraDataSources'));
+  assert.ok(html.includes('p.maxItems'));
 
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');

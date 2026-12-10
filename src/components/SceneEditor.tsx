@@ -57,6 +57,7 @@ import {
   getButtonShapeRadius,
   getButtonSizeClasses,
   getCardTextAlignStyles,
+  getCombinedArraySources,
   getDataListAlignLayout,
   getFontSizeScale,
   getGameScreenFrameConfig,
@@ -67,14 +68,17 @@ import {
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getMultiArrayFieldKeys,
   getProfileCardDetailItems,
   getRowCornerRadiusCss,
   HOVER_ANIMATION_OPTIONS,
   isDarkGameTheme,
   isGlassTheme,
   moveItemInList,
+  resolveMultiArrayRecords,
   parseItemDetailFields,
   resolveCardSurfaceColors,
+  resolveDynamicSelectOptions,
   resolveEffectiveListColumns,
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
@@ -1024,17 +1028,18 @@ export function SceneEditor({
       }
 
       if (w.type === 'item_grid') {
-        const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
         const isPortraitCard = p.itemLayout === 'portrait_card';
         const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
         const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
         const isPhotoBars = isWidePhotoBars || isTallPosterBars;
-        const rawListRows = project.data.arrays[rawSrcName] ?? [];
+        const rawListRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
         const sortedPreviewRows = p.sortByKey
           ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
           : rawListRows;
+        const limitedPreviewRows =
+          p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
         const gridCols = Math.max(1, Math.min(6, p.itemColumns ?? p.columns ?? 4));
-        const sampleRows = sortedPreviewRows.slice(0, isPortraitCard || isPhotoBars ? Math.max(gridCols, 3) : 3);
+        const sampleRows = limitedPreviewRows.slice(0, isPortraitCard || isPhotoBars ? Math.max(gridCols, 3) : 3);
         const gDims = getImageDisplayDimensions(
           p.imageOrientation,
           'grid',
@@ -1558,7 +1563,31 @@ export function SceneEditor({
         );
       }
 
-      if (w.type === 'input' || w.type === 'date_input' || w.type === 'select' || w.type === 'slider') {
+      if (w.type === 'select') {
+        const previewOpts = resolveDynamicSelectOptions(p, undefined, project);
+        const firstLabel = previewOpts[0]?.label || (p.optionsDataSource ? 'No items in array' : 'Select option...');
+        return (
+          <div className="space-y-1 rounded p-1" style={customStyle}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold">{p.fieldLabel || w.name}</span>
+              {p.optionsDataSource && (
+                <span className="text-[10px] font-mono text-blue-600 dark:text-blue-400 truncate">
+                  {p.optionsDataSource} ({previewOpts.length})
+                </span>
+              )}
+            </div>
+            <div
+              data-testid="canvas-select-preview"
+              className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2"
+            >
+              <span className="truncate">{firstLabel}</span>
+              <ChevronDown className="h-3.5 w-3.5 opacity-55 shrink-0" aria-hidden="true" />
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'input' || w.type === 'date_input' || w.type === 'slider') {
         return (
           <div className="space-y-1 rounded p-1" style={customStyle}>
             <div className="text-[11px] font-semibold">{p.fieldLabel || w.name}</div>
@@ -1602,11 +1631,13 @@ export function SceneEditor({
             ? `, ${p.rounded === 'full' ? 'circle' : p.rounded === 'none' ? 'sharp' : 'rounded'}`
             : '';
         const fitNote = p.imageFit === 'contain' ? ', contain' : '';
-        const rawSrcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
-        const rawListRows = project.data.arrays[rawSrcName] ?? [];
+        const combinedSources = getCombinedArraySources(p.dataSource, p.extraDataSources);
+        const rawListRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
         const sortedPreviewRows = p.sortByKey
           ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
           : rawListRows;
+        const limitedPreviewRows =
+          p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
         const listCols = resolveEffectiveListColumns(
           p.itemLayout,
           p.itemColumns ?? p.columns,
@@ -1614,7 +1645,7 @@ export function SceneEditor({
           undefined,
           6,
         );
-        const sampleRows = sortedPreviewRows.slice(
+        const sampleRows = limitedPreviewRows.slice(
           0,
           isPortraitCard || isPhotoBars
             ? Math.max(listCols, 3)
@@ -1666,7 +1697,13 @@ export function SceneEditor({
             style={customStyle}
           >
             <div>
-              <div className="font-semibold">Data List → {p.dataSource || 'arrays.items'}</div>
+              <div className="font-semibold">
+                Data List →{' '}
+                {combinedSources.length > 0
+                  ? combinedSources.map((s) => `arrays.${s}`).join(' + ')
+                  : p.dataSource || 'arrays.items'}
+                {p.maxItems && p.maxItems > 0 ? ` · Top ${p.maxItems}` : ''}
+              </div>
               <div className="mt-0.5 opacity-80">
                 Renders each item ({layoutLabel} · {listCols} {listCols === 1 ? 'col' : 'cols'}
                 {p.dataListAlign && p.dataListAlign !== 'left' ? ` · Align ${p.dataListAlign}` : ''})
@@ -2293,9 +2330,16 @@ export function SceneEditor({
       }
 
       if (w.type === 'data_table') {
+        const tableSources = getCombinedArraySources(p.dataSource, p.extraDataSources);
         return (
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400" style={customStyle}>
-            <div className="font-semibold">Data Table → {p.dataSource || 'arrays.leaderboard'}</div>
+            <div className="font-semibold">
+              Data Table →{' '}
+              {tableSources.length > 0
+                ? tableSources.map((s) => `arrays.${s}`).join(' + ')
+                : p.dataSource || 'arrays.leaderboard'}
+              {p.maxItems && p.maxItems > 0 ? ` · Top ${p.maxItems}` : ''}
+            </div>
             <div className="mt-0.5 opacity-80">{(p.tableColumns ?? []).map((c) => c.label).join(' · ') || 'Configurable columns'}</div>
           </div>
         );
@@ -6486,7 +6530,413 @@ export function SceneEditor({
                       </div>
                     )}
 
-                    {(selectedWidget.type === 'radio_group' || selectedWidget.type === 'select') && (
+                    {selectedWidget.type === 'select' && (() => {
+                      const arrayNames = Object.keys(project.data.arrays ?? {});
+                      const activeSource = (selectedWidget.props.optionsDataSource ?? '').trim();
+                      const activeExtraSources = selectedWidget.props.optionsExtraDataSources ?? [];
+                      const activeArrName = activeSource.startsWith('arrays.')
+                        ? activeSource.slice(7)
+                        : activeSource;
+                      const fieldKeys = activeArrName
+                        ? getMultiArrayFieldKeys(project.data.arrays ?? {}, activeSource, activeExtraSources)
+                        : [];
+                      const previewOptions = activeSource
+                        ? resolveDynamicSelectOptions(selectedWidget.props, undefined, project)
+                        : [];
+
+                      const handleAppendFieldToTemplate = (field: string) => {
+                        const cur = (selectedWidget.props.optionsLabelTemplate ?? '').trim();
+                        const token = `arrays.${activeArrName}.${field}`;
+                        let nextTpl = token;
+                        if (cur) {
+                          if (cur.includes('{{')) {
+                            nextTpl = `${cur} {{${field}}}`;
+                          } else {
+                            const stripped =
+                              cur.startsWith('(') && cur.endsWith(')')
+                                ? cur.slice(1, -1).trim()
+                                : cur;
+                            nextTpl = `(${stripped} + ${token})`;
+                          }
+                        }
+                        updateSelectedWidget((w) => ({
+                          ...w,
+                          props: { ...w.props, optionsLabelTemplate: nextTpl },
+                        }));
+                      };
+
+                      const handleToggleExtraSelectArray = (arrKey: string) => {
+                        const fullKey = `arrays.${arrKey}`;
+                        updateSelectedWidget((w) => {
+                          const existing = (w.props.optionsExtraDataSources ?? []).map((s) =>
+                            s.startsWith('arrays.') ? s : `arrays.${s}`,
+                          );
+                          const has = existing.includes(fullKey);
+                          const next = has
+                            ? existing.filter((s) => s !== fullKey)
+                            : [...existing, fullKey];
+                          return {
+                            ...w,
+                            props: {
+                              ...w.props,
+                              optionsExtraDataSources: next.length > 0 ? next : undefined,
+                            },
+                          };
+                        });
+                      };
+
+                      return (
+                        <div className={INSPECTOR_SECTION_WRAP}>
+                          <span className={INSPECTOR_SECTION_HEADING}>
+                            Options Source (Manual or Array)
+                          </span>
+                          <div>
+                            <label
+                              htmlFor="insp-select-options-source"
+                              className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                            >
+                              Load Choices From
+                            </label>
+                            <select
+                              id="insp-select-options-source"
+                              data-testid="insp-select-options-source"
+                              value={activeSource}
+                              onChange={(e) => {
+                                const nextSrc = e.target.value;
+                                const nextArr = nextSrc.startsWith('arrays.') ? nextSrc.slice(7) : '';
+                                const nextKeys = nextArr
+                                  ? getArrayFieldKeys(project.data.arrays ?? {}, nextArr)
+                                  : [];
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    optionsDataSource: nextSrc || undefined,
+                                    optionsExtraDataSources: nextSrc
+                                      ? (w.props.optionsExtraDataSources ?? []).filter(
+                                          (s) => s.replace(/^arrays\./, '') !== nextArr,
+                                        )
+                                      : undefined,
+                                    ...(nextSrc && !w.props.optionsValueField
+                                      ? { optionsValueField: nextKeys.includes('id') ? 'id' : (nextKeys[0] ?? 'id') }
+                                      : {}),
+                                  },
+                                }));
+                              }}
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                            >
+                              <option value="">Manual Static Options</option>
+                              {arrayNames.map((arrKey) => (
+                                <option key={arrKey} value={`arrays.${arrKey}`}>
+                                  Array: arrays.{arrKey} ({(project.data.arrays[arrKey] ?? []).length} items)
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {activeSource && arrayNames.filter((k) => k !== activeArrName).length > 0 && (
+                            <div
+                              data-testid="insp-select-extra-arrays"
+                              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5 space-y-1.5"
+                            >
+                              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                Combine Additional Arrays (Multi-Array)
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {arrayNames
+                                  .filter((k) => k !== activeArrName)
+                                  .map((arrKey) => {
+                                    const checked = activeExtraSources.some(
+                                      (s) => s.replace(/^arrays\./, '') === arrKey,
+                                    );
+                                    return (
+                                      <label
+                                        key={arrKey}
+                                        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-mono cursor-pointer transition ${
+                                          checked
+                                            ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-400 dark:bg-blue-950/60 dark:text-blue-200 font-semibold'
+                                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() => handleToggleExtraSelectArray(arrKey)}
+                                          className="h-3 w-3 accent-blue-600"
+                                        />
+                                        <span>arrays.{arrKey}</span>
+                                        <span className="text-[10px] opacity-70">
+                                          ({(project.data.arrays[arrKey] ?? []).length})
+                                        </span>
+                                      </label>
+                                    );
+                                  })}
+                              </div>
+                            </div>
+                          )}
+
+                          {activeSource && (
+                            <div className="space-y-2.5 pt-1">
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label
+                                    htmlFor="insp-select-label-template"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300"
+                                  >
+                                    Display Label Format
+                                  </label>
+                                  {selectedWidget.props.optionsLabelTemplate && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, optionsLabelTemplate: '' },
+                                        }))
+                                      }
+                                      className="text-[10px] font-semibold text-slate-500 hover:text-red-500 cursor-pointer"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  id="insp-select-label-template"
+                                  data-testid="insp-select-label-template"
+                                  type="text"
+                                  value={selectedWidget.props.optionsLabelTemplate ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, optionsLabelTemplate: e.target.value },
+                                    }))
+                                  }
+                                  placeholder={`(arrays.${activeArrName}.${fieldKeys[0] ?? 'group'} + arrays.${activeArrName}.${fieldKeys[1] ?? 'name'})`}
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                                />
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
+                                  Combine fields like{' '}
+                                  <code className="font-mono">(arrays.{activeArrName}.group + arrays.{activeArrName}.name)</code>{' '}
+                                  or <code className="font-mono">{'{{group}} {{name}}'}</code>.
+                                </p>
+                                {fieldKeys.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 mt-1.5" data-testid="insp-select-field-chips">
+                                    {fieldKeys
+                                      .filter((k) => !/photo|image|avatar|banner|portrait/i.test(k))
+                                      .slice(0, 12)
+                                      .map((fk) => (
+                                        <button
+                                          key={fk}
+                                          type="button"
+                                          data-testid={`insp-select-chip-${fk}`}
+                                          onClick={() => handleAppendFieldToTemplate(fk)}
+                                          className="px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-300 text-[10px] font-mono cursor-pointer transition-colors"
+                                          title={`Append arrays.${activeArrName}.${fk}`}
+                                        >
+                                          + {fk}
+                                        </button>
+                                      ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor="insp-select-value-field"
+                                  className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                >
+                                  Saved Value Field
+                                </label>
+                                <select
+                                  id="insp-select-value-field"
+                                  data-testid="insp-select-value-field"
+                                  value={selectedWidget.props.optionsValueField ?? 'id'}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, optionsValueField: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                                >
+                                  <option value="id">id (Unique Row ID)</option>
+                                  {fieldKeys
+                                    .filter((k) => k !== 'id')
+                                    .map((fk) => (
+                                      <option key={fk} value={fk}>
+                                        {fk}
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor="insp-select-placeholder"
+                                  className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                >
+                                  Empty Placeholder Option (Optional)
+                                </label>
+                                <input
+                                  id="insp-select-placeholder"
+                                  data-testid="insp-select-placeholder"
+                                  type="text"
+                                  value={selectedWidget.props.optionsPlaceholder ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, optionsPlaceholder: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="e.g. -- Choose an item --"
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <div>
+                                  <label
+                                    htmlFor="insp-select-sort-field"
+                                    className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Sort By (Optional)
+                                  </label>
+                                  <select
+                                    id="insp-select-sort-field"
+                                    value={selectedWidget.props.optionsSortField ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, optionsSortField: e.target.value || undefined },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                                  >
+                                    <option value="">Default Order</option>
+                                    {fieldKeys.map((fk) => (
+                                      <option key={fk} value={fk}>
+                                        {fk}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-select-sort-dir"
+                                    className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Direction
+                                  </label>
+                                  <select
+                                    id="insp-select-sort-dir"
+                                    value={selectedWidget.props.optionsSortDirection ?? 'asc'}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          optionsSortDirection: e.target.value as 'asc' | 'desc',
+                                        },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                                  >
+                                    <option value="asc">A → Z / Low → High</option>
+                                    <option value="desc">Z → A / High → Low</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <div>
+                                  <label
+                                    htmlFor="insp-select-filter-key"
+                                    className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Filter Field (Optional)
+                                  </label>
+                                  <select
+                                    id="insp-select-filter-key"
+                                    value={selectedWidget.props.optionsFilterKey ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, optionsFilterKey: e.target.value || undefined },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                                  >
+                                    <option value="">No Filter</option>
+                                    {fieldKeys.map((fk) => (
+                                      <option key={fk} value={fk}>
+                                        {fk}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-select-filter-eq"
+                                    className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Must Equal
+                                  </label>
+                                  <input
+                                    id="insp-select-filter-eq"
+                                    type="text"
+                                    value={selectedWidget.props.optionsFilterEqualsExpr ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, optionsFilterEqualsExpr: e.target.value },
+                                      }))
+                                    }
+                                    placeholder="{{variables.groupId}}"
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                                  />
+                                </div>
+                              </div>
+
+                              <div
+                                data-testid="insp-select-options-preview"
+                                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 space-y-1"
+                              >
+                                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                  Live Dropdown Preview ({previewOptions.length} options)
+                                </div>
+                                {previewOptions.length === 0 ? (
+                                  <div className="text-[11px] text-slate-500">No items match yet.</div>
+                                ) : (
+                                  <div className="space-y-0.5">
+                                    {previewOptions.slice(0, 4).map((po, i) => (
+                                      <div
+                                        key={`${po.value}-${i}`}
+                                        className="flex items-center justify-between gap-2 text-[11px]"
+                                      >
+                                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                          {po.label}
+                                        </span>
+                                        <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                          → {po.value || '""'}
+                                        </span>
+                                      </div>
+                                    ))}
+                                    {previewOptions.length > 4 && (
+                                      <div className="text-[10px] text-slate-400">
+                                        +{previewOptions.length - 4} more…
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {(selectedWidget.type === 'radio_group' ||
+                      (selectedWidget.type === 'select' && !selectedWidget.props.optionsDataSource)) && (
                       <div className={INSPECTOR_SECTION_WRAP}>
                         <div className="flex items-center justify-between">
                           <span className={INSPECTOR_SECTION_HEADING}>
@@ -6829,11 +7279,52 @@ export function SceneEditor({
                 {(selectedWidget.type === 'data_list' ||
                   selectedWidget.type === 'data_table' ||
                   selectedWidget.type === 'item_grid') && (() => {
-                  const boundFieldKeys = getArrayFieldKeys(
-                    project.data.arrays,
-                    selectedWidget.props.dataSource,
+                  const rawPrimaryClean = (selectedWidget.props.dataSource ?? '').replace(/^arrays\./, '').trim();
+                  const primarySourceClean =
+                    rawPrimaryClean && arrayNames.includes(rawPrimaryClean)
+                      ? rawPrimaryClean
+                      : (arrayNames[0] ?? rawPrimaryClean);
+                  const effectivePrimaryValue = primarySourceClean
+                    ? `arrays.${primarySourceClean}`
+                    : (selectedWidget.props.dataSource ?? '');
+                  const extraListSources = (selectedWidget.props.extraDataSources ?? []).filter(
+                    (s) => s.replace(/^arrays\./, '').trim() !== primarySourceClean,
                   );
-                  const nonIdFieldKeys = boundFieldKeys.filter((k) => k !== 'id');
+                  const combinedListSources = getCombinedArraySources(
+                    effectivePrimaryValue,
+                    extraListSources,
+                  );
+                  const boundFieldKeys = getMultiArrayFieldKeys(
+                    project.data.arrays,
+                    effectivePrimaryValue,
+                    extraListSources,
+                  );
+                  const nonIdFieldKeys = [
+                    ...boundFieldKeys.filter((k) => k !== 'id'),
+                    ...(combinedListSources.length > 1 && !boundFieldKeys.includes('_sourceArray')
+                      ? ['_sourceArray']
+                      : []),
+                  ];
+                  const toggleExtraListArray = (arrKey: string) => {
+                    const fullKey = `arrays.${arrKey}`;
+                    updateSelectedWidget((w) => {
+                      const existing = (w.props.extraDataSources ?? [])
+                        .map((s) => (s.startsWith('arrays.') ? s : `arrays.${s}`))
+                        .filter((s) => s.replace(/^arrays\./, '').trim() !== primarySourceClean);
+                      const has = existing.includes(fullKey);
+                      const next = has
+                        ? existing.filter((s) => s !== fullKey)
+                        : [...existing, fullKey];
+                      return {
+                        ...w,
+                        props: {
+                          ...w.props,
+                          dataSource: effectivePrimaryValue || w.props.dataSource,
+                          extraDataSources: next.length > 0 ? next : undefined,
+                        },
+                      };
+                    });
+                  };
                   return (
                     <div className={INSPECTOR_SECTION_WRAP}>
                       <div className={INSPECTOR_SECTION_HEADING}>Data Source &amp; Card Display</div>
@@ -6846,19 +7337,167 @@ export function SceneEditor({
                         </label>
                         <select
                           id="insp-list-datasource"
-                          value={selectedWidget.props.dataSource ?? ''}
-                          onChange={(e) =>
-                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, dataSource: e.target.value } }))
-                          }
+                          data-testid="insp-list-datasource"
+                          value={effectivePrimaryValue}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            const nextClean = nextVal.replace(/^arrays\./, '').trim();
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                dataSource: nextVal,
+                                extraDataSources: (w.props.extraDataSources ?? []).filter(
+                                  (s) => s.replace(/^arrays\./, '').trim() !== nextClean,
+                                ),
+                              },
+                            }));
+                          }}
                           className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
                         >
                           {arrayNames.map((n) => (
                             <option key={n} value={`arrays.${n}`}>
-                              arrays.{n}
+                              arrays.{n} ({(project.data.arrays[n] ?? []).length})
                             </option>
                           ))}
                         </select>
                       </div>
+
+                      {arrayNames.filter((n) => n !== primarySourceClean).length > 0 && (
+                        <div
+                          data-testid="insp-list-extra-arrays"
+                          className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                              Combine Additional Arrays (Multi-Array)
+                            </span>
+                            {combinedListSources.length > 1 && (
+                              <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                                {combinedListSources.length} arrays merged
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {arrayNames
+                              .filter((n) => n !== primarySourceClean)
+                              .map((arrKey) => {
+                                const checked = extraListSources.some(
+                                  (s) => s.replace(/^arrays\./, '').trim() === arrKey,
+                                );
+                                return (
+                                  <label
+                                    key={arrKey}
+                                    data-testid={`insp-extra-array-${arrKey}`}
+                                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-mono cursor-pointer transition ${
+                                      checked
+                                        ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-400 dark:bg-blue-950/60 dark:text-blue-200 font-semibold'
+                                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleExtraListArray(arrKey)}
+                                      className="h-3 w-3 accent-blue-600"
+                                    />
+                                    <span>arrays.{arrKey}</span>
+                                    <span className="text-[10px] opacity-70">
+                                      ({(project.data.arrays[arrKey] ?? []).length})
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                          </div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                            Merge multiple arrays (e.g. <code className="font-mono">girlgroups</code> +{' '}
+                            <code className="font-mono">boygroups</code>) live into one Leaderboard. Set{' '}
+                            <strong>Sort Items By Field</strong> + <strong>High → Low</strong> below to rank all combined items together.
+                          </p>
+                        </div>
+                      )}
+
+                      {selectedWidget.type === 'data_table' && (
+                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-2.5">
+                          <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Leaderboard Sort &amp; Top-N Limit
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label
+                                htmlFor="insp-table-sort-key"
+                                className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                              >
+                                Sort By Field
+                              </label>
+                              <input
+                                id="insp-table-sort-key"
+                                type="text"
+                                placeholder="e.g. fans, score"
+                                value={selectedWidget.props.sortByKey ?? ''}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: {
+                                      ...w.props,
+                                      sortByKey: e.target.value,
+                                      sortDirection: w.props.sortDirection ?? 'desc',
+                                    },
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="insp-table-sort-dir"
+                                className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                              >
+                                Direction
+                              </label>
+                              <select
+                                id="insp-table-sort-dir"
+                                value={selectedWidget.props.sortDirection ?? 'desc'}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, sortDirection: e.target.value as 'asc' | 'desc' },
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                              >
+                                <option value="desc">High → Low / Z → A</option>
+                                <option value="asc">Low → High / A → Z</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="insp-table-max-items"
+                              className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                            >
+                              Max Rows / Top N Limit (Optional)
+                            </label>
+                            <input
+                              id="insp-table-max-items"
+                              data-testid="insp-list-max-items"
+                              type="number"
+                              min={0}
+                              placeholder="All rows (leave blank or 0)"
+                              value={selectedWidget.props.maxItems ?? ''}
+                              onChange={(e) => {
+                                const n = Number(e.target.value);
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, maxItems: n > 0 ? Math.floor(n) : undefined },
+                                }));
+                              }}
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs tabular-nums"
+                            />
+                          </div>
+                        </div>
+                      )}
+
                       {(selectedWidget.type === 'data_list' || selectedWidget.type === 'item_grid') && (
                         <>
                           {nonIdFieldKeys.length > 0 && (
@@ -8017,6 +8656,30 @@ export function SceneEditor({
                                   <option value="desc">Z → A / High → Low</option>
                                 </select>
                               </div>
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="insp-list-max-items"
+                                className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                              >
+                                Max Items / Top N Limit (Optional)
+                              </label>
+                              <input
+                                id="insp-list-max-items"
+                                data-testid="insp-list-max-items"
+                                type="number"
+                                min={0}
+                                placeholder="Show all items (e.g. enter 10 for Top 10)"
+                                value={selectedWidget.props.maxItems ?? ''}
+                                onChange={(e) => {
+                                  const n = Number(e.target.value);
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, maxItems: n > 0 ? Math.floor(n) : undefined },
+                                  }));
+                                }}
+                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs tabular-nums"
+                              />
                             </div>
                             <p className="text-[10px] text-slate-500 dark:text-slate-400">
                               Leave blank if you sort dynamically with <strong>Sort Array</strong> buttons in the Event Sheet.

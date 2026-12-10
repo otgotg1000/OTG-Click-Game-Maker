@@ -1592,6 +1592,14 @@ function summarizeAction(action: EventAction): string {
       return `Update arrays.${action.arrayName ?? '?'} where ${action.matchField || 'all'}=${action.matchValueExpr ?? '*'} (${action.itemField ?? 'field'})`;
     case 'sort_array':
       return `Sort arrays.${action.arrayName ?? '?'} by ${action.itemField ?? 'name'} (${action.sortDirection === 'desc' ? 'Z→A / High→Low' : 'A→Z / Low→High'})`;
+    case 'merge_arrays': {
+      const sources = (action.sourceArrays ?? []).filter(Boolean).map((s) => `arrays.${s.replace(/^arrays\./, '')}`);
+      const target = action.targetArrayName ? `arrays.${action.targetArrayName.replace(/^arrays\./, '')}` : 'arrays.?';
+      const sortSuffix = action.itemField
+        ? ` sorted by ${action.itemField} (${action.sortDirection === 'desc' ? 'High→Low' : 'Low→High'})`
+        : '';
+      return `Merge [${sources.join(' + ') || 'none'}] → ${target}${sortSuffix}`;
+    }
     case 'open_modal':
       return `Open Modal ${action.targetWidgetId ?? ''}`;
     case 'close_modal':
@@ -1992,6 +2000,40 @@ export function executeEventActions(
             arrays: {
               ...nextState.data.arrays,
               [arrName]: sorted,
+            },
+          },
+        };
+        break;
+      }
+
+      case 'merge_arrays': {
+        const targetRaw = (action.targetArrayName ?? action.arrayName ?? '').trim();
+        const targetName = targetRaw.replace(/^arrays\./, '');
+        const sources = (action.sourceArrays ?? [])
+          .map((s) => String(s ?? '').trim().replace(/^arrays\./, ''))
+          .filter(Boolean);
+        if (!targetName || sources.length === 0) break;
+
+        let merged = resolveMultiArrayRecords(
+          nextState.data.arrays,
+          sources[0],
+          sources.slice(1),
+          Boolean(action.preventDuplicates),
+        ).map((item) => JSON.parse(JSON.stringify(item)) as DataRecord);
+
+        const sortField = (action.itemField ?? '').trim();
+        if (sortField && merged.length > 1) {
+          const dir = action.sortDirection === 'desc' ? 'desc' : 'asc';
+          merged = sortArrayRecords(merged, sortField, dir);
+        }
+
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [targetName]: merged,
             },
           },
         };
@@ -2931,15 +2973,102 @@ export function getArrayFieldKeys(
   arrays: Record<string, DataRecord[]>,
   dataSource?: string,
 ): string[] {
-  if (!dataSource) return [];
-  const cleanName = dataSource.trim().replace(/^arrays\./, '');
-  const rows = arrays[cleanName];
-  if (!Array.isArray(rows) || rows.length === 0) return [];
+  return getMultiArrayFieldKeys(arrays, dataSource);
+}
+
+/** Normalizes 'arrays.girlgroups' or 'girlgroups' into 'girlgroups'. */
+export function normalizeArraySourceName(source?: string): string {
+  return (source ?? '').trim().replace(/^arrays\./, '');
+}
+
+/** Returns a deduplicated ordered list of clean array names from primary + optional extra sources. */
+export function getCombinedArraySources(
+  primary?: string,
+  extras?: string[],
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw?: string) => {
+    const clean = normalizeArraySourceName(raw);
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push(clean);
+  };
+  push(primary);
+  if (Array.isArray(extras)) {
+    for (const ex of extras) push(ex);
+  }
+  return out;
+}
+
+/**
+ * Combines records from one or more arrays (Multi-Array Data List, Data Table, Dropdown, or Merge Action).
+ * When 2+ arrays are combined, each item receives a non-destructive `_sourceArray` tag (unless already present)
+ * so authors can optionally display or filter by origin array without mutating the original source arrays.
+ */
+export function resolveMultiArrayRecords(
+  arrays: Record<string, DataRecord[]> | undefined,
+  primary?: string,
+  extras?: string[],
+  deduplicateById = false,
+): DataRecord[] {
+  if (!arrays) return [];
+  const sourceNames = getCombinedArraySources(primary, extras);
+  if (sourceNames.length === 0) return [];
+  if (sourceNames.length === 1) {
+    const single = arrays[sourceNames[0]];
+    if (!Array.isArray(single)) return [];
+    if (!deduplicateById) return single;
+    const seenIds = new Set<string>();
+    return single.filter((row) => {
+      if (!row || typeof row !== 'object') return false;
+      const idKey = row.id != null ? String(row.id) : '';
+      if (!idKey) return true;
+      if (seenIds.has(idKey)) return false;
+      seenIds.add(idKey);
+      return true;
+    });
+  }
+
+  const combined: DataRecord[] = [];
+  const seenIds = new Set<string>();
+  for (const arrName of sourceNames) {
+    const rows = arrays[arrName];
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      if (deduplicateById && row.id != null && String(row.id) !== '') {
+        const idKey = String(row.id);
+        if (seenIds.has(idKey)) continue;
+        seenIds.add(idKey);
+      }
+      if ('_sourceArray' in row) {
+        combined.push(row);
+      } else {
+        combined.push({ ...row, _sourceArray: arrName });
+      }
+    }
+  }
+  return combined;
+}
+
+/** Returns the union of all field keys across one or more array sources. */
+export function getMultiArrayFieldKeys(
+  arrays: Record<string, DataRecord[]>,
+  primary?: string,
+  extras?: string[],
+): string[] {
+  const sourceNames = getCombinedArraySources(primary, extras);
+  if (sourceNames.length === 0) return [];
   const keys = new Set<string>();
-  for (const row of rows) {
-    if (!row || typeof row !== 'object') continue;
-    for (const key of Object.keys(row)) {
-      keys.add(key);
+  for (const cleanName of sourceNames) {
+    const rows = arrays[cleanName];
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      for (const key of Object.keys(row)) {
+        keys.add(key);
+      }
     }
   }
   return Array.from(keys);
@@ -4257,7 +4386,11 @@ function deepRewriteProjectStrings<T>(
   if (Array.isArray(node)) {
     let changed = false;
     const mapped = node.map((item) => {
-      const next = deepRewriteProjectStrings(item, transformString);
+      const next = deepRewriteProjectStrings(
+        item,
+        transformString,
+        typeof item === 'string' ? currentKey : undefined,
+      );
       if (next !== item) changed = true;
       return next;
     });
@@ -4331,7 +4464,15 @@ export function renameProjectArray(
 
   let updatedRefs = 0;
   const rewrite = (value: string, key?: string): string => {
-    if ((key === 'arrayName' || key === 'dataSource') && value === oldName) {
+    if (
+      (key === 'arrayName' ||
+        key === 'dataSource' ||
+        key === 'targetArrayName' ||
+        key === 'sourceArrays' ||
+        key === 'extraDataSources' ||
+        key === 'optionsExtraDataSources') &&
+      value === oldName
+    ) {
       updatedRefs += 1;
       return clean;
     }
@@ -5415,5 +5556,249 @@ export function resolveRadioSegmentedColors(
     trackBorder,
   };
 }
+
+function splitPlusOutsideQuotes(expr: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (quote) {
+      current += ch;
+      if (ch === quote && expr[i - 1] !== '\\') {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === '+') {
+      parts.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current.trim());
+  return parts;
+}
+
+function resolveArrayOptionToken(
+  rawToken: string,
+  item: Record<string, unknown>,
+  arrayName: string,
+  state?: GameRuntimeState,
+  project?: GameProject,
+): string {
+  const token = rawToken.trim();
+  if (!token) return '';
+
+  // Support global variable/dictionary tokens inside templates too
+  if (
+    state &&
+    project &&
+    (token.startsWith('variables.') || token.startsWith('dictionaries.') || token === 'money')
+  ) {
+    if (token === 'money') {
+      const m = Number(state.data.variables.money ?? 0);
+      return formatMoney(m, project.monetaryConfig);
+    }
+    const v = resolvePathValue(token, state, project);
+    return v === undefined || v === null ? '' : String(v);
+  }
+
+  let fieldKey = token;
+  if (fieldKey.startsWith('item.')) {
+    fieldKey = fieldKey.slice(5);
+  } else if (arrayName && fieldKey.startsWith(`arrays.${arrayName}.`)) {
+    fieldKey = fieldKey.slice(`arrays.${arrayName}.`.length);
+  } else if (fieldKey.startsWith('arrays.')) {
+    // Allow arrays.<anyArray>.<field> gracefully
+    const segments = fieldKey.split('.');
+    if (segments.length >= 3) {
+      fieldKey = segments.slice(2).join('.');
+    }
+  }
+
+  if (fieldKey in item) {
+    const val = item[fieldKey];
+    return val === undefined || val === null ? '' : String(val);
+  }
+  // Case-insensitive fallback if user typed slightly different casing
+  const lowerKey = fieldKey.toLowerCase();
+  const matchedKey = Object.keys(item).find((k) => k.toLowerCase() === lowerKey);
+  if (matchedKey) {
+    const val = item[matchedKey];
+    return val === undefined || val === null ? '' : String(val);
+  }
+  return '';
+}
+
+/**
+ * Formats an Array record into a Dropdown display label.
+ * Supports:
+ * - Composite expressions: `(arrays.allIdols.groupAsal + arrays.allIdols.nama)` -> `aespa Karina`
+ * - Custom separators: `arrays.allIdols.groupAsal + " - " + arrays.allIdols.nama` -> `aespa - Karina`
+ * - Template tokens: `{{groupAsal}} {{nama}}` or `{{item.groupAsal}} ({{item.role}})`
+ * - Single field names: `nama` or `arrays.allIdols.nama`
+ */
+export function formatSelectArrayItemLabel(
+  item: Record<string, unknown>,
+  template: string | undefined,
+  arrayName: string,
+  state?: GameRuntimeState,
+  project?: GameProject,
+): string {
+  const raw = (template ?? '').trim();
+  const fallbackLabel = () => {
+    const preferred = ['name', 'nama', 'namaPanggung', 'stageName', 'title', 'label', 'id'];
+    for (const k of preferred) {
+      if (item[k] !== undefined && item[k] !== null && String(item[k]).trim() !== '') {
+        return String(item[k]);
+      }
+    }
+    for (const val of Object.values(item)) {
+      if (typeof val === 'string' || typeof val === 'number') {
+        const s = String(val).trim();
+        if (s && !s.startsWith('data:image/') && !s.startsWith('asset:')) return s;
+      }
+    }
+    return String(item.id ?? '');
+  };
+
+  if (!raw) return fallbackLabel();
+
+  // 1. Mustache template format: {{groupAsal}} {{nama}} or {{arrays.allIdols.groupAsal}}
+  if (raw.includes('{{')) {
+    const rendered = raw
+      .replace(/\{\{([^}]+)\}\}/g, (_, expr: string) =>
+        resolveArrayOptionToken(expr, item, arrayName, state, project),
+      )
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    return rendered || fallbackLabel();
+  }
+
+  // Strip balanced outer parentheses if present, e.g. "(arrays.allIdols.groupAsal + arrays.allIdols.nama)"
+  let expr = raw;
+  while (expr.startsWith('(') && expr.endsWith(')')) {
+    const inner = expr.slice(1, -1).trim();
+    if (!inner) break;
+    expr = inner;
+  }
+
+  // 2. Plus-joined expression format: arrays.allIdols.groupAsal + arrays.allIdols.nama
+  if (expr.includes('+')) {
+    const rawParts = splitPlusOutsideQuotes(expr);
+    const resolvedParts: Array<{ text: string; isLiteral: boolean }> = [];
+    for (const part of rawParts) {
+      if (!part) continue;
+      const isDoubleQuoted = part.length >= 2 && part.startsWith('"') && part.endsWith('"');
+      const isSingleQuoted = part.length >= 2 && part.startsWith("'") && part.endsWith("'");
+      if (isDoubleQuoted || isSingleQuoted) {
+        resolvedParts.push({ text: part.slice(1, -1), isLiteral: true });
+      } else {
+        const val = resolveArrayOptionToken(part, item, arrayName, state, project);
+        if (val !== '') {
+          resolvedParts.push({ text: val, isLiteral: false });
+        }
+      }
+    }
+    let out = '';
+    for (let i = 0; i < resolvedParts.length; i++) {
+      const cur = resolvedParts[i];
+      const prev = i > 0 ? resolvedParts[i - 1] : null;
+      if (prev && !prev.isLiteral && !cur.isLiteral && out && !out.endsWith(' ') && !cur.text.startsWith(' ')) {
+        out += ' ';
+      }
+      out += cur.text;
+    }
+    const clean = out.trim();
+    return clean || fallbackLabel();
+  }
+
+  // 3. Single field reference (e.g. "nama" or "arrays.allIdols.nama")
+  const singleResolved = resolveArrayOptionToken(expr, item, arrayName, state, project);
+  return singleResolved || fallbackLabel();
+}
+
+/**
+ * Resolves options for a Dropdown / Select widget, supporting both static options
+ * and dynamic Array-backed options with composite label formatting, filtering, and sorting.
+ */
+export function resolveDynamicSelectOptions(
+  props: WidgetProps,
+  state: GameRuntimeState | undefined,
+  project: GameProject,
+): Array<{ label: string; value: string }> {
+  const source = (props.optionsDataSource ?? '').trim();
+  const extraSources = Array.isArray(props.optionsExtraDataSources)
+    ? props.optionsExtraDataSources.filter((s) => Boolean(String(s ?? '').trim()))
+    : [];
+  if (!source && extraSources.length === 0) {
+    return resolveSelectWidgetOptions(normalizeBindPath(props.bindPath) || props.bindPath, props.options, project);
+  }
+
+  const primarySource = source || extraSources[0];
+  const restSources = source ? extraSources : extraSources.slice(1);
+  const arrName = normalizeArraySourceName(primarySource);
+  const arrayMap = state?.data.arrays ?? project.data.arrays;
+  const rawRows = resolveMultiArrayRecords(arrayMap, primarySource, restSources);
+
+  let rows: DataRecord[] = rawRows.filter(
+    (r): r is DataRecord => Boolean(r && typeof r === 'object'),
+  );
+
+  // Apply optional filter when runtime state is available
+  if (props.optionsFilterKey && props.optionsFilterEqualsExpr !== undefined && props.optionsFilterEqualsExpr !== '') {
+    if (state) {
+      rows = filterDataListItems(
+        rows,
+        props.optionsFilterKey,
+        props.optionsFilterEqualsExpr,
+        state,
+        project,
+      );
+    } else if (!props.optionsFilterEqualsExpr.includes('{{')) {
+      const expected = props.optionsFilterEqualsExpr.trim().toLowerCase();
+      rows = rows.filter(
+        (r) => String(r[props.optionsFilterKey!] ?? '').trim().toLowerCase() === expected,
+      );
+    }
+  }
+
+  // Apply optional sort
+  if (props.optionsSortField && props.optionsSortField.trim()) {
+    rows = sortArrayRecords(rows, props.optionsSortField.trim(), props.optionsSortDirection ?? 'asc');
+  }
+
+  const valField = (props.optionsValueField ?? '').trim() || 'id';
+  const result: Array<{ label: string; value: string }> = [];
+
+  if (props.optionsPlaceholder && props.optionsPlaceholder.trim()) {
+    result.push({ label: props.optionsPlaceholder.trim(), value: '' });
+  }
+
+  rows.forEach((row, idx) => {
+    const label = formatSelectArrayItemLabel(
+      row,
+      props.optionsLabelTemplate,
+      arrName,
+      state,
+      project,
+    );
+    const rawVal = row[valField] !== undefined && row[valField] !== null ? row[valField] : row.id ?? idx;
+    result.push({
+      label,
+      value: String(rawVal),
+    });
+  });
+
+  return result;
+}
+
 
 

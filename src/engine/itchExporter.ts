@@ -1222,6 +1222,16 @@ ${
           state.data.arrays[a.arrayName] = sortRecordsList(arr, a.itemField || 'name', a.sortDirection === 'desc' ? 'desc' : 'asc');
         }
       }
+      if (a.type === 'merge_arrays') {
+        const tgt = String(a.targetArrayName || a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const srcs = (Array.isArray(a.sourceArrays) ? a.sourceArrays : []).map(s => String(s || '').trim().replace(/^arrays\\./, '')).filter(Boolean);
+        if (tgt && srcs.length > 0) {
+          let merged = resolveMultiArray(srcs[0], srcs.slice(1), !!a.preventDuplicates).map(x => JSON.parse(JSON.stringify(x)));
+          const sf = String(a.itemField || '').trim();
+          if (sf && merged.length > 1) merged = sortRecordsList(merged, sf, a.sortDirection === 'desc' ? 'desc' : 'asc');
+          state.data.arrays[tgt] = merged;
+        }
+      }
       if (a.type === 'copy_item_to_array' && a.arrayName) {
         const src = resolvePath(a.sourceExpr || '@clickedItem', ctx);
         if (src && typeof src === 'object') {
@@ -1469,6 +1479,50 @@ ${
       return String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' }) * dir;
     });
   }
+  function resolveMultiArray(primary, extras, dedup) {
+    const names = [];
+    const seenNames = new Set();
+    const addN = (raw) => {
+      const c = String(raw || '').trim().replace(/^arrays\\./, '');
+      if (!c || seenNames.has(c)) return;
+      seenNames.add(c);
+      names.push(c);
+    };
+    addN(primary);
+    if (Array.isArray(extras)) extras.forEach(addN);
+    if (names.length === 0) return [];
+    const arraysMap = (state.data && state.data.arrays) || {};
+    if (names.length === 1) {
+      const single = arraysMap[names[0]];
+      if (!Array.isArray(single)) return [];
+      if (!dedup) return single.slice();
+      const seenIds = new Set();
+      return single.filter(r => {
+        if (!r || typeof r !== 'object') return false;
+        const ik = r.id != null ? String(r.id) : '';
+        if (!ik) return true;
+        if (seenIds.has(ik)) return false;
+        seenIds.add(ik);
+        return true;
+      });
+    }
+    const combined = [];
+    const seenIds = new Set();
+    names.forEach(an => {
+      const rows = arraysMap[an];
+      if (!Array.isArray(rows)) return;
+      rows.forEach(r => {
+        if (!r || typeof r !== 'object') return;
+        if (dedup && r.id != null && String(r.id) !== '') {
+          const ik = String(r.id);
+          if (seenIds.has(ik)) return;
+          seenIds.add(ik);
+        }
+        combined.push(('_sourceArray' in r) ? r : Object.assign({}, r, { _sourceArray: an }));
+      });
+    });
+    return combined;
+  }
   function filterListItems(arr, p) {
     if (!Array.isArray(arr)) return [];
     let out = arr;
@@ -1506,6 +1560,9 @@ ${
       const resolvedKey = sk.includes('{{') ? tpl(sk).trim() : sk;
       const resolvedDir = String(p.sortDirection || 'asc').includes('{{') ? tpl(p.sortDirection).trim() : (p.sortDirection || 'asc');
       out = sortRecordsList(out, resolvedKey, resolvedDir === 'desc' ? 'desc' : 'asc');
+    }
+    if (p.maxItems && Number(p.maxItems) > 0) {
+      out = out.slice(0, Math.floor(Number(p.maxItems)));
     }
     return out;
   }
@@ -1683,7 +1740,10 @@ ${
       return { bg, text };
     };
     if (w.type === 'item_grid') {
-      const arr = filterListItems(resolvePath(p.dataSource) || [], p);
+      const baseGridArr = (Array.isArray(p.extraDataSources) && p.extraDataSources.length > 0)
+        ? resolveMultiArray(p.dataSource, p.extraDataSources, false)
+        : (resolvePath(p.dataSource) || []);
+      const arr = filterListItems(baseGridArr, p);
       if (!Array.isArray(arr) || !arr.length) return '<p style="font-size:13px;opacity:0.7;'+cs+'">'+esc(p.emptyText||'Inventory empty.')+'</p>';
       const isPC = p.itemLayout === 'portrait_card';
       const isWideBars = p.itemLayout === 'wide_photo_bars';
@@ -1907,27 +1967,125 @@ ${
       return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+' ('+esc(val)+')</label><input type="range" min="'+(p.min||0)+'" max="'+(p.max||100)+'" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" value="'+esc(val==null?50:val)+'" /></div>';
     }
     if (w.type === 'select') {
-      const val = String(resolvePath(p.bindPath) ?? '');
-      let opts = Array.isArray(p.options) ? p.options.slice() : [];
-      if (String(p.bindPath || '').trim() === 'settings.fontFamily') {
-        const labelMap = {};
-        opts.forEach(o => { if (o && o.value) labelMap[String(o.value).trim().toLowerCase()] = o.label || o.value; });
-        const builtIns = [
-          { value: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans (Display)' },
-          { value: 'DM Sans', label: 'DM Sans (Clean UI)' },
-          { value: 'Inter', label: 'Inter (Modern UI)' },
-          { value: 'Space Grotesk', label: 'Space Grotesk (Geometric Tech)' },
-          { value: 'Lora', label: 'Lora (Editorial Serif)' },
-          { value: 'JetBrains Mono', label: 'JetBrains Mono (Monospace)' }
-        ];
-        const seen = {}, merged = [];
-        const addOpt = (v, l) => { const k = String(v||'').trim().toLowerCase(); if (!k || seen[k]) return; seen[k] = 1; merged.push({ value: v, label: l }); };
-        builtIns.forEach(b => addOpt(b.value, labelMap[b.value.toLowerCase()] || b.label));
-        (PROJECT.customFonts || []).forEach(cf => { if (cf && cf.fontFamily) addOpt(cf.fontFamily, (cf.name || cf.fontFamily) + ' (Custom)'); });
-        opts.forEach(o => { if (o && o.value) addOpt(o.value, o.label || o.value); });
-        opts = merged;
+      const bp = normBindPath(p.bindPath);
+      const val = String((bp ? resolvePath(bp) : localInputs[w.id]) ?? '');
+      const srcStr = String(p.optionsDataSource || '').trim();
+      const extraSelSrcs = Array.isArray(p.optionsExtraDataSources) ? p.optionsExtraDataSources.filter(Boolean) : [];
+      let opts = [];
+      if (srcStr || extraSelSrcs.length > 0) {
+        const primarySel = srcStr || extraSelSrcs[0];
+        const restSel = srcStr ? extraSelSrcs : extraSelSrcs.slice(1);
+        const arrName = String(primarySel || '').replace(/^arrays\\./, '');
+        let rows = resolveMultiArray(primarySel, restSel, false);
+        if (p.optionsFilterKey && p.optionsFilterEqualsExpr !== undefined && p.optionsFilterEqualsExpr !== '') {
+          rows = filterListItems(rows, { filterKey: p.optionsFilterKey, filterEqualsExpr: p.optionsFilterEqualsExpr });
+        }
+        if (p.optionsSortField && String(p.optionsSortField).trim()) {
+          rows = sortRecordsList(rows, String(p.optionsSortField).trim(), p.optionsSortDirection || 'asc');
+        }
+        const resolveTok = (rawTok, it) => {
+          const tok = String(rawTok || '').trim();
+          if (!tok) return '';
+          if (tok === 'money') return fmtMoney(Number(state.data.variables.money || 0));
+          if (tok.startsWith('variables.') || tok.startsWith('dictionaries.')) {
+            const gv = resolvePath(tok);
+            return gv === undefined || gv === null ? '' : String(gv);
+          }
+          let fk = tok;
+          if (fk.startsWith('item.')) fk = fk.slice(5);
+          else if (arrName && fk.startsWith('arrays.' + arrName + '.')) fk = fk.slice(('arrays.' + arrName + '.').length);
+          else if (fk.startsWith('arrays.')) {
+            const segs = fk.split('.');
+            if (segs.length >= 3) fk = segs.slice(2).join('.');
+          }
+          if (fk in it) return it[fk] == null ? '' : String(it[fk]);
+          const lk = fk.toLowerCase();
+          const mk = Object.keys(it).find(k => k.toLowerCase() === lk);
+          return mk && it[mk] != null ? String(it[mk]) : '';
+        };
+        const formatSelectItemLabel = (it) => {
+          const fb = () => {
+            const pref = ['name','nama','namaPanggung','stageName','title','label','id'];
+            for (let i = 0; i < pref.length; i++) {
+              if (it[pref[i]] != null && String(it[pref[i]]).trim() !== '') return String(it[pref[i]]);
+            }
+            return String(it.id ?? '');
+          };
+          const rawTpl = String(p.optionsLabelTemplate || '').trim();
+          if (!rawTpl) return fb();
+          if (rawTpl.indexOf('{{') >= 0) {
+            const out = rawTpl.replace(/\\{\\{([^}]+)\\}\\}/g, (_, ex) => resolveTok(ex, it)).replace(/\\s{2,}/g, ' ').trim();
+            return out || fb();
+          }
+          let ex = rawTpl;
+          while (ex.startsWith('(') && ex.endsWith(')')) {
+            const inner = ex.slice(1, -1).trim();
+            if (!inner) break;
+            ex = inner;
+          }
+          if (ex.indexOf('+') >= 0) {
+            const parts = [];
+            let cur = '', q = null;
+            for (let i = 0; i < ex.length; i++) {
+              const ch = ex[i];
+              if (q) { cur += ch; if (ch === q && ex[i - 1] !== '\\\\') q = null; continue; }
+              if (ch === '"' || ch === "'") { q = ch; cur += ch; continue; }
+              if (ch === '+') { parts.push(cur.trim()); cur = ''; continue; }
+              cur += ch;
+            }
+            parts.push(cur.trim());
+            const resolved = [];
+            for (let i = 0; i < parts.length; i++) {
+              const pt = parts[i];
+              if (!pt) continue;
+              const isQ = pt.length >= 2 && ((pt.startsWith('"') && pt.endsWith('"')) || (pt.startsWith("'") && pt.endsWith("'")));
+              if (isQ) resolved.push({ text: pt.slice(1, -1), lit: true });
+              else {
+                const v = resolveTok(pt, it);
+                if (v !== '') resolved.push({ text: v, lit: false });
+              }
+            }
+            let out = '';
+            for (let i = 0; i < resolved.length; i++) {
+              const c = resolved[i], pr = i > 0 ? resolved[i - 1] : null;
+              if (pr && !pr.lit && !c.lit && out && !out.endsWith(' ') && !c.text.startsWith(' ')) out += ' ';
+              out += c.text;
+            }
+            return out.trim() || fb();
+          }
+          return resolveTok(ex, it) || fb();
+        };
+        if (p.optionsPlaceholder && String(p.optionsPlaceholder).trim()) {
+          opts.push({ label: String(p.optionsPlaceholder).trim(), value: '' });
+        }
+        const vf = String(p.optionsValueField || '').trim() || 'id';
+        rows.forEach((it, idx) => {
+          if (!it || typeof it !== 'object') return;
+          const rv = it[vf] !== undefined && it[vf] !== null ? it[vf] : (it.id ?? idx);
+          opts.push({ label: formatSelectItemLabel(it), value: String(rv) });
+        });
+      } else {
+        opts = Array.isArray(p.options) ? p.options.slice() : [];
+        if (String(p.bindPath || '').trim() === 'settings.fontFamily') {
+          const labelMap = {};
+          opts.forEach(o => { if (o && o.value) labelMap[String(o.value).trim().toLowerCase()] = o.label || o.value; });
+          const builtIns = [
+            { value: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans (Display)' },
+            { value: 'DM Sans', label: 'DM Sans (Clean UI)' },
+            { value: 'Inter', label: 'Inter (Modern UI)' },
+            { value: 'Space Grotesk', label: 'Space Grotesk (Geometric Tech)' },
+            { value: 'Lora', label: 'Lora (Editorial Serif)' },
+            { value: 'JetBrains Mono', label: 'JetBrains Mono (Monospace)' }
+          ];
+          const seen = {}, merged = [];
+          const addOpt = (v, l) => { const k = String(v||'').trim().toLowerCase(); if (!k || seen[k]) return; seen[k] = 1; merged.push({ value: v, label: l }); };
+          builtIns.forEach(b => addOpt(b.value, labelMap[b.value.toLowerCase()] || b.label));
+          (PROJECT.customFonts || []).forEach(cf => { if (cf && cf.fontFamily) addOpt(cf.fontFamily, (cf.name || cf.fontFamily) + ' (Custom)'); });
+          opts.forEach(o => { if (o && o.value) addOpt(o.value, o.label || o.value); });
+          opts = merged;
+        }
       }
-      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><select data-bind="'+esc(p.bindPath)+'" data-input-widget="'+w.id+'">'+opts.map(o=>'<option value="'+esc(o.value)+'"'+(val===o.value?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
+      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><select data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" data-options-source="'+esc(srcStr)+'">'+opts.map(o=>'<option value="'+esc(o.value)+'"'+(val===o.value?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
     }
     if (w.type === 'progress_bar') {
       const num = Math.max(0, Math.min(p.maxValue||100, Number(tpl(p.valueExpr||'0')) || 0));
@@ -1935,7 +2093,10 @@ ${
       return '<div style="display:flex;flex-direction:column;gap:4px;'+cs+'"><div style="display:flex;justify-content:space-between;font-size:calc(13px * var(--sc-font-scale, 1));"><span>'+esc(p.fieldLabel||w.name)+'</span><strong>'+num+' / '+(p.maxValue||100)+'</strong></div><div style="height:8px;background:var(--sc-track,rgba(148,163,184,0.22));border-radius:99px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+THEME.accentColor+';"></div></div></div>';
     }
     if (w.type === 'data_list') {
-      const items = filterListItems(resolvePath(p.dataSource) || [], p);
+      const baseListArr = (Array.isArray(p.extraDataSources) && p.extraDataSources.length > 0)
+        ? resolveMultiArray(p.dataSource, p.extraDataSources, false)
+        : (resolvePath(p.dataSource) || []);
+      const items = filterListItems(baseListArr, p);
       if (items.length === 0) return '<p style="font-size:13px;opacity:0.7;'+cs+'">'+esc(p.emptyText||'No items yet.')+'</p>';
       const hlTarget = p.highlightKey && p.highlightEqualsExpr ? tpl(p.highlightEqualsExpr) : null;
       const isPC = p.itemLayout === 'portrait_card';
@@ -2180,8 +2341,11 @@ ${
         }).join('')+'</div>';
     }
     if (w.type === 'data_table') {
-      let rows = (resolvePath(p.dataSource) || []).slice();
+      let rows = (Array.isArray(p.extraDataSources) && p.extraDataSources.length > 0)
+        ? resolveMultiArray(p.dataSource, p.extraDataSources, false)
+        : (resolvePath(p.dataSource) || []).slice();
       if (p.sortByKey) rows = sortRecordsList(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
+      if (p.maxItems && Number(p.maxItems) > 0) rows = rows.slice(0, Math.floor(Number(p.maxItems)));
       const cols = p.tableColumns || [];
       return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th>'+esc(c.label)+'</th>').join('')+'</tr></thead><tbody>'+
         rows.map((r,i) => '<tr>'+(p.showRankColumn?'<td>#'+(i+1)+'</td>':'')+cols.map(c=>'<td>'+esc(c.format==='money'?formatMoney(r[c.key]):r[c.key])+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
@@ -2721,7 +2885,9 @@ ${
         const w = flat.find(x => x.id === wid);
         if (!w) return;
         const wp = Object.assign({}, w.props, state.widgetOverrides[w.id] || {});
-        const rawArr = resolvePath(wp.dataSource) || [];
+        const rawArr = (Array.isArray(wp.extraDataSources) && wp.extraDataSources.length > 0)
+          ? resolveMultiArray(wp.dataSource, wp.extraDataSources, false)
+          : (resolvePath(wp.dataSource) || []);
         const filteredArr = filterListItems(rawArr, wp);
         const item = (Number.isFinite(iidx) && filteredArr[iidx])
           ? filteredArr[iidx]

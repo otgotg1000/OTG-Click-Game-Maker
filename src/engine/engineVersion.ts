@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.26.0';
-export const ENGINE_SHORT_VERSION = 'v2.26';
-export const ENGINE_RELEASE_SUMMARY = 'Roomier Variables Layout, Segmented Bar Radio Style, Custom Quick Recipes & Stock Button Icons';
+export const ENGINE_VERSION = '2.28.0';
+export const ENGINE_SHORT_VERSION = 'v2.28';
+export const ENGINE_RELEASE_SUMMARY = 'Multi-Array Lists, Tables & Dropdowns, Merge Arrays Action & Array Dropdowns';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

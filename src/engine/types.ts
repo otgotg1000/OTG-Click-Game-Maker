@@ -472,6 +472,24 @@ export interface WidgetProps {
   radioStyle?: 'classic' | 'segmented';
   /** Optional custom active highlight color for segmented radio_group (defaults to game theme accent). */
   radioActiveColor?: string;
+  /** Optional Array source for select dropdown options (e.g. 'arrays.allIdols'). */
+  optionsDataSource?: string;
+  /** Optional additional Array sources merged into this select dropdown (e.g. ['arrays.boygroups']). */
+  optionsExtraDataSources?: string[];
+  /** Display label format for Array-backed select options, e.g. '(arrays.allIdols.groupAsal + arrays.allIdols.nama)' or '{{groupAsal}} {{nama}}'. */
+  optionsLabelTemplate?: string;
+  /** Which item field to save as the selected value for Array-backed select options (defaults to 'id'). */
+  optionsValueField?: string;
+  /** Optional blank/placeholder top option label for Array-backed select dropdowns (saved value is ''). */
+  optionsPlaceholder?: string;
+  /** Optional filter field for Array-backed select options (e.g. 'groupId'). */
+  optionsFilterKey?: string;
+  /** Optional filter match expression for Array-backed select options (e.g. '{{variables.selectedGroupId}}'). */
+  optionsFilterEqualsExpr?: string;
+  /** Optional sort field for Array-backed select options. */
+  optionsSortField?: string;
+  /** Optional sort direction for Array-backed select options. */
+  optionsSortDirection?: 'asc' | 'desc';
   required?: boolean;
 
   // Progress / Stat Bar
@@ -481,6 +499,10 @@ export interface WidgetProps {
 
   // Universal Data List & Item Grid
   dataSource?: string;
+  /** Optional additional Array sources merged with dataSource (Multi-Array Leaderboard / Combined List). */
+  extraDataSources?: string[];
+  /** Optional max number of items/rows to show after filtering and sorting (e.g. Top 10 Leaderboard). */
+  maxItems?: number;
   filterKey?: string;
   filterEqualsExpr?: string;
   clickNavigateSceneId?: string;
@@ -642,6 +664,7 @@ export type EventActionType =
   | 'for_each_array'
   | 'update_array_items'
   | 'sort_array'
+  | 'merge_arrays'
   | 'copy_item_to_array'
   | 'remove_item_from_array'
   | 'set_dict_entry'
@@ -694,6 +717,10 @@ export interface EventAction {
   sortDirection?: 'asc' | 'desc';
   // Array / Dictionary ops
   arrayName?: string;
+  /** Source array names to combine for merge_arrays action (e.g. ['girlgroups', 'boygroups']). */
+  sourceArrays?: string[];
+  /** Destination array name for merge_arrays action (e.g. 'leaderboard'). */
+  targetArrayName?: string;
   sourceExpr?: string;
   itemIdExpr?: string;
   preventDuplicates?: boolean;
