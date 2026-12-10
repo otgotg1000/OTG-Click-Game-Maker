@@ -513,122 +513,236 @@ export function EventSheetEditor({
             )}
 
             {act.type === 'set_value' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="text"
-                    value={act.targetPath ?? ''}
-                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
-                    placeholder="Path (e.g. variables.score)"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
-                  />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="path"
-                    includeEventSyntax
-                    ariaLabel="Insert path into Set Value target"
-                    testId="action-insert-target-path"
-                    onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.targetPath ?? ''}
+                      onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                      placeholder="Path (e.g. variables.score or dictionaries.stats.vocal)"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="path"
+                      includeEventSyntax
+                      ariaLabel="Insert path into Set Value target"
+                      testId="action-insert-target-path"
+                      onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.valueExpr ?? ''}
+                      onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                      placeholder="Value or @clickedItem.id"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable or syntax into Set Value"
+                      testId="action-insert-value-expr"
+                      onInsert={(tok) => updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="text"
-                    value={act.valueExpr ?? ''}
-                    onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
-                    placeholder="Value or @clickedItem.id"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-                  />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="template"
-                    includeEventSyntax
-                    ariaLabel="Insert variable or syntax into Set Value"
-                    testId="action-insert-value-expr"
-                    onInsert={(tok) => updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })}
-                  />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Min Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-min-limit"
+                      aria-label="Minimum point limit (optional)"
+                      placeholder="No min"
+                      value={act.minVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { minVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Max Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-max-limit"
+                      aria-label="Maximum point limit (optional)"
+                      placeholder="No max (e.g. 100)"
+                      value={act.maxVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { maxVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
                 </div>
               </div>
             )}
 
             {act.type === 'add_number' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="text"
-                    value={act.targetPath ?? 'variables.money'}
-                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
-                    placeholder="Number path (e.g. variables.money)"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
-                  />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="path"
-                    ariaLabel="Insert variable path into Add Number target"
-                    testId="action-insert-target-path"
-                    onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.targetPath ?? 'variables.money'}
+                      onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                      placeholder="Number path (e.g. variables.money or dictionaries.stats.vocal)"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="path"
+                      ariaLabel="Insert variable path into Add Number target"
+                      testId="action-insert-target-path"
+                      onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.deltaExpr ?? '100'}
+                      onChange={(e) => updateAction(act.id, { deltaExpr: e.target.value })}
+                      placeholder="Delta (e.g. 500 or -{{@clickedItem.cost}})"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable or syntax into Add Number delta"
+                      testId="action-insert-delta-expr"
+                      onInsert={(tok) => updateAction(act.id, { deltaExpr: `${act.deltaExpr ?? ''}${tok}` })}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="text"
-                    value={act.deltaExpr ?? '100'}
-                    onChange={(e) => updateAction(act.id, { deltaExpr: e.target.value })}
-                    placeholder="Delta (e.g. 500 or -{{@clickedItem.cost}})"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
-                  />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="template"
-                    includeEventSyntax
-                    ariaLabel="Insert variable or syntax into Add Number delta"
-                    testId="action-insert-delta-expr"
-                    onInsert={(tok) => updateAction(act.id, { deltaExpr: `${act.deltaExpr ?? ''}${tok}` })}
-                  />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Min Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-min-limit"
+                      aria-label="Minimum point limit (optional)"
+                      placeholder="Default: 0"
+                      value={act.minVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { minVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Max Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-max-limit"
+                      aria-label="Maximum point limit (optional)"
+                      placeholder="No max (e.g. 100)"
+                      value={act.maxVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { maxVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
                 </div>
               </div>
             )}
 
             {act.type === 'compute_math' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="text"
-                    value={act.targetPath ?? 'variables.score'}
-                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
-                    placeholder="Store result in (e.g. variables.score)"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
-                  />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="path"
-                    ariaLabel="Insert target path into Compute Math"
-                    testId="action-insert-target-path"
-                    onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.targetPath ?? 'variables.score'}
+                      onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                      placeholder="Store result in (e.g. variables.score)"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="path"
+                      ariaLabel="Insert target path into Compute Math"
+                      testId="action-insert-target-path"
+                      onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.formulaExpr ?? ''}
+                      onChange={(e) => updateAction(act.id, { formulaExpr: e.target.value })}
+                      placeholder="Formula: ({{variables.score}} + 50) * 2"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable or math syntax into Formula"
+                      testId="action-insert-formula-expr"
+                      onInsert={(tok) => updateAction(act.id, { formulaExpr: `${act.formulaExpr ?? ''}${tok}` })}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="text"
-                    value={act.formulaExpr ?? ''}
-                    onChange={(e) => updateAction(act.id, { formulaExpr: e.target.value })}
-                    placeholder="Formula: ({{variables.score}} + 50) * 2"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
-                  />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="template"
-                    includeEventSyntax
-                    ariaLabel="Insert variable or math syntax into Formula"
-                    testId="action-insert-formula-expr"
-                    onInsert={(tok) => updateAction(act.id, { formulaExpr: `${act.formulaExpr ?? ''}${tok}` })}
-                  />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Min Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-min-limit"
+                      aria-label="Minimum point limit (optional)"
+                      placeholder="No min"
+                      value={act.minVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { minVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Max Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-max-limit"
+                      aria-label="Maximum point limit (optional)"
+                      placeholder="No max (e.g. 100)"
+                      value={act.maxVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { maxVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -778,53 +892,91 @@ export function EventSheetEditor({
             )}
 
             {act.type === 'for_each_array' && (
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                <select
-                  aria-label="Array to loop over"
-                  value={act.arrayName ?? arrayNames[0] ?? ''}
-                  onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
-                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                >
-                  {arrayNames.map((name) => (
-                    <option key={name} value={name}>
-                      arrays.{name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={act.itemField ?? ''}
-                  onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
-                  placeholder="Field (e.g. stamina)"
-                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
-                />
-                <select
-                  aria-label="Loop operation"
-                  value={act.loopOp ?? 'add'}
-                  onChange={(e) => updateAction(act.id, { loopOp: e.target.value as 'add' | 'set' | 'multiply' })}
-                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                >
-                  <option value="add">Add (+)</option>
-                  <option value="set">Set (=)</option>
-                  <option value="multiply">Multiply (×)</option>
-                </select>
-                <div className="flex items-center gap-1 min-w-0">
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <select
+                    aria-label="Array to loop over"
+                    value={act.arrayName ?? arrayNames[0] ?? ''}
+                    onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    {arrayNames.map((name) => (
+                      <option key={name} value={name}>
+                        arrays.{name}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="text"
-                    value={act.valueExpr ?? '2'}
-                    onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
-                    placeholder="Value (e.g. 5)"
-                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                    value={act.itemField ?? ''}
+                    onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                    placeholder="Field (e.g. stamina)"
+                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
                   />
-                  <InsertVariableButton
-                    project={project}
-                    compact
-                    mode="template"
-                    includeEventSyntax
-                    ariaLabel="Insert variable or syntax into Loop value"
-                    testId="action-insert-value-expr"
-                    onInsert={(tok) => updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })}
-                  />
+                  <select
+                    aria-label="Loop operation"
+                    value={act.loopOp ?? 'add'}
+                    onChange={(e) => updateAction(act.id, { loopOp: e.target.value as 'add' | 'set' | 'multiply' })}
+                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    <option value="add">Add (+)</option>
+                    <option value="set">Set (=)</option>
+                    <option value="multiply">Multiply (×)</option>
+                  </select>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      value={act.valueExpr ?? '2'}
+                      onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                      placeholder="Value (e.g. 5)"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable or syntax into Loop value"
+                      testId="action-insert-value-expr"
+                      onInsert={(tok) => updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Min Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-min-limit"
+                      aria-label="Minimum point limit (optional)"
+                      placeholder="No min (e.g. 0)"
+                      value={act.minVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { minVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                      Max Limit
+                    </label>
+                    <input
+                      type="number"
+                      data-testid="action-max-limit"
+                      aria-label="Maximum point limit (optional)"
+                      placeholder="No max (e.g. 100)"
+                      value={act.maxVal ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateAction(act.id, { maxVal: raw === '' ? undefined : Number(raw) });
+                      }}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -958,11 +1110,47 @@ export function EventSheetEditor({
                       </div>
                     </div>
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                        Min Limit
+                      </label>
+                      <input
+                        type="number"
+                        data-testid="action-min-limit"
+                        aria-label="Minimum point limit (optional)"
+                        placeholder="No min (e.g. 0)"
+                        value={act.minVal ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateAction(act.id, { minVal: raw === '' ? undefined : Number(raw) });
+                        }}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0">
+                        Max Limit
+                      </label>
+                      <input
+                        type="number"
+                        data-testid="action-max-limit"
+                        aria-label="Maximum point limit (optional)"
+                        placeholder="No max (e.g. 100)"
+                        value={act.maxVal ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateAction(act.id, { maxVal: raw === '' ? undefined : Number(raw) });
+                        }}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Tip: Recruit a member by setting <code className="font-mono">id = @clickedItem.id</code> →{' '}
                     <code className="font-mono">Set groupId = my_group</code>, or train only your group with{' '}
                     <code className="font-mono">groupId = my_group</code> →{' '}
-                    <code className="font-mono">Add vocal + 2</code>.
+                    <code className="font-mono">Add vocal + 2</code> (set Min/Max Limit to cap points automatically).
                   </p>
                 </div>
               );

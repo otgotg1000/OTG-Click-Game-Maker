@@ -375,9 +375,22 @@ export async function checkForEngineUpdate(
   }
 }
 
+export const ENGINE_JUST_UPDATED_SESSION_KEY = 'otg_engine_just_updated_v1';
+
+function markEngineJustUpdated(): void {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(ENGINE_JUST_UPDATED_SESSION_KEY, '1');
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export async function applyPwaUpdate(): Promise<void> {
   updateAvailable = false;
   updateRequiresHardRefresh = false;
+  markEngineJustUpdated();
   if (pendingUpdateFn) {
     await pendingUpdateFn(true);
     return;
@@ -399,6 +412,8 @@ export async function applyEngineUpdate(options?: {
     await applyPwaUpdate();
     return;
   }
+
+  markEngineJustUpdated();
 
   try {
     // Only clear browser/PWA Cache Storage (HTML/JS/CSS asset caches).

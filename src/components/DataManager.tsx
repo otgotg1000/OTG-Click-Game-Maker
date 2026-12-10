@@ -36,6 +36,7 @@ import {
   createArrayRowFolder,
   deleteArrayRowFolder,
   duplicateArrayRecordWithNewId,
+  duplicateProjectArray,
   formatMoney,
   getArrayRowStableKey,
   getDefaultArrayRowGrouping,
@@ -476,6 +477,20 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
     });
     setSelectedArray(clean);
     setNewArrayName('');
+  };
+
+  const handleDuplicateArray = (name: string) => {
+    handleCancelRenameArray();
+    setConfirmDeleteArrayName(null);
+    const preview = duplicateProjectArray(project, name);
+    if (!preview.ok || !preview.newName) return;
+    const targetNewName = preview.newName;
+    onUpdateProject((prev) => {
+      const applied = duplicateProjectArray(prev, name);
+      return applied.ok ? applied.project : prev;
+    });
+    setSelectedArray(targetNewName);
+    setArrayRowSearch('');
   };
 
   const handleDeleteArray = (name: string) => {
@@ -1531,6 +1546,16 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 )}
                                 <button
                                   type="button"
+                                  aria-label={`Duplicate array ${name}`}
+                                  title={`Duplicate array ${name}`}
+                                  data-testid={`duplicate-array-btn-${name}`}
+                                  onClick={() => handleDuplicateArray(name)}
+                                  className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer"
+                                >
+                                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
                                   aria-label={`Rename array ${name}`}
                                   title={`Rename array ${name}`}
                                   data-testid={`rename-array-btn-${name}`}
@@ -1690,6 +1715,16 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                             >
                               <Pencil className="h-3 w-3" aria-hidden="true" />
                               Rename
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Duplicate array ${activeArrayName}`}
+                              data-testid="duplicate-array-header-btn"
+                              onClick={() => handleDuplicateArray(activeArrayName)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer transition-colors"
+                            >
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              Duplicate Array
                             </button>
                             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                               {activeArrayItems.length} {activeArrayItems.length === 1 ? 'item' : 'items'}

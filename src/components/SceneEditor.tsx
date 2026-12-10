@@ -10,7 +10,6 @@ import {
   Clipboard,
   ClipboardPaste,
   Copy,
-  Download,
   Eye,
   EyeOff,
   FolderKanban,
@@ -60,6 +59,7 @@ import {
   getCardTextAlignStyles,
   getCombinedArraySources,
   getDataListAlignLayout,
+  getDataTableThumbDimensions,
   getFontSizeScale,
   getGameScreenFrameConfig,
   getGlassSurfaceCssProps,
@@ -82,6 +82,7 @@ import {
   parseItemDetailFields,
   resolveCardSurfaceColors,
   resolveDynamicSelectOptions,
+  resolveDynamicSortFieldFromData,
   resolveEffectiveListColumns,
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
@@ -138,8 +139,6 @@ interface SceneEditorProps {
   onSelectScene: (sceneId: string) => void;
   onUpdateProject: (updater: (prev: GameProject) => GameProject) => void;
   onPlayScene: (sceneId: string) => void;
-  onQuickExportZip: () => void;
-  exportingZip: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -170,8 +169,6 @@ export function SceneEditor({
   onSelectScene,
   onUpdateProject,
   onPlayScene,
-  onQuickExportZip,
-  exportingZip,
   canUndo,
   canRedo,
   onUndo,
@@ -1036,8 +1033,9 @@ export function SceneEditor({
         const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
         const isPhotoBars = isWidePhotoBars || isTallPosterBars;
         const rawListRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
-        const sortedPreviewRows = p.sortByKey
-          ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+        const resolvedGridPreviewSort = resolveDynamicSortFieldFromData(p.sortByKey, project.data);
+        const sortedPreviewRows = resolvedGridPreviewSort
+          ? sortArrayRecords(rawListRows, resolvedGridPreviewSort, p.sortDirection === 'desc' ? 'desc' : 'asc')
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
@@ -1636,8 +1634,9 @@ export function SceneEditor({
         const fitNote = p.imageFit === 'contain' ? ', contain' : '';
         const combinedSources = getCombinedArraySources(p.dataSource, p.extraDataSources);
         const rawListRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
-        const sortedPreviewRows = p.sortByKey
-          ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+        const resolvedListPreviewSort = resolveDynamicSortFieldFromData(p.sortByKey, project.data);
+        const sortedPreviewRows = resolvedListPreviewSort
+          ? sortArrayRecords(rawListRows, resolvedListPreviewSort, p.sortDirection === 'desc' ? 'desc' : 'asc')
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
@@ -2335,13 +2334,18 @@ export function SceneEditor({
       if (w.type === 'data_table') {
         const tableSources = getCombinedArraySources(p.dataSource, p.extraDataSources);
         const rawTableRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
-        const sortedTableRows = p.sortByKey
-          ? sortArrayRecords(rawTableRows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc')
+        const effectiveTableSortKey = resolveDynamicSortFieldFromData(p.sortByKey, project.data);
+        const sortedTableRows = effectiveTableSortKey
+          ? sortArrayRecords(rawTableRows, effectiveTableSortKey, p.sortDirection === 'asc' ? 'asc' : 'desc')
           : rawTableRows;
         const limitedTableRows =
           p.maxItems && p.maxItems > 0 ? sortedTableRows.slice(0, p.maxItems) : sortedTableRows;
         const previewTableRows = limitedTableRows.slice(0, 3);
         const previewCols = p.tableColumns ?? [];
+        const tblThumbKey = (p.itemImageKey ?? '').trim();
+        const tblThumbDims = getDataTableThumbDimensions(p.imageOrientation);
+        const tblThumbRad = getImageRadiusCss(p.rounded, 'md');
+        const tblThumbPos = tblThumbDims.orientation === 'portrait' ? 'center top' : 'center center';
         return (
           <div
             data-testid="canvas-data-table-preview"
@@ -2358,7 +2362,8 @@ export function SceneEditor({
               </div>
               {p.sortByKey && (
                 <span className="text-[10px] font-mono opacity-75">
-                  Sort: {p.sortByKey} ({p.sortDirection === 'asc' ? '↑' : '↓'})
+                  Sort: {effectiveTableSortKey || p.sortByKey}
+                  {effectiveTableSortKey && effectiveTableSortKey !== p.sortByKey.trim() ? ' (var)' : ''} ({p.sortDirection === 'asc' ? '↑' : '↓'})
                 </span>
               )}
             </div>
@@ -2389,32 +2394,61 @@ export function SceneEditor({
                         </td>
                       </tr>
                     ) : (
-                      previewTableRows.map((row, rIdx) => (
-                        <tr
-                          key={String(row.id ?? rIdx)}
-                          className="border-t border-slate-100 dark:border-slate-800/80"
-                        >
-                          {p.showRankColumn && (
-                            <td className="py-1 px-2 font-mono text-[10px] font-bold opacity-70">
-                              #{rIdx + 1}
-                            </td>
-                          )}
-                          {previewCols.map((col, ci) => {
-                            const rawCell = resolveDataTableCellValue(row, col.key, p.sortByKey);
-                            const formatted = formatDataTableCellValue(rawCell, col.format, project);
-                            return (
-                              <td
-                                key={`${col.key}-${ci}`}
-                                className={`py-1 px-2 truncate max-w-[160px] ${
-                                  col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
-                                }`}
-                              >
-                                {formatted}
+                      previewTableRows.map((row, rIdx) => {
+                        const rawThumb = tblThumbKey
+                          ? resolveListItemRawImage(row, tblThumbKey, false)
+                          : '';
+                        const thumbSrc = rawThumb ? resolvePreviewImage(rawThumb, '') : '';
+                        return (
+                          <tr
+                            key={String(row.id ?? rIdx)}
+                            className="border-t border-slate-100 dark:border-slate-800/80"
+                          >
+                            {p.showRankColumn && (
+                              <td className="py-1 px-2 font-mono text-[10px] font-bold opacity-70">
+                                #{rIdx + 1}
                               </td>
-                            );
-                          })}
-                        </tr>
-                      ))
+                            )}
+                            {previewCols.map((col, ci) => {
+                              const resolvedColKey = resolveDynamicSortFieldFromData(col.key, project.data) || col.key;
+                              const rawCell = resolveDataTableCellValue(row, resolvedColKey, effectiveTableSortKey);
+                              const formatted = formatDataTableCellValue(rawCell, col.format, project);
+                              return (
+                                <td
+                                  key={`${col.key}-${ci}`}
+                                  className={`py-1 px-2 truncate max-w-[180px] ${
+                                    col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
+                                  }`}
+                                >
+                                  {ci === 0 && thumbSrc ? (
+                                    <div className="inline-flex items-center gap-2 min-w-0">
+                                      <div
+                                        data-testid="canvas-table-row-thumb"
+                                        className="shrink-0 overflow-hidden bg-slate-200 dark:bg-slate-800"
+                                        style={{
+                                          width: `${tblThumbDims.widthPx}px`,
+                                          height: `${tblThumbDims.heightPx}px`,
+                                          borderRadius: tblThumbRad,
+                                        }}
+                                      >
+                                        <SafeImage
+                                          src={thumbSrc}
+                                          alt=""
+                                          className="w-full h-full object-cover block"
+                                          style={{ objectPosition: tblThumbPos }}
+                                        />
+                                      </div>
+                                      <span className="truncate">{formatted}</span>
+                                    </div>
+                                  ) : (
+                                    formatted
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -3392,16 +3426,6 @@ export function SceneEditor({
             >
               <Play className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
               Test Scene
-            </button>
-            <button
-              type="button"
-              data-testid="export-itch-zip-btn"
-              disabled={exportingZip}
-              onClick={onQuickExportZip}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-900 dark:border-slate-600 bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              {exportingZip ? 'Packaging...' : 'Export itch.io ZIP'}
             </button>
           </div>
         </div>
@@ -7751,25 +7775,155 @@ export function SceneEditor({
                               </div>
                             </div>
 
+                            {/* Row Photo Thumbnail next to Name */}
+                            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-2.5">
+                              <div>
+                                <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                  Row Photo Thumbnail (Optional)
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  Show a small member/item photo beside the first column (Name) in each table row.
+                                </p>
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor="insp-table-thumb-key"
+                                  className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                >
+                                  Photo Field
+                                </label>
+                                <select
+                                  id="insp-table-thumb-key"
+                                  data-testid="insp-table-thumb-key"
+                                  value={selectedWidget.props.itemImageKey ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: {
+                                        ...w.props,
+                                        itemImageKey: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                                >
+                                  <option value="">None (No thumbnail)</option>
+                                  {Array.from(
+                                    new Set([
+                                      ...(selectedWidget.props.itemImageKey
+                                        ? [selectedWidget.props.itemImageKey]
+                                        : []),
+                                      ...availableTableFields.filter((f) => f !== '_sourceArray'),
+                                    ]),
+                                  ).map((fk) => (
+                                    <option key={fk} value={fk}>
+                                      {fk}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {Boolean((selectedWidget.props.itemImageKey ?? '').trim()) && (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label
+                                      htmlFor="insp-table-thumb-orient"
+                                      className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                    >
+                                      Thumbnail Display
+                                    </label>
+                                    <select
+                                      id="insp-table-thumb-orient"
+                                      data-testid="insp-table-thumb-orient"
+                                      value={selectedWidget.props.imageOrientation ?? 'square'}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            imageOrientation: e.target.value as ImageOrientation,
+                                          },
+                                        }))
+                                      }
+                                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                    >
+                                      <option value="portrait">Portrait (3:4)</option>
+                                      <option value="landscape">Landscape (16:9)</option>
+                                      <option value="square">Square (1:1)</option>
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label
+                                      htmlFor="insp-table-thumb-rounded"
+                                      className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                    >
+                                      Rounded Image Corners
+                                    </label>
+                                    <select
+                                      id="insp-table-thumb-rounded"
+                                      data-testid="insp-table-thumb-rounded"
+                                      value={selectedWidget.props.rounded ?? 'md'}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            rounded: e.target.value as 'none' | 'md' | 'xl' | 'full',
+                                          },
+                                        }))
+                                      }
+                                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                    >
+                                      <option value="none">Square (None)</option>
+                                      <option value="md">Medium Rounded</option>
+                                      <option value="xl">Extra Rounded</option>
+                                      <option value="full">Circle / Full</option>
+                                    </select>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
                             {/* Leaderboard Sort & Top-N Limit */}
                             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-2.5">
                               <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                                 Leaderboard Sort &amp; Top-N Limit
                               </div>
-                              <div className="grid grid-cols-2 gap-2">
+                              <div className="grid grid-cols-1 gap-2">
                                 <div>
-                                  <label
-                                    htmlFor="insp-table-sort-key"
-                                    className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                                  >
-                                    Sort By Field
-                                  </label>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label
+                                      htmlFor="insp-table-sort-key"
+                                      className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                                    >
+                                      Sort By Field (Static or Variable)
+                                    </label>
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      label="Use Var"
+                                      ariaLabel="Pick variable for Sort By Field"
+                                      testId="insp-table-sort-key-var-btn"
+                                      onInsert={(token) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            sortByKey: token,
+                                            sortDirection: w.props.sortDirection ?? 'desc',
+                                          },
+                                        }))
+                                      }
+                                    />
+                                  </div>
                                   <input
                                     id="insp-table-sort-key"
                                     data-testid="insp-table-sort-key"
                                     type="text"
                                     list={availableTableFields.length > 0 ? 'insp-table-array-fields' : undefined}
-                                    placeholder="e.g. fans, score"
+                                    placeholder="e.g. fans, score, or {{variables.sortBy}}"
                                     value={selectedWidget.props.sortByKey ?? ''}
                                     onChange={(e) => {
                                       const nextSort = e.target.value;
@@ -7777,7 +7931,12 @@ export function SceneEditor({
                                       updateSelectedWidget((w) => {
                                         const curCols = w.props.tableColumns ?? [];
                                         const hasScoreField = availableTableFields.includes('score');
+                                        const isDynamicVar =
+                                          trimmedSort.includes('{{') ||
+                                          trimmedSort.startsWith('variables.') ||
+                                          trimmedSort.startsWith('dictionaries.');
                                         const shouldSyncScoreCol =
+                                          !isDynamicVar &&
                                           Boolean(trimmedSort) &&
                                           availableTableFields.includes(trimmedSort) &&
                                           !hasScoreField &&
@@ -7801,6 +7960,34 @@ export function SceneEditor({
                                     }}
                                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
                                   />
+                                  {(() => {
+                                    const rawSort = (selectedWidget.props.sortByKey ?? '').trim();
+                                    const isDyn =
+                                      rawSort.includes('{{') ||
+                                      rawSort.startsWith('variables.') ||
+                                      rawSort.startsWith('dictionaries.');
+                                    const resolvedPreview = isDyn
+                                      ? resolveDynamicSortFieldFromData(rawSort, project.data)
+                                      : '';
+                                    return (
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                                        {isDyn ? (
+                                          <>
+                                            Live variable sort — current value:{' '}
+                                            <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                              {resolvedPreview || '(empty)'}
+                                            </span>
+                                            . Changing this variable from a Dropdown re-sorts immediately.
+                                          </>
+                                        ) : (
+                                          <>
+                                            Type a field name or click <strong>Use Var</strong> (e.g.{' '}
+                                            <span className="font-mono">{'{{variables.sortBy}}'}</span>) to re-sort automatically from a Dropdown.
+                                          </>
+                                        )}
+                                      </p>
+                                    );
+                                  })()}
                                 </div>
                                 <div>
                                   <label
@@ -8958,20 +9145,39 @@ export function SceneEditor({
                             <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                               Default Sort Order (Optional)
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 gap-2">
                               <div>
-                                <label
-                                  htmlFor="insp-list-sort-key"
-                                  className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                                >
-                                  Sort Items By Field
-                                </label>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                  <label
+                                    htmlFor="insp-list-sort-key"
+                                    className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                                  >
+                                    Sort Items By Field (Static or Variable)
+                                  </label>
+                                  <InsertVariableButton
+                                    project={project}
+                                    compact
+                                    label="Use Var"
+                                    ariaLabel="Pick variable for Sort Items By Field"
+                                    testId="insp-list-sort-key-var-btn"
+                                    onInsert={(token) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          sortByKey: token,
+                                          sortDirection: w.props.sortDirection ?? 'asc',
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </div>
                                 <input
                                   id="insp-list-sort-key"
                                   data-testid="insp-list-sort-key"
                                   type="text"
                                   list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
-                                  placeholder="None (use array order)"
+                                  placeholder="None, field name, or {{variables.sortBy}}"
                                   value={selectedWidget.props.sortByKey ?? ''}
                                   onChange={(e) =>
                                     updateSelectedWidget((w) => ({

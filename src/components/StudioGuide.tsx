@@ -15,7 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-export type GuideJumpTab = 'scenes' | 'data' | 'audio' | 'systems';
+export type GuideJumpTab = 'scenes' | 'data' | 'audio' | 'systems' | 'export';
 
 interface StudioGuideProps {
   onNavigateTab: (tab: GuideJumpTab) => void;

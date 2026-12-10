@@ -86,6 +86,7 @@ interface SystemsAndExportProps {
   onUpdateProject: (updater: (prev: GameProject) => GameProject) => void;
   onReplaceProject: (next: GameProject) => void;
   onJumpToIssue?: (issue: ProjectHealthIssue) => void;
+  sectionMode?: 'all' | 'systems' | 'export';
 }
 
 export function SystemsAndExport({
@@ -93,7 +94,10 @@ export function SystemsAndExport({
   onUpdateProject,
   onReplaceProject,
   onJumpToIssue,
+  sectionMode = 'all',
 }: SystemsAndExportProps) {
+  const showProjectsAndExport = sectionMode !== 'systems';
+  const showSystems = sectionMode !== 'export';
   const [testAmount, setTestAmount] = useState<number>(1_250_000_000);
   const [testDob, setTestDob] = useState<string>('18-05-1999');
   const [exportStatus, setExportStatus] = useState<string>('');
@@ -237,10 +241,20 @@ export function SystemsAndExport({
   return (
     <div className="flex-1 overflow-y-auto p-6">
       <div className="max-w-6xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Projects, Themes, Systems & itch.io Export</h1>
+        <div data-testid={`workspace-header-${sectionMode}`}>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+            {sectionMode === 'export'
+              ? 'Projects & HTML5 Export'
+              : sectionMode === 'systems'
+                ? 'Game Systems, Themes & Settings'
+                : 'Projects, Themes, Systems & itch.io Export'}
+          </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-            Switch between multiple offline games, customize your game’s visual theme, tune money & date systems, and export a standalone itch.io HTML5 package.
+            {sectionMode === 'export'
+              ? 'Switch between multiple offline games, launch starter templates, back up .JSON files, and export standalone HTML5 builds for itch.io.'
+              : sectionMode === 'systems'
+                ? 'Customize your game’s visual theme, achievements, monetary formatting, real-life calendar, localization, and default player settings.'
+                : 'Switch between multiple offline games, customize your game’s visual theme, tune money & date systems, and export a standalone itch.io HTML5 package.'}
           </p>
         </div>
 
@@ -253,10 +267,11 @@ export function SystemsAndExport({
           </div>
         )}
 
-        <StorageUsageBar project={project} />
+        {showProjectsAndExport && <StorageUsageBar project={project} />}
 
         {/* Multi-Project Manager & Genre Templates */}
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        {showProjectsAndExport && (
+        <section data-testid="section-multi-project-manager" className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <FolderOpen className="h-5 w-5 text-blue-600" aria-hidden="true" />
@@ -373,9 +388,11 @@ export function SystemsAndExport({
             </div>
           </div>
         </section>
+        )}
 
         {/* Per-Game Theme & Color Palette Customizer */}
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        {showSystems && (
+        <section data-testid="section-game-theme" className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Palette className="h-5 w-5 text-blue-600" aria-hidden="true" />
@@ -804,9 +821,11 @@ export function SystemsAndExport({
             )}
           </div>
         </section>
+        )}
 
         {/* itch.io Export Studio */}
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        {showProjectsAndExport && (
+        <section data-testid="section-itch-exporter" className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Host on itch.io (Offline HTML5 Exporter)</h2>
@@ -1495,8 +1514,11 @@ export function SystemsAndExport({
             </button>
           </div>
         </section>
+        )}
 
         {/* Built-In Achievements & Quest Tracker */}
+        {showSystems && (
+        <>
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -2285,6 +2307,8 @@ export function SystemsAndExport({
             </div>
           </div>
         </section>
+        </>
+        )}
       </div>
     </div>
   );

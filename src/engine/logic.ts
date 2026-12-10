@@ -1029,6 +1029,14 @@ export function evaluateMathExpression(expr: string): number {
       }
       if (fnName === 'min') return args.length ? Math.min(...args) : 0;
       if (fnName === 'max') return args.length ? Math.max(...args) : 0;
+      if (fnName === 'clamp') {
+        const val = args[0] ?? 0;
+        const lo = args[1] ?? val;
+        const hi = args[2] ?? val;
+        const minBound = Math.min(lo, hi);
+        const maxBound = Math.max(lo, hi);
+        return Math.min(maxBound, Math.max(minBound, val));
+      }
       if (fnName === 'round') return Math.round(args[0] ?? 0);
       if (fnName === 'floor') return Math.floor(args[0] ?? 0);
       if (fnName === 'ceil') return Math.ceil(args[0] ?? 0);
@@ -1571,26 +1579,58 @@ export function resolveEffectiveListColumns(
   return Math.max(1, Math.min(maxCols, baseColumns ?? defaultCols));
 }
 
+function formatActionLimitSuffix(action: Pick<EventAction, 'minVal' | 'maxVal'>): string {
+  const hasMin = typeof action.minVal === 'number' && Number.isFinite(action.minVal);
+  const hasMax = typeof action.maxVal === 'number' && Number.isFinite(action.maxVal);
+  if (!hasMin && !hasMax) return '';
+  if (hasMin && hasMax) return ` [min ${action.minVal}, max ${action.maxVal}]`;
+  if (hasMin) return ` [min ${action.minVal}]`;
+  return ` [max ${action.maxVal}]`;
+}
+
+export function applyActionNumericLimits(
+  value: number,
+  minVal?: number,
+  maxVal?: number,
+  defaultFloorZero = false,
+): number {
+  if (!Number.isFinite(value)) return 0;
+  const hasMin = typeof minVal === 'number' && Number.isFinite(minVal);
+  const hasMax = typeof maxVal === 'number' && Number.isFinite(maxVal);
+  let lo = hasMin ? minVal! : defaultFloorZero ? 0 : undefined;
+  let hi = hasMax ? maxVal! : undefined;
+  if (lo !== undefined && hi !== undefined && lo > hi) {
+    const tmp = lo;
+    lo = hi;
+    hi = tmp;
+  }
+  let res = value;
+  if (lo !== undefined) res = Math.max(lo, res);
+  if (hi !== undefined) res = Math.min(hi, res);
+  return res;
+}
+
 function summarizeAction(action: EventAction): string {
+  const limitSuffix = formatActionLimitSuffix(action);
   switch (action.type) {
     case 'go_to_scene':
       if (action.targetSceneId === SCENE_NAV_PREV) return 'Go to Previous Scene (Back)';
       if (action.targetSceneId === SCENE_NAV_NEXT) return 'Go to Next Scene (Forward)';
       return `Go to ${action.targetSceneId ?? 'scene'}`;
     case 'set_value':
-      return `Set ${action.targetPath ?? 'var'}`;
+      return `Set ${action.targetPath ?? 'var'}${limitSuffix}`;
     case 'add_number':
-      return `Add ${action.deltaExpr ?? '0'} to ${action.targetPath ?? 'var'}`;
+      return `Add ${action.deltaExpr ?? '0'} to ${action.targetPath ?? 'var'}${limitSuffix}`;
     case 'compute_math':
-      return `Math ${action.targetPath ?? 'var'} = ${action.formulaExpr ?? ''}`;
+      return `Math ${action.targetPath ?? 'var'} = ${action.formulaExpr ?? ''}${limitSuffix}`;
     case 'set_random_number':
       return `Random(${action.minVal ?? 1}..${action.maxVal ?? 100}) → ${action.targetPath ?? 'var'}`;
     case 'weighted_choice':
       return `Weighted Choice → ${action.targetPath ?? 'var'}`;
     case 'for_each_array':
-      return `For-Each arrays.${action.arrayName ?? '?'} (${action.itemField ?? 'item'})`;
+      return `For-Each arrays.${action.arrayName ?? '?'} (${action.itemField ?? 'item'})${limitSuffix}`;
     case 'update_array_items':
-      return `Update arrays.${action.arrayName ?? '?'} where ${action.matchField || 'all'}=${action.matchValueExpr ?? '*'} (${action.itemField ?? 'field'})`;
+      return `Update arrays.${action.arrayName ?? '?'} where ${action.matchField || 'all'}=${action.matchValueExpr ?? '*'} (${action.itemField ?? 'field'})${limitSuffix}`;
     case 'sort_array':
       return `Sort arrays.${action.arrayName ?? '?'} by ${action.itemField ?? 'name'} (${action.sortDirection === 'desc' ? 'Z→A / High→Low' : 'A→Z / Low→High'})`;
     case 'merge_arrays': {
@@ -1843,7 +1883,18 @@ export function executeEventActions(
 
       case 'set_value': {
         if (action.targetPath) {
-          const resolved = resolveExpression(action.valueExpr, nextState, project, ctx);
+          let resolved = resolveExpression(action.valueExpr, nextState, project, ctx);
+          if (typeof action.minVal === 'number' || typeof action.maxVal === 'number') {
+            const asNum =
+              typeof resolved === 'number'
+                ? resolved
+                : typeof resolved === 'string' && resolved.trim() !== ''
+                  ? Number(resolved)
+                  : NaN;
+            if (Number.isFinite(asNum)) {
+              resolved = applyActionNumericLimits(asNum, action.minVal, action.maxVal, false);
+            }
+          }
           nextState = setPathValue(nextState, action.targetPath, resolved);
         }
         break;
@@ -1855,7 +1906,13 @@ export function executeEventActions(
           const rawDelta = resolveTemplateString(action.deltaExpr ?? '0', nextState, project, ctx);
           const delta = Number(rawDelta);
           if (Number.isFinite(delta)) {
-            nextState = setPathValue(nextState, action.targetPath, Math.max(0, currentNum + delta));
+            const bounded = applyActionNumericLimits(
+              currentNum + delta,
+              action.minVal,
+              action.maxVal,
+              true,
+            );
+            nextState = setPathValue(nextState, action.targetPath, bounded);
           }
         }
         break;
@@ -1865,7 +1922,13 @@ export function executeEventActions(
         if (action.targetPath && action.formulaExpr) {
           const resolvedFormula = resolveTemplateString(action.formulaExpr, nextState, project, ctx);
           const computed = evaluateMathExpression(resolvedFormula);
-          nextState = setPathValue(nextState, action.targetPath, computed);
+          const bounded = applyActionNumericLimits(
+            computed,
+            action.minVal,
+            action.maxVal,
+            false,
+          );
+          nextState = setPathValue(nextState, action.targetPath, bounded);
         }
         break;
       }
@@ -1910,18 +1973,35 @@ export function executeEventActions(
         if (action.itemField) {
           const updatedList = list.map((row) => {
             const itemCtx: EventContext = { ...ctx, loopItem: row };
-            const resolvedVal = resolveTemplateString(action.valueExpr ?? '0', nextState, project, itemCtx);
+            const resolvedVal = resolveTemplateString(
+              action.valueExpr ?? action.deltaExpr ?? '0',
+              nextState,
+              project,
+              itemCtx,
+            );
             const nextRow = { ...row };
             const curNum = Number(row[action.itemField!] ?? 0);
             const valNum = Number(resolvedVal);
 
             if (action.loopOp === 'add' && Number.isFinite(valNum)) {
-              nextRow[action.itemField!] = curNum + valNum;
+              nextRow[action.itemField!] = applyActionNumericLimits(
+                curNum + valNum,
+                action.minVal,
+                action.maxVal,
+                false,
+              );
             } else if (action.loopOp === 'multiply' && Number.isFinite(valNum)) {
-              nextRow[action.itemField!] = Math.round(curNum * valNum * 100) / 100;
+              nextRow[action.itemField!] = applyActionNumericLimits(
+                Math.round(curNum * valNum * 100) / 100,
+                action.minVal,
+                action.maxVal,
+                false,
+              );
             } else {
               nextRow[action.itemField!] =
-                resolvedVal.trim() !== '' && Number.isFinite(valNum) ? valNum : resolvedVal;
+                resolvedVal.trim() !== '' && Number.isFinite(valNum)
+                  ? applyActionNumericLimits(valNum, action.minVal, action.maxVal, false)
+                  : resolvedVal;
             }
             return nextRow;
           });
@@ -1940,10 +2020,21 @@ export function executeEventActions(
           let acc = Number(resolvePathValue(action.targetPath, nextState, project, ctx) ?? 0);
           for (const row of list) {
             const itemCtx: EventContext = { ...ctx, loopItem: row };
-            const valNum = Number(resolveTemplateString(action.valueExpr ?? '0', nextState, project, itemCtx));
+            const valNum = Number(
+              resolveTemplateString(
+                action.valueExpr ?? action.deltaExpr ?? '0',
+                nextState,
+                project,
+                itemCtx,
+              ),
+            );
             if (Number.isFinite(valNum)) acc += valNum;
           }
-          nextState = setPathValue(nextState, action.targetPath, Math.max(0, acc));
+          nextState = setPathValue(
+            nextState,
+            action.targetPath,
+            applyActionNumericLimits(acc, action.minVal, action.maxVal, true),
+          );
         }
         break;
       }
@@ -1966,8 +2057,10 @@ export function executeEventActions(
           matchValue: matchVal,
           itemField: targetField,
           op,
+          minVal: action.minVal,
+          maxVal: action.maxVal,
           resolveValue: (row) =>
-            resolveTemplateString(action.valueExpr ?? '', nextState, project, {
+            resolveTemplateString(action.valueExpr ?? action.deltaExpr ?? '', nextState, project, {
               ...ctx,
               loopItem: row,
             }),
@@ -3188,6 +3281,20 @@ export function getImageDisplayDimensions(
     };
   }
   return { orientation: 'square', widthPx: h, heightPx: h, isCustomSize: false, label };
+}
+
+export function getDataTableThumbDimensions(
+  orientation: ImageOrientation | undefined,
+): { widthPx: number; heightPx: number; orientation: ImageOrientation } {
+  const mode: ImageOrientation =
+    orientation === 'portrait' || orientation === 'landscape' ? orientation : 'square';
+  if (mode === 'portrait') {
+    return { orientation: 'portrait', widthPx: 32, heightPx: 44 };
+  }
+  if (mode === 'landscape') {
+    return { orientation: 'landscape', widthPx: 48, heightPx: 30 };
+  }
+  return { orientation: 'square', widthPx: 36, heightPx: 36 };
 }
 
 export function getImageRadiusCss(
@@ -4525,6 +4632,64 @@ export function renameProjectArray(
 }
 
 /**
+ * Duplicates an entire project array (`project.data.arrays[sourceName]`),
+ * generating a unique `<sourceName>_copy` identifier, deep-cloning all rows,
+ * cloning its `arrayRowGroups` config (if present), and inserting the copy
+ * immediately after `sourceName` to preserve sidebar order.
+ */
+export function duplicateProjectArray(
+  project: GameProject,
+  sourceName: string,
+): { ok: boolean; project: GameProject; newName?: string; error?: string } {
+  if (!(sourceName in project.data.arrays)) {
+    return { ok: false, project, error: `Array "${sourceName}" was not found.` };
+  }
+
+  let candidate = `${sourceName}_copy`;
+  let suffix = 2;
+  while (candidate in project.data.arrays) {
+    candidate = `${sourceName}_copy_${suffix}`;
+    suffix += 1;
+  }
+
+  const clonedRows: DataRecord[] = JSON.parse(
+    JSON.stringify(project.data.arrays[sourceName] ?? []),
+  );
+
+  const nextArrays: Record<string, DataRecord[]> = {};
+  for (const [k, v] of Object.entries(project.data.arrays)) {
+    nextArrays[k] = v;
+    if (k === sourceName) {
+      nextArrays[candidate] = clonedRows;
+    }
+  }
+
+  let nextArrayRowGroups = project.arrayRowGroups;
+  if (project.arrayRowGroups && sourceName in project.arrayRowGroups) {
+    const clonedGroup: ArrayRowGroupingConfig = JSON.parse(
+      JSON.stringify(project.arrayRowGroups[sourceName]),
+    );
+    nextArrayRowGroups = {
+      ...project.arrayRowGroups,
+      [candidate]: clonedGroup,
+    };
+  }
+
+  return {
+    ok: true,
+    newName: candidate,
+    project: {
+      ...project,
+      data: {
+        ...project.data,
+        arrays: nextArrays,
+      },
+      ...(nextArrayRowGroups ? { arrayRowGroups: nextArrayRowGroups } : {}),
+    },
+  };
+}
+
+/**
  * Renames a field key across every row of `project.data.arrays[arrayName]` while
  * preserving key order and all member/item values, and automatically updates
  * widget props & event actions referencing that array's field.
@@ -5038,6 +5203,8 @@ export interface UpdateMatchingArrayRecordsParams {
   matchValue?: string;
   itemField: string;
   op: 'set' | 'add' | 'multiply';
+  minVal?: number;
+  maxVal?: number;
   resolveValue: (row: DataRecord) => string;
 }
 
@@ -5045,7 +5212,7 @@ export interface UpdateMatchingArrayRecordsParams {
  * Pure immutable helper that updates a single field on rows matching
  * `matchField === matchValue` (or all rows if `matchField` is empty).
  * Supports `set`, `add`, and `multiply` operations while preserving
- * string/boolean/number types safely.
+ * string/boolean/number types safely, plus optional `minVal` / `maxVal` clamping.
  */
 export function updateMatchingArrayRecords(
   list: DataRecord[],
@@ -5066,9 +5233,11 @@ export function updateMatchingArrayRecords(
     const valNum = Number(resolvedVal);
 
     if (params.op === 'add' && Number.isFinite(valNum)) {
-      nextRow[targetField] = (Number.isFinite(curNum) ? curNum : 0) + valNum;
+      const nextNum = (Number.isFinite(curNum) ? curNum : 0) + valNum;
+      nextRow[targetField] = applyActionNumericLimits(nextNum, params.minVal, params.maxVal, false);
     } else if (params.op === 'multiply' && Number.isFinite(valNum)) {
-      nextRow[targetField] = Math.round((Number.isFinite(curNum) ? curNum : 0) * valNum * 100) / 100;
+      const nextNum = Math.round((Number.isFinite(curNum) ? curNum : 0) * valNum * 100) / 100;
+      nextRow[targetField] = applyActionNumericLimits(nextNum, params.minVal, params.maxVal, false);
     } else {
       const trimmed = resolvedVal.trim();
       if (typeof existingVal === 'boolean' && (trimmed === 'true' || trimmed === 'false')) {
@@ -5078,7 +5247,7 @@ export function updateMatchingArrayRecords(
         Number.isFinite(valNum) &&
         typeof existingVal !== 'string'
       ) {
-        nextRow[targetField] = valNum;
+        nextRow[targetField] = applyActionNumericLimits(valNum, params.minVal, params.maxVal, false);
       } else {
         nextRow[targetField] = resolvedVal;
       }
@@ -5799,6 +5968,84 @@ export function resolveDynamicSelectOptions(
   });
 
   return result;
+}
+
+/**
+ * Resolves a dynamic `sortByKey` expression against live runtime state.
+ * Supports:
+ * - Template tokens: `{{variables.sortField}}`, `{{dictionaries.ui.sortBy}}`
+ * - Direct data paths: `variables.sortField`, `dictionaries.ui.sortBy`
+ * - Plain static field names: `fans`, `popularitas`, `score`
+ */
+export function resolveDynamicSortField(
+  rawSortByKey: string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+): string {
+  const raw = String(rawSortByKey ?? '').trim();
+  if (!raw) return '';
+  if (raw.includes('{{')) {
+    return resolveTemplateString(raw, state, project).trim();
+  }
+  if (
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:')
+  ) {
+    const resolved = resolvePathValue(raw, state, project);
+    return resolved === undefined || resolved === null ? '' : String(resolved).trim();
+  }
+  return raw;
+}
+
+/**
+ * Lightweight editor-preview variant of `resolveDynamicSortField` that resolves
+ * `{{variables.*}}`, `variables.*`, `{{dictionaries.*.*}}`, and `dictionaries.*.*`
+ * directly against `project.data` without spinning up a full runtime state.
+ */
+export function resolveDynamicSortFieldFromData(
+  rawSortByKey: string | undefined,
+  data: GameProject['data'] | undefined,
+): string {
+  const raw = String(rawSortByKey ?? '').trim();
+  if (!raw) return '';
+  const resolveSinglePath = (pathExpr: string): string => {
+    const clean = pathExpr.trim();
+    if (!data) return '';
+    if (clean.startsWith('variables.')) {
+      const key = clean.slice('variables.'.length).trim();
+      const val = data.variables?.[key];
+      return val === undefined || val === null ? '' : String(val).trim();
+    }
+    if (clean.startsWith('dictionaries.')) {
+      const parts = clean.slice('dictionaries.'.length).split('.');
+      if (parts.length >= 2) {
+        const dict = data.dictionaries?.[parts[0]];
+        const entry = dict?.[parts[1]];
+        if (parts.length === 2) {
+          return entry === undefined || entry === null || typeof entry === 'object'
+            ? ''
+            : String(entry).trim();
+        }
+        if (entry && typeof entry === 'object') {
+          const nested = (entry as DataRecord)[parts[2]];
+          return nested === undefined || nested === null ? '' : String(nested).trim();
+        }
+      }
+      return '';
+    }
+    return '';
+  };
+  if (raw.includes('{{')) {
+    return raw
+      .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, expr: string) => resolveSinglePath(expr))
+      .trim();
+  }
+  if (raw.startsWith('variables.') || raw.startsWith('dictionaries.')) {
+    return resolveSinglePath(raw);
+  }
+  return raw;
 }
 
 /**

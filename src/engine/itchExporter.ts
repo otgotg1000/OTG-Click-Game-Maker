@@ -509,6 +509,14 @@ ${
         }
         if (fn === 'min') return args.length ? Math.min.apply(null, args) : 0;
         if (fn === 'max') return args.length ? Math.max.apply(null, args) : 0;
+        if (fn === 'clamp') {
+          const val = args[0] || 0;
+          const lo = args.length > 1 ? args[1] : val;
+          const hi = args.length > 2 ? args[2] : val;
+          const minB = Math.min(lo, hi);
+          const maxB = Math.max(lo, hi);
+          return Math.min(maxB, Math.max(minB, val));
+        }
         if (fn === 'round') return Math.round(args[0] || 0);
         if (fn === 'floor') return Math.floor(args[0] || 0);
         if (fn === 'ceil') return Math.ceil(args[0] || 0);
@@ -1162,14 +1170,35 @@ ${
         }
         return;
       }
+      const applyActionLimits = (val, minV, maxV, defaultFloorZero) => {
+        if (!Number.isFinite(val)) return 0;
+        const hasMin = typeof minV === 'number' && Number.isFinite(minV);
+        const hasMax = typeof maxV === 'number' && Number.isFinite(maxV);
+        let lo = hasMin ? minV : (defaultFloorZero ? 0 : undefined);
+        let hi = hasMax ? maxV : undefined;
+        if (lo !== undefined && hi !== undefined && lo > hi) { const t = lo; lo = hi; hi = t; }
+        let r = val;
+        if (lo !== undefined) r = Math.max(lo, r);
+        if (hi !== undefined) r = Math.min(hi, r);
+        return r;
+      };
       if (a.type === 'go_to_scene' && a.targetSceneId) { navigateToScene(a.targetSceneId); }
-      if (a.type === 'set_value' && a.targetPath) setPath(a.targetPath, a.valueExpr === '@clickedItem' ? ctx.clickedItem : tpl(a.valueExpr, ctx));
+      if (a.type === 'set_value' && a.targetPath) {
+        let resolvedVal = a.valueExpr === '@clickedItem' ? ctx.clickedItem : tpl(a.valueExpr, ctx);
+        if (typeof resolvedVal === 'string' && resolvedVal.trim() !== '' && Number.isFinite(Number(resolvedVal))) {
+          resolvedVal = Number(resolvedVal);
+        }
+        if (typeof resolvedVal === 'number' && Number.isFinite(resolvedVal) && (typeof a.minVal === 'number' || typeof a.maxVal === 'number')) {
+          resolvedVal = applyActionLimits(resolvedVal, a.minVal, a.maxVal, false);
+        }
+        setPath(a.targetPath, resolvedVal);
+      }
       if (a.type === 'add_number' && a.targetPath) {
         const cur = Number(resolvePath(a.targetPath, ctx) || 0), d = Number(tpl(a.deltaExpr || '0', ctx));
-        if (Number.isFinite(d)) setPath(a.targetPath, Math.max(0, cur + d));
+        if (Number.isFinite(d)) setPath(a.targetPath, applyActionLimits(cur + d, a.minVal, a.maxVal, true));
       }
       if (a.type === 'compute_math' && a.targetPath && a.formulaExpr) {
-        setPath(a.targetPath, evalMath(tpl(a.formulaExpr, ctx)));
+        setPath(a.targetPath, applyActionLimits(evalMath(tpl(a.formulaExpr, ctx)), a.minVal, a.maxVal, false));
       }
       if (a.type === 'set_random_number' && a.targetPath) {
         const lo = Math.min(Number(a.minVal ?? 1), Number(a.maxVal ?? 100));
@@ -1189,14 +1218,14 @@ ${
           arr.forEach(row => {
             const vStr = tpl(a.valueExpr || '0', Object.assign({}, ctx, { loopItem: row }));
             const cur = Number(row[a.itemField] || 0), vn = Number(vStr);
-            if (a.loopOp === 'add' && Number.isFinite(vn)) row[a.itemField] = cur + vn;
-            else if (a.loopOp === 'multiply' && Number.isFinite(vn)) row[a.itemField] = Math.round(cur * vn * 100) / 100;
-            else row[a.itemField] = vStr !== '' && Number.isFinite(vn) ? vn : vStr;
+            if (a.loopOp === 'add' && Number.isFinite(vn)) row[a.itemField] = applyActionLimits(cur + vn, a.minVal, a.maxVal, false);
+            else if (a.loopOp === 'multiply' && Number.isFinite(vn)) row[a.itemField] = applyActionLimits(Math.round(cur * vn * 100) / 100, a.minVal, a.maxVal, false);
+            else row[a.itemField] = vStr !== '' && Number.isFinite(vn) ? applyActionLimits(vn, a.minVal, a.maxVal, false) : vStr;
           });
         } else if (a.targetPath) {
           let acc = Number(resolvePath(a.targetPath, ctx) || 0);
           arr.forEach(row => { const vn = Number(tpl(a.valueExpr || '0', Object.assign({}, ctx, { loopItem: row }))); if (Number.isFinite(vn)) acc += vn; });
-          setPath(a.targetPath, Math.max(0, acc));
+          setPath(a.targetPath, applyActionLimits(acc, a.minVal, a.maxVal, true));
         }
       }
       if (a.type === 'update_array_items' && a.arrayName && a.itemField) {
@@ -1209,10 +1238,10 @@ ${
           const vStr = tpl(a.valueExpr || '', Object.assign({}, ctx, { loopItem: row }));
           const curVal = row[a.itemField];
           const cur = Number(curVal || 0), vn = Number(vStr);
-          if (op === 'add' && Number.isFinite(vn)) row[a.itemField] = (Number.isFinite(cur) ? cur : 0) + vn;
-          else if (op === 'multiply' && Number.isFinite(vn)) row[a.itemField] = Math.round((Number.isFinite(cur) ? cur : 0) * vn * 100) / 100;
+          if (op === 'add' && Number.isFinite(vn)) row[a.itemField] = applyActionLimits((Number.isFinite(cur) ? cur : 0) + vn, a.minVal, a.maxVal, false);
+          else if (op === 'multiply' && Number.isFinite(vn)) row[a.itemField] = applyActionLimits(Math.round((Number.isFinite(cur) ? cur : 0) * vn * 100) / 100, a.minVal, a.maxVal, false);
           else if (typeof curVal === 'boolean' && (vStr.trim() === 'true' || vStr.trim() === 'false')) row[a.itemField] = vStr.trim() === 'true';
-          else if (vStr.trim() !== '' && Number.isFinite(vn) && typeof curVal !== 'string') row[a.itemField] = vn;
+          else if (vStr.trim() !== '' && Number.isFinite(vn) && typeof curVal !== 'string') row[a.itemField] = applyActionLimits(vn, a.minVal, a.maxVal, false);
           else row[a.itemField] = vStr;
         });
       }
@@ -1555,16 +1584,25 @@ ${
       }
       out = out.filter(it => accepted.has(String((it && it[fk]) ?? '').trim().toLowerCase()));
     }
-    const sk = String(p.sortByKey || '').trim();
+    const sk = resolveSortField(p.sortByKey);
     if (sk) {
-      const resolvedKey = sk.includes('{{') ? tpl(sk).trim() : sk;
       const resolvedDir = String(p.sortDirection || 'asc').includes('{{') ? tpl(p.sortDirection).trim() : (p.sortDirection || 'asc');
-      out = sortRecordsList(out, resolvedKey, resolvedDir === 'desc' ? 'desc' : 'asc');
+      out = sortRecordsList(out, sk, resolvedDir === 'desc' ? 'desc' : 'asc');
     }
     if (p.maxItems && Number(p.maxItems) > 0) {
       out = out.slice(0, Math.floor(Number(p.maxItems)));
     }
     return out;
+  }
+  function resolveSortField(rawKey) {
+    const raw = String(rawKey || '').trim();
+    if (!raw) return '';
+    if (raw.includes('{{')) return tpl(raw).trim();
+    if (raw.startsWith('variables.') || raw.startsWith('dictionaries.') || raw.startsWith('settings.') || raw.startsWith('lookup:')) {
+      const v = resolvePath(raw);
+      return (v === undefined || v === null) ? '' : String(v).trim();
+    }
+    return raw;
   }
   const FALLBACK_IMG_KEYS = ['photo','photo1','photo2','photo3','foto','foto1','image','portrait','avatar','logoImage','logo','icon','picture','img'];
   function getItemImg(it, p, allowWhenUnset) {
@@ -2378,15 +2416,29 @@ ${
         ? resolveMultiArray(p.dataSource, p.extraDataSources, false)
         : (resolvePath(p.dataSource) || []).slice();
       rows = filterListItems(rows, Object.assign({}, p, { sortByKey: undefined, maxItems: undefined }));
-      if (p.sortByKey) rows = sortRecordsList(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
+      const effectiveTableSortKey = resolveSortField(p.sortByKey);
+      if (effectiveTableSortKey) rows = sortRecordsList(rows, effectiveTableSortKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
       if (p.maxItems && Number(p.maxItems) > 0) rows = rows.slice(0, Math.floor(Number(p.maxItems)));
       const cols = p.tableColumns || [];
-      return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th style="text-align:'+(c.align==='right'?'right':'left')+';">'+esc(c.label)+'</th>').join('')+'</tr></thead><tbody>'+
-        rows.map((r,i) => '<tr>'+(p.showRankColumn?'<td>#'+(i+1)+'</td>':'')+cols.map(c=>{
-          const cellVal = resolveTableCell(r, c.key, p.sortByKey);
-          const disp = formatTableCell(cellVal, c.format);
-          return '<td style="text-align:'+(c.align==='right'?'right':'left')+';'+(c.format==='money'?'color:'+THEME.accentColor+';font-weight:600;':'')+'">'+esc(disp)+'</td>';
-        }).join('')+'</tr>').join('')+'</tbody></table>';
+      const tblThumbKey = String(p.itemImageKey || '').trim();
+      const tblThumbOrient = p.imageOrientation === 'portrait' || p.imageOrientation === 'landscape' ? p.imageOrientation : 'square';
+      const tblThumbW = tblThumbOrient === 'portrait' ? 32 : tblThumbOrient === 'landscape' ? 48 : 36;
+      const tblThumbH = tblThumbOrient === 'portrait' ? 44 : tblThumbOrient === 'landscape' ? 30 : 36;
+      const tblThumbRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
+      const tblThumbPos = tblThumbOrient === 'portrait' ? 'center top' : 'center center';
+      return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th style="text-align:'+(c.align==='right'?'right':'left')+';">'+esc(String(c.label||'').includes('{{')?tpl(c.label):c.label)+'</th>').join('')+'</tr></thead><tbody>'+
+        rows.map((r,i) => {
+          const thumbSrc = tblThumbKey ? getItemImg(r, p, false) : '';
+          return '<tr>'+(p.showRankColumn?'<td>#'+(i+1)+'</td>':'')+cols.map((c, ci)=>{
+            const resolvedColKey = resolveSortField(c.key) || c.key;
+            const cellVal = resolveTableCell(r, resolvedColKey, effectiveTableSortKey);
+            const disp = formatTableCell(cellVal, c.format);
+            const inner = (ci === 0 && thumbSrc)
+              ? '<div style="display:inline-flex;align-items:center;gap:10px;min-width:0;"><div style="width:'+tblThumbW+'px;height:'+tblThumbH+'px;border-radius:'+tblThumbRad+';overflow:hidden;flex-shrink:0;background:rgba(128,128,128,0.12);"><img src="'+thumbSrc+'" alt="" style="width:100%;height:100%;object-fit:cover;object-position:'+tblThumbPos+';display:block;"/></div><span>'+esc(disp)+'</span></div>'
+              : esc(disp);
+            return '<td style="text-align:'+(c.align==='right'?'right':'left')+';'+(c.format==='money'?'color:'+THEME.accentColor+';font-weight:600;':'')+'">'+inner+'</td>';
+          }).join('')+'</tr>';
+        }).join('')+'</tbody></table>';
     }
     if (w.type === 'stat_chart') {
       const pts = extractChart(p);

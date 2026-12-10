@@ -1,12 +1,207 @@
-export const ENGINE_VERSION = '2.29.0';
-export const ENGINE_SHORT_VERSION = 'v2.29';
-export const ENGINE_RELEASE_SUMMARY = 'Data Table Column Field Picker, Leaderboard Score Sync & Multi-Array Support';
+export const ENGINE_VERSION = '2.32.0';
+export const ENGINE_SHORT_VERSION = 'v2.32';
+export const ENGINE_RELEASE_SUMMARY =
+  'Built-in Action Min/Max Limits, Dynamic Variable Sort By Field & Localized Update Notes';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
+
+export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
+export const ENGINE_UI_LOCALE_STORAGE_KEY = 'otg_engine_ui_locale_v1';
+export const MAX_UPDATE_POPUP_VERSIONS = 3;
+
+export type EngineUiLocale = 'en' | 'id';
 
 export interface EngineVersionManifest {
   version: string;
   buildId: string;
   releaseLabel: string;
+}
+
+export interface EngineChangelogEntry {
+  version: string;
+  shortVersion: string;
+  title: string;
+  highlights: string[];
+  titleId?: string;
+  highlightsId?: string[];
+}
+
+export interface EngineUpdateModalCopy {
+  heading: string;
+  subtitle: string;
+  latestBadge: string;
+  confirmButton: string;
+  closeAriaLabel: string;
+  openButtonLabel: string;
+}
+
+export function normalizeLocaleTag(tag: string | null | undefined): EngineUiLocale | null {
+  const cleaned = (tag ?? '').trim().toLowerCase();
+  if (!cleaned) return null;
+  if (
+    cleaned === 'id' ||
+    cleaned.startsWith('id-') ||
+    cleaned.startsWith('id_') ||
+    cleaned === 'in' ||
+    cleaned.startsWith('in-') ||
+    cleaned.startsWith('in_') ||
+    cleaned.includes('indonesia')
+  ) {
+    return 'id';
+  }
+  if (cleaned === 'en' || cleaned.startsWith('en-') || cleaned.startsWith('en_') || cleaned.includes('english')) {
+    return 'en';
+  }
+  return null;
+}
+
+export function resolveEngineUiLocale(options?: {
+  savedLocale?: string | null;
+  projectLanguage?: string | null;
+  browserLanguage?: string | null;
+  browserLanguages?: readonly string[] | null;
+}): EngineUiLocale {
+  const fromSaved = normalizeLocaleTag(options?.savedLocale);
+  if (fromSaved) return fromSaved;
+
+  const fromProject = normalizeLocaleTag(options?.projectLanguage);
+  if (fromProject === 'id') return 'id';
+
+  const browserList: string[] = [];
+  if (options?.browserLanguage) browserList.push(options.browserLanguage);
+  if (options?.browserLanguages && Array.isArray(options.browserLanguages)) {
+    browserList.push(...options.browserLanguages);
+  }
+  for (const candidate of browserList) {
+    const parsed = normalizeLocaleTag(candidate);
+    if (parsed) return parsed;
+  }
+
+  if (fromProject) return fromProject;
+  return 'en';
+}
+
+export function getEngineUpdateModalCopy(
+  locale: EngineUiLocale = 'en',
+  shortVersion = ENGINE_SHORT_VERSION,
+): EngineUpdateModalCopy {
+  if (locale === 'id') {
+    return {
+      heading: `Game Engine Diperbarui (${shortVersion})`,
+      subtitle:
+        'Ringkasan pembaruan terbaru (maksimal 3 versi terakhir). Semua proyek offline Anda tetap aman.',
+      latestBadge: 'Terbaru',
+      confirmButton: 'Mengerti & Lanjutkan',
+      closeAriaLabel: 'Tutup catatan pembaruan',
+      openButtonLabel: `Pembaruan (${shortVersion})`,
+    };
+  }
+  return {
+    heading: `Game Engine Updated (${shortVersion})`,
+    subtitle:
+      'Summary of the latest engine updates (up to the 3 most recent versions). All your offline projects remain safe.',
+    latestBadge: 'Latest',
+    confirmButton: 'Got It & Continue',
+    closeAriaLabel: 'Close update notes',
+    openButtonLabel: `What's New (${shortVersion})`,
+  };
+}
+
+export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.32.0',
+    shortVersion: 'v2.32',
+    title: 'Built-in Min/Max Point Limits, Variable Leaderboard Sort & Auto-Localized Update Popup',
+    titleId: 'Batas Min/Max Poin Built-in, Sort Leaderboard via Variable & Popup Update Sesuai Bahasa',
+    highlights: [
+      'Event Sheet Actions: built-in Min Limit and Max Limit fields added directly to Set Value, Add / Subtract Number, Math Formula, For Each Array Item, and Update Matching Array Items—cap points for variables, dictionaries, and arrays without writing manual formulas.',
+      'Leaderboard Sort & Top-N Limit: Sort By Field now accepts variable values (e.g., {{variables.sortBy}}) with an Insert Variable picker so choosing from a Dropdown immediately re-sorts Data Tables, Data Lists, and Item Grids.',
+      'Engine Update Popup: automatically matches the active language currently used by the user (English or Bahasa Indonesia).',
+    ],
+    highlightsId: [
+      'Event Sheet Actions: tersedia kolom Min Limit dan Max Limit built-in langsung pada action Set Value, Add / Subtract Number, Math Formula, For Each Array Item, dan Update Matching Array Items untuk membatasi poin variables, dictionaries, dan arrays tanpa rumus manual.',
+      'Leaderboard Sort & Top-N Limit: kolom Sort By Field kini mendukung value Variable (misal {{variables.sortBy}}) lengkap dengan tombol Insert Variable sehingga pilihan Dropdown langsung mengurutkan tabel/list secara otomatis.',
+      'Popup Info Update Engine: bahasa pada popup konfirmasi update kini otomatis menyesuaikan dengan bahasa yang sedang digunakan oleh user.',
+    ],
+  },
+  {
+    version: '2.31.0',
+    shortVersion: 'v2.31',
+    title: 'Dynamic Variable Sort By Field for Live Leaderboards',
+    titleId: 'Dynamic Variable Sort By Field untuk Leaderboard',
+    highlights: [
+      'Leaderboard Sort & Top-N Limit: Sort By Field supports variable references (such as {{variables.sortBy}} or variables.sortBy) with live preview feedback in the Inspector.',
+      'When linked to a Dropdown widget, Data Table, Data List, and Item Grid rankings re-sort automatically across Canvas, Playtest, and standalone HTML5 export.',
+    ],
+    highlightsId: [
+      'Leaderboard Sort & Top-N Limit: kolom Sort By Field mendukung referensi Variable (misal {{variables.sortBy}} atau variables.sortBy) lengkap dengan pratinjau langsung di Inspector.',
+      'Jika dihubungkan dengan Dropdown, urutan Data Table, Data List, dan Item Grid langsung berubah otomatis secara live di Canvas, Playtest, dan HTML5 Export.',
+    ],
+  },
+  {
+    version: '2.30.0',
+    shortVersion: 'v2.30',
+    title: 'Data Table Thumbnails, Duplicate Array & Cleaner Workspace',
+    titleId: 'Thumbnail Foto Data Table, Duplicate Array & Workspace Lebih Rapi',
+    highlights: [
+      'Data Table: added photo thumbnail option next to the name column (Portrait, Landscape, Square) plus Rounded Image Corners.',
+      'Data & Arrays: added a Duplicate Array button to clone an entire array along with its rows and folder groups in one click.',
+      'Workspace: separated Offline Multi-Project Manager & Host on itch.io into a dedicated "Projects & Export" tab, and removed the extra Export itch.io ZIP button from the Visual Layout toolbar.',
+      'Home Screen: automatic "What\'s New" confirmation popup after engine updates (showing up to the 3 latest versions).',
+    ],
+    highlightsId: [
+      'Data Table: tambah opsi thumbnail foto di sebelah nama (Portrait, Landscape, Square) lengkap dengan pilihan Rounded Image Corners.',
+      'Data & Arrays: tambah tombol Duplicate Array untuk menyalin seluruh array beserta data dan grup barisnya dalam satu klik.',
+      'Workspace: pisahkan Offline Multi-Project Manager & Host on itch.io ke tab baru "Projects & Export", serta hilangkan tombol Export itch.io ZIP dari toolbar Visual Layout.',
+      'Home Screen: popup konfirmasi info update otomatis muncul setelah update engine (maksimal 3 versi terbaru).',
+    ],
+  },
+  {
+    version: '2.29.0',
+    shortVersion: 'v2.29',
+    title: 'Data Table Column Picker & Leaderboard Score Sync',
+    titleId: 'Pemilih Kolom Data Table & Sinkronisasi Skor Leaderboard',
+    highlights: [
+      'Data Table: pick any array field for each table column (e.g., stageName vs fullName), customize headers, number/currency formatting, and column order.',
+      'Leaderboard: score columns automatically sync with the active Sort By field across Canvas, Playtest, and HTML5 Export.',
+    ],
+    highlightsId: [
+      'Data Table: pilih sendiri field array untuk setiap kolom tabel (misal namaPanggung vs namaLengkap), header, format angka/uang, dan urutan kolom.',
+      'Leaderboard: kolom score otomatis sinkron dengan field Sort By sehingga nilai skor tampil akurat di Canvas, Playtest, dan HTML5 Export.',
+    ],
+  },
+];
+
+export function getLatestEngineChangelog(
+  limit = MAX_UPDATE_POPUP_VERSIONS,
+  locale: EngineUiLocale = 'en',
+): EngineChangelogEntry[] {
+  const safeLimit = Math.max(1, Math.min(MAX_UPDATE_POPUP_VERSIONS, Math.floor(limit)));
+  return ENGINE_CHANGELOG.slice(0, safeLimit).map((entry) => ({
+    ...entry,
+    title: locale === 'id' && entry.titleId ? entry.titleId : entry.title,
+    highlights: locale === 'id' && entry.highlightsId ? entry.highlightsId : entry.highlights,
+  }));
+}
+
+export function shouldShowEngineUpdatePopup(
+  currentVersion: string,
+  lastSeenVersion: string | null | undefined,
+  search = '',
+): boolean {
+  try {
+    const params = new URLSearchParams(search);
+    if (params.get('engine_updated') === '1') {
+      return true;
+    }
+  } catch {
+    // Ignore malformed query strings
+  }
+  const normalizedCurrent = currentVersion.trim();
+  const normalizedLastSeen = (lastSeenVersion ?? '').trim();
+  if (!normalizedCurrent || !normalizedLastSeen) {
+    return false;
+  }
+  return normalizedLastSeen !== normalizedCurrent;
 }
 
 export function getCurrentEngineVersion(): EngineVersionManifest {

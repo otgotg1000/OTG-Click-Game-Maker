@@ -61,6 +61,7 @@ import {
   getCardTextAlignStyles,
   getContrastTextColor,
   getDataListAlignLayout,
+  getDataTableThumbDimensions,
   getFontSizeScale,
   getGlassStageBackdrop,
   getGlassSurfaceCssProps,
@@ -84,6 +85,7 @@ import {
   resolveCardSurfaceColors,
   resolveDataTableCellValue,
   resolveDynamicSelectOptions,
+  resolveDynamicSortField,
   resolveEffectiveListColumns,
   resolveMultiArrayRecords,
   resolveGameStageConfig,
@@ -2644,11 +2646,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         state,
         project,
       );
-      const resolvedGridSortKey = p.sortByKey
-        ? p.sortByKey.includes('{{')
-          ? resolveTemplateString(p.sortByKey, state, project).trim()
-          : p.sortByKey.trim()
-        : '';
+      const resolvedGridSortKey = resolveDynamicSortField(p.sortByKey, state, project);
       const sortedGridItems: DataRecord[] = resolvedGridSortKey
         ? sortArrayRecords(filteredItems, resolvedGridSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
         : filteredItems;
@@ -3026,11 +3024,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         state,
         project,
       );
-      const resolvedListSortKey = p.sortByKey
-        ? p.sortByKey.includes('{{')
-          ? resolveTemplateString(p.sortByKey, state, project).trim()
-          : p.sortByKey.trim()
-        : '';
+      const resolvedListSortKey = resolveDynamicSortField(p.sortByKey, state, project);
       const sortedListItems: DataRecord[] = resolvedListSortKey
         ? sortArrayRecords(filteredItems, resolvedListSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
         : filteredItems;
@@ -4251,14 +4245,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             })();
 
       rows = filterDataListItems(rows, p.filterKey, p.filterEqualsExpr, state, project);
-      if (p.sortByKey) {
-        rows = sortArrayRecords(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
+      const effectiveSortByKey = resolveDynamicSortField(p.sortByKey, state, project);
+      if (effectiveSortByKey) {
+        rows = sortArrayRecords(rows, effectiveSortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
       }
       if (p.maxItems && p.maxItems > 0) {
         rows = rows.slice(0, p.maxItems);
       }
 
       const cols = p.tableColumns ?? [];
+      const thumbFieldKey = (p.itemImageKey ?? '').trim();
+      const thumbDims = getDataTableThumbDimensions(p.imageOrientation);
+      const thumbRadius = getImageRadiusCss(p.rounded, 'md');
+      const thumbObjPos = thumbDims.orientation === 'portrait' ? 'center top' : 'center center';
 
       return (
         <div
@@ -4282,14 +4281,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 }}
               >
                 {p.showRankColumn && <th className="py-2.5 px-4 w-16">Rank</th>}
-                {cols.map((col) => (
-                  <th
-                    key={col.key}
-                    className={`py-2.5 px-4 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
-                  >
-                    {col.label}
-                  </th>
-                ))}
+                {cols.map((col, colIdx) => {
+                  const colLabel = col.label.includes('{{')
+                    ? resolveTemplateString(col.label, state, project)
+                    : col.label;
+                  return (
+                    <th
+                      key={`${col.key}-${colIdx}`}
+                      className={`py-2.5 px-4 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                    >
+                      {colLabel}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -4307,6 +4311,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   const isHighlighted =
                     Boolean(p.highlightRowKey && p.highlightRowValue) &&
                     String(row[p.highlightRowKey!] ?? '') === p.highlightRowValue;
+                  const rawThumb = thumbFieldKey
+                    ? resolveListItemRawImage(row, thumbFieldKey, false)
+                    : '';
+                  const thumbSrc = rawThumb ? resolveTemplateString(rawThumb, state, project) : '';
 
                   return (
                     <tr
@@ -4323,7 +4331,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         </td>
                       )}
                       {cols.map((col, colIdx) => {
-                        const val = resolveDataTableCellValue(row, col.key, p.sortByKey);
+                        const resolvedColKey = resolveDynamicSortField(col.key, state, project) || col.key;
+                        const val = resolveDataTableCellValue(row, resolvedColKey, effectiveSortByKey);
                         const display = formatDataTableCellValue(val, col.format, project);
                         return (
                           <td
@@ -4333,7 +4342,29 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                               col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
                             } ${col.format === 'money' ? 'font-mono font-semibold' : ''}`}
                           >
-                            {display}
+                            {colIdx === 0 && thumbSrc ? (
+                              <div className="inline-flex items-center gap-2.5 min-w-0">
+                                <div
+                                  data-testid="runtime-table-row-thumb"
+                                  className="shrink-0 overflow-hidden bg-slate-500/15"
+                                  style={{
+                                    width: `${thumbDims.widthPx}px`,
+                                    height: `${thumbDims.heightPx}px`,
+                                    borderRadius: thumbRadius,
+                                  }}
+                                >
+                                  <SafeImage
+                                    src={thumbSrc}
+                                    alt=""
+                                    className="w-full h-full object-cover block"
+                                    style={{ objectPosition: thumbObjPos }}
+                                  />
+                                </div>
+                                <span>{display}</span>
+                              </div>
+                            ) : (
+                              display
+                            )}
                           </td>
                         );
                       })}

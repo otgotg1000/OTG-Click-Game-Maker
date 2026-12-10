@@ -16,7 +16,6 @@ import { QuickSearchModal, type QuickSearchTarget } from './components/QuickSear
 import { SceneEditor } from './components/SceneEditor';
 import { StudioGuide } from './components/StudioGuide';
 import { SystemsAndExport } from './components/SystemsAndExport';
-import { exportItchIoZip } from './engine/itchExporter';
 import type { ProjectHealthIssue } from './engine/projectHealth';
 import {
   hydrateLibraryFromIndexedDB,
@@ -27,7 +26,7 @@ import {
 import { DEFAULT_STUDIO_THEME_ID, getStudioThemeOption, isValidStudioThemeId } from './engine/studioThemes';
 import type { GameProject, SceneWidget, StudioThemeId } from './engine/types';
 
-type StudioTab = 'scenes' | 'data' | 'audio' | 'systems' | 'guide';
+type StudioTab = 'scenes' | 'data' | 'audio' | 'systems' | 'export' | 'guide';
 const MAX_HISTORY = 40;
 
 interface ProjectHistoryState {
@@ -65,7 +64,6 @@ export default function App() {
     }
     return true;
   });
-  const [exportingZip, setExportingZip] = useState(false);
   const [bannerMessage, setBannerMessage] = useState('');
   const [storageQuotaWarning, setStorageQuotaWarning] = useState(false);
   const [copiedWidget, setCopiedWidget] = useState<SceneWidget | null>(null);
@@ -312,21 +310,6 @@ export default function App() {
     });
   }, []);
 
-  const handleQuickExportZip = async () => {
-    setExportingZip(true);
-    try {
-      const res = await exportItchIoZip(project);
-      setBannerMessage(
-        `Exported ${res.filename} (${res.sizeKb} KB) — ready to upload as an HTML5 game on itch.io.`,
-      );
-      window.setTimeout(() => setBannerMessage(''), 7000);
-    } catch {
-      setBannerMessage('Unable to package ZIP right now. Try exporting from Systems & Export.');
-    } finally {
-      setExportingZip(false);
-    }
-  };
-
   if (showHomeScreen && !playtestSceneId) {
     return (
       <>
@@ -364,7 +347,8 @@ export default function App() {
               ['scenes', 'Scenes'],
               ['data', 'Data & Arrays'],
               ['audio', 'Media & Assets'],
-              ['systems', 'Systems & Export'],
+              ['systems', 'Systems'],
+              ['export', 'Projects & Export'],
               ['guide', 'Guide'],
             ] as const
           ).map(([id, label]) => {
@@ -409,7 +393,7 @@ export default function App() {
           className="bg-amber-50 dark:bg-amber-950/80 border-b border-amber-300 dark:border-amber-800 px-6 py-2 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3"
         >
           <span>
-            Browser offline storage (~5 MB limit) is full — latest changes could not auto-save. Go to Systems & Export to download a .JSON backup or remove large uploaded audio/images in Media & Assets.
+            Browser offline storage (~5 MB limit) is full — latest changes could not auto-save. Go to Projects &amp; Export to download a .JSON backup or remove large uploaded audio/images in Media &amp; Assets.
           </span>
           <button
             type="button"
@@ -446,8 +430,6 @@ export default function App() {
             onSelectScene={setSelectedSceneId}
             onUpdateProject={handleUpdateProject}
             onPlayScene={(sceneId) => setPlaytestSceneId(sceneId)}
-            onQuickExportZip={handleQuickExportZip}
-            exportingZip={exportingZip}
             canUndo={past.length > 0}
             canRedo={future.length > 0}
             onUndo={handleUndo}
@@ -474,6 +456,17 @@ export default function App() {
 
         {activeTab === 'systems' && (
           <SystemsAndExport
+            sectionMode="systems"
+            project={project}
+            onUpdateProject={handleUpdateProject}
+            onReplaceProject={handleReplaceProject}
+            onJumpToIssue={handleJumpToHealthIssue}
+          />
+        )}
+
+        {activeTab === 'export' && (
+          <SystemsAndExport
+            sectionMode="export"
             project={project}
             onUpdateProject={handleUpdateProject}
             onReplaceProject={handleReplaceProject}

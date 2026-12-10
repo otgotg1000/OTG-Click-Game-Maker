@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createDefaultProject } from './defaultProject';
 import {
   advanceCalendarDay,
+  applyActionNumericLimits,
   applyBackgroundOpacity,
   applyOfflineProgressToState,
   assignArrayRowToFolder,
@@ -25,6 +26,7 @@ import {
   duplicateArrayRecordWithNewId,
   duplicateDialogueScriptWithNewIds,
   duplicateEventWithNewIds,
+  duplicateProjectArray,
   duplicateSceneWithNewIds,
   evaluateAutoAchievements,
   evaluateConditions,
@@ -104,14 +106,24 @@ import {
   formatDataTableCellValue,
   formatSelectArrayItemLabel,
   getCombinedArraySources,
+  getDataTableThumbDimensions,
   getMultiArrayFieldKeys,
   resolveDataTableCellValue,
   resolveDynamicSelectOptions,
+  resolveDynamicSortField,
+  resolveDynamicSortFieldFromData,
   resolveMultiArrayRecords,
   resolveRadioSegmentedColors,
   triggerAllEvents,
   triggerSceneEvents,
 } from './logic';
+import {
+  ENGINE_VERSION,
+  getEngineUpdateModalCopy,
+  getLatestEngineChangelog,
+  resolveEngineUiLocale,
+  shouldShowEngineUpdatePopup,
+} from './engineVersion';
 import {
   STOCK_BUTTON_ICONS,
   getStockButtonIcon,
@@ -4002,6 +4014,304 @@ test('v2.29: Data Table custom field picker (namaPanggung vs namaLengkap), score
   const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
   assert.doesNotThrow(() => new Function(runtimeScript));
 });
+
+test("v2.30: duplicateProjectArray, Data Table thumbnails (portrait/landscape/square + rounded), What's New changelog (max 3 versions), and clamp() math", () => {
+  const project = createDefaultProject();
+  project.data.arrays.idols = [
+    { id: 'i1', nama: 'Karina', photo: 'asset:idol_aria', poin: 120 },
+    { id: 'i2', nama: 'Winter', photo: 'asset:idol_mina', poin: 95 },
+  ];
+  project.arrayRowGroups = {
+    ...(project.arrayRowGroups ?? {}),
+    idols: {
+      mode: 'manual',
+      folders: [{ id: 'f1', name: 'Main Lineup' }],
+      rowFolderMap: { i1: 'f1' },
+    },
+  };
+
+  // 1. Duplicate Array: clones rows & arrayRowGroups, inserts right after source, unique suffixes
+  const dup1 = duplicateProjectArray(project, 'idols');
+  assert.equal(dup1.ok, true);
+  assert.equal(dup1.newName, 'idols_copy');
+  assert.equal(dup1.project.data.arrays.idols_copy.length, 2);
+  assert.equal(dup1.project.data.arrays.idols_copy[0].nama, 'Karina');
+  assert.equal(dup1.project.arrayRowGroups?.idols_copy?.folders[0]?.name, 'Main Lineup');
+  // Deep clone check: mutating copy does not mutate source
+  dup1.project.data.arrays.idols_copy[0].nama = 'Giselle';
+  assert.equal(dup1.project.data.arrays.idols[0].nama, 'Karina');
+  // Inserted right after source
+  const keysAfter1 = Object.keys(dup1.project.data.arrays);
+  assert.equal(keysAfter1.indexOf('idols_copy'), keysAfter1.indexOf('idols') + 1);
+  // Second duplicate creates idols_copy_2
+  const dup2 = duplicateProjectArray(dup1.project, 'idols');
+  assert.equal(dup2.ok, true);
+  assert.equal(dup2.newName, 'idols_copy_2');
+
+  // 2. Data Table thumbnail dimensions & rounded corners + HTML5 export parity
+  assert.deepEqual(getDataTableThumbDimensions('portrait'), {
+    orientation: 'portrait',
+    widthPx: 32,
+    heightPx: 44,
+  });
+  assert.deepEqual(getDataTableThumbDimensions('landscape'), {
+    orientation: 'landscape',
+    widthPx: 48,
+    heightPx: 30,
+  });
+  assert.deepEqual(getDataTableThumbDimensions('square'), {
+    orientation: 'square',
+    widthPx: 36,
+    heightPx: 36,
+  });
+  assert.equal(getImageRadiusCss('full'), '9999px');
+  assert.equal(getImageRadiusCss('none'), '0px');
+
+  project.scenes[0].widgets.push({
+    id: 'w_v230_table_thumb',
+    type: 'data_table',
+    name: 'Idol Photo Leaderboard',
+    props: {
+      dataSource: 'arrays.idols',
+      itemImageKey: 'photo',
+      imageOrientation: 'portrait',
+      rounded: 'full',
+      showRankColumn: true,
+      sortByKey: 'poin',
+      sortDirection: 'desc',
+      tableColumns: [
+        { key: 'nama', label: 'Nama', format: 'text', align: 'left' },
+        { key: 'poin', label: 'Poin', format: 'number', align: 'right' },
+      ],
+    },
+  });
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('const tblThumbKey ='));
+  assert.ok(html.includes('tblThumbRad'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+
+  // 3. Engine Update "What's New" Changelog (strictly max 3 versions)
+  const latest3 = getLatestEngineChangelog();
+  assert.equal(latest3.length, 3);
+  assert.equal(latest3[0].version, ENGINE_VERSION);
+  assert.equal(getLatestEngineChangelog(10).length, 3);
+  assert.equal(shouldShowEngineUpdatePopup('2.30.0', '2.29.0', ''), true);
+  assert.equal(shouldShowEngineUpdatePopup('2.30.0', '2.30.0', ''), false);
+  assert.equal(shouldShowEngineUpdatePopup('2.30.0', null, ''), false);
+  assert.equal(shouldShowEngineUpdatePopup('2.30.0', '2.30.0', '?engine_updated=1'), true);
+
+  // 4. clamp(val, min, max) math helper for enforcing min/max point limits
+  assert.equal(evaluateMathExpression('clamp(150, 0, 100)'), 100);
+  assert.equal(evaluateMathExpression('clamp(-20, 0, 100)'), 0);
+  assert.equal(evaluateMathExpression('clamp(65, 0, 100)'), 65);
+  assert.equal(evaluateMathExpression('max(0, min(100, 120))'), 100);
+});
+
+test('v2.31: variable-powered Leaderboard Sort By Field (live Dropdown re-sorting) and HTML5 export parity', () => {
+  const project = createDefaultProject();
+  project.data.variables.leaderboardSortBy = 'vocal';
+  project.data.dictionaries.ui = { activeSort: 'dance' };
+  project.data.arrays.idols = [
+    { id: 'i1', nama: 'Karina', vocal: 85, dance: 99, fans: 500 },
+    { id: 'i2', nama: 'Winter', vocal: 98, dance: 82, fans: 420 },
+  ];
+
+  const state = createInitialRuntimeState(project);
+
+  // 1. Supports {{variables.*}}, variables.*, dictionaries.*, and static field names
+  assert.equal(resolveDynamicSortField('{{variables.leaderboardSortBy}}', state, project), 'vocal');
+  assert.equal(resolveDynamicSortField('variables.leaderboardSortBy', state, project), 'vocal');
+  assert.equal(resolveDynamicSortField('dictionaries.ui.activeSort', state, project), 'dance');
+  assert.equal(resolveDynamicSortField('fans', state, project), 'fans');
+  assert.equal(resolveDynamicSortField('{{variables.nonexistent}}', state, project), '');
+
+  // Editor lightweight preview resolver matches
+  assert.equal(resolveDynamicSortFieldFromData('{{variables.leaderboardSortBy}}', project.data), 'vocal');
+  assert.equal(resolveDynamicSortFieldFromData('variables.leaderboardSortBy', project.data), 'vocal');
+  assert.equal(resolveDynamicSortFieldFromData('dictionaries.ui.activeSort', project.data), 'dance');
+
+  // 2. Live re-sort when Dropdown updates variables.leaderboardSortBy from 'vocal' -> 'dance'
+  const sortKey1 = resolveDynamicSortField('{{variables.leaderboardSortBy}}', state, project);
+  const sorted1 = sortArrayRecords(state.data.arrays.idols, sortKey1, 'desc');
+  assert.equal(sorted1[0].nama, 'Winter');
+  assert.equal(resolveDataTableCellValue(sorted1[0], 'score', sortKey1), 98);
+
+  const nextState = {
+    ...state,
+    data: {
+      ...state.data,
+      variables: { ...state.data.variables, leaderboardSortBy: 'dance' },
+    },
+  };
+  const sortKey2 = resolveDynamicSortField('{{variables.leaderboardSortBy}}', nextState, project);
+  const sorted2 = sortArrayRecords(nextState.data.arrays.idols, sortKey2, 'desc');
+  assert.equal(sorted2[0].nama, 'Karina');
+  assert.equal(resolveDataTableCellValue(sorted2[0], 'score', sortKey2), 99);
+
+  // 3. Standalone HTML5 export parity & script syntax check
+  project.scenes[0].widgets.push({
+    id: 'w_v231_dyn_table',
+    type: 'data_table',
+    name: 'Dynamic Leaderboard',
+    props: {
+      dataSource: 'arrays.idols',
+      sortByKey: '{{variables.leaderboardSortBy}}',
+      sortDirection: 'desc',
+      showRankColumn: true,
+      tableColumns: [
+        { key: 'nama', label: 'Nama', format: 'text', align: 'left' },
+        { key: 'score', label: 'Score', format: 'number', align: 'right' },
+      ],
+    },
+  });
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function resolveSortField('));
+  assert.ok(html.includes('const effectiveTableSortKey = resolveSortField('));
+  assert.ok(html.includes('getItemImg(r, p, false)'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
+test('v2.32: built-in Min/Max point limits on Event Sheet actions (variables, dictionaries, arrays), HTML5 export parity, and localized What\'s New popup', () => {
+  // 1. Direct helper tests
+  assert.equal(applyActionNumericLimits(150, 0, 100, false), 100);
+  assert.equal(applyActionNumericLimits(-25, 0, 100, false), 0);
+  assert.equal(applyActionNumericLimits(60, 0, 100, false), 60);
+  assert.equal(applyActionNumericLimits(-10, undefined, 100, true), 0); // defaultFloorZero for add_number
+  assert.equal(applyActionNumericLimits(-10, -50, 100, true), -10); // explicit negative minVal overrides 0 floor
+
+  // 2. End-to-end executeEventActions with minVal & maxVal on variables, dictionaries, and arrays
+  const project = createDefaultProject();
+  project.data.variables.energy = 85;
+  project.data.variables.score = 10;
+  project.data.dictionaries.stats = { vocal: 92, stamina: 15 };
+  project.data.arrays.idols = [
+    { id: 'i1', nama: 'Karina', group: 'aespa', poin: 90, mood: 20 },
+    { id: 'i2', nama: 'Winter', group: 'aespa', poin: 96, mood: 10 },
+  ];
+
+  let state = createInitialRuntimeState(project);
+  const res = executeEventActions(
+    [
+      // add_number on variable with maxVal = 100
+      {
+        id: 'act_add_var',
+        type: 'add_number',
+        targetPath: 'variables.energy',
+        deltaExpr: '30',
+        minVal: 0,
+        maxVal: 100,
+      },
+      // add_number on dictionary with minVal = 5 (clamps 15 - 20 = -5 -> 5)
+      {
+        id: 'act_sub_dict',
+        type: 'add_number',
+        targetPath: 'dictionaries.stats.stamina',
+        deltaExpr: '-20',
+        minVal: 5,
+        maxVal: 100,
+      },
+      // set_value on variable with minVal = 0, maxVal = 50 (clamps 999 -> 50)
+      {
+        id: 'act_set_var',
+        type: 'set_value',
+        targetPath: 'variables.score',
+        valueExpr: '999',
+        minVal: 0,
+        maxVal: 50,
+      },
+      // compute_math on dictionary with maxVal = 100 (clamps 92 + 25 = 117 -> 100)
+      {
+        id: 'act_math_dict',
+        type: 'compute_math',
+        targetPath: 'dictionaries.stats.vocal',
+        formulaExpr: '{{dictionaries.stats.vocal}} + 25',
+        minVal: 0,
+        maxVal: 100,
+      },
+      // for_each_array with maxVal = 100 (clamps 90+15=105 -> 100, 96+15=111 -> 100)
+      {
+        id: 'act_for_each',
+        type: 'for_each_array',
+        arrayName: 'idols',
+        itemField: 'poin',
+        loopOp: 'add',
+        deltaExpr: '15',
+        minVal: 0,
+        maxVal: 100,
+      },
+      // update_array_items with minVal = 15, maxVal = 100 (clamps i2 mood 10 - 20 = -10 -> 15)
+      {
+        id: 'act_update_arr',
+        type: 'update_array_items',
+        arrayName: 'idols',
+        matchField: 'id',
+        matchValueExpr: 'i2',
+        itemField: 'mood',
+        loopOp: 'add',
+        deltaExpr: '-20',
+        minVal: 15,
+        maxVal: 100,
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  state = res.nextState;
+
+  assert.equal(state.data.variables.energy, 100);
+  assert.equal(state.data.dictionaries.stats.stamina, 5);
+  assert.equal(state.data.variables.score, 50);
+  assert.equal(state.data.dictionaries.stats.vocal, 100);
+  assert.equal(state.data.arrays.idols[0].poin, 100);
+  assert.equal(state.data.arrays.idols[1].poin, 100);
+  assert.equal(state.data.arrays.idols[1].mood, 15);
+
+  // 3. Standalone HTML5 export embeds applyActionLimits and compiles cleanly
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('const applyActionLimits ='));
+  assert.ok(html.includes('applyActionLimits(cur + d, a.minVal, a.maxVal, true)'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+
+  // 4. Localized Engine Update "What's New" popup detection & copy
+  assert.equal(
+    resolveEngineUiLocale({ projectLanguage: 'en', browserLanguage: 'en-US' }),
+    'en',
+  );
+  assert.equal(
+    resolveEngineUiLocale({ projectLanguage: 'en', browserLanguage: 'id-ID' }),
+    'id',
+  );
+  assert.equal(
+    resolveEngineUiLocale({ projectLanguage: 'id', browserLanguage: 'en-US' }),
+    'id',
+  );
+  assert.equal(
+    resolveEngineUiLocale({ savedLocale: 'id', projectLanguage: 'en', browserLanguage: 'en-US' }),
+    'id',
+  );
+
+  const enCopy = getEngineUpdateModalCopy('en', 'v2.32');
+  const idCopy = getEngineUpdateModalCopy('id', 'v2.32');
+  assert.equal(enCopy.heading, 'Game Engine Updated (v2.32)');
+  assert.equal(enCopy.confirmButton, 'Got It & Continue');
+  assert.equal(idCopy.heading, 'Game Engine Diperbarui (v2.32)');
+  assert.equal(idCopy.confirmButton, 'Mengerti & Lanjutkan');
+
+  const enLog = getLatestEngineChangelog(3, 'en');
+  const idLog = getLatestEngineChangelog(3, 'id');
+  assert.equal(enLog.length, 3);
+  assert.equal(idLog.length, 3);
+  assert.ok(enLog[0].title.includes('Built-in Min/Max'));
+  assert.ok(idLog[0].title.includes('Batas Min/Max Poin Built-in'));
+});
+
 
 
 
