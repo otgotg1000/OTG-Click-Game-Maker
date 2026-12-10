@@ -72,6 +72,7 @@ import {
   moveItemInList,
   parseItemDetailFields,
   resolveCardSurfaceColors,
+  resolveEffectiveListColumns,
   resolveListItemRawImage,
   sortArrayRecords,
   toggleItemDetailField,
@@ -793,7 +794,7 @@ export function SceneEditor({
             data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
             data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
             className={`inline-flex items-center justify-center font-semibold ${sizeCls} ${
-              p.fullWidth ? 'w-full' : ''
+              p.fullWidth ? 'w-full self-stretch' : 'w-fit self-start'
             } ${btnCls} ${hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''}`}
             style={{ borderRadius: btnRadius, ...customStyle, ...(hoverCfg.vars as React.CSSProperties) }}
           >
@@ -868,7 +869,8 @@ export function SceneEditor({
         const sortedPreviewRows = p.sortByKey
           ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
           : rawListRows;
-        const sampleRows = sortedPreviewRows.slice(0, isPortraitCard || isPhotoBars ? 4 : 3);
+        const gridCols = Math.max(1, Math.min(6, p.itemColumns ?? p.columns ?? 4));
+        const sampleRows = sortedPreviewRows.slice(0, isPortraitCard || isPhotoBars ? Math.max(gridCols, 3) : 3);
         const gDims = getImageDisplayDimensions(
           p.imageOrientation,
           'grid',
@@ -920,12 +922,12 @@ export function SceneEditor({
                 Item / Photo Grid → {p.dataSource || 'arrays.items'}
               </div>
               <div className="mt-0.5 opacity-80">
-                {p.itemColumns ?? 4}-col {gridStyleLabel}
+                {gridCols}-col {gridStyleLabel}
                 {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard || isPhotoBars ? ' · Hover: lift_zoom' : ''}
               </div>
             </div>
             {sampleRows.length > 0 && isPhotoBars ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
                 {sampleRows.map((row, idx) => {
                   const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
@@ -980,7 +982,7 @@ export function SceneEditor({
                 })}
               </div>
             ) : sampleRows.length > 0 && isPortraitCard ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
                 {sampleRows.map((row, idx) => {
                   const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
@@ -1327,9 +1329,22 @@ export function SceneEditor({
         const sortedPreviewRows = p.sortByKey
           ? sortArrayRecords(rawListRows, p.sortByKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
           : rawListRows;
+        const listCols = resolveEffectiveListColumns(
+          p.itemLayout,
+          p.itemColumns ?? p.columns,
+          undefined,
+          undefined,
+          6,
+        );
         const sampleRows = sortedPreviewRows.slice(
           0,
-          isPortraitCard || isPhotoBars ? 4 : isCardGrid || isProfileGrid ? 2 : isCompact ? 3 : 2,
+          isPortraitCard || isPhotoBars
+            ? Math.max(listCols, 3)
+            : isCardGrid || isProfileGrid
+              ? Math.max(listCols, 2)
+              : isCompact
+                ? Math.max(listCols, 3)
+                : Math.max(listCols, 2),
         );
         const scale = Math.min(1, 56 / Math.max(lDims.widthPx, lDims.heightPx, 1));
         const thumbW = Math.max(24, Math.round(lDims.widthPx * scale));
@@ -1373,13 +1388,13 @@ export function SceneEditor({
             <div>
               <div className="font-semibold">Data List → {p.dataSource || 'arrays.items'}</div>
               <div className="mt-0.5 opacity-80">
-                Renders each item ({layoutLabel})
+                Renders each item ({layoutLabel} · {listCols} {listCols === 1 ? 'col' : 'cols'})
                 {imgKey ? ` · Image: ${imgKey} (${lDims.orientation}${sizeNote}${roundNote}${fitNote})` : ''}
                 {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard || isPhotoBars ? ' · Hover: lift_zoom' : ''}
               </div>
             </div>
             {sampleRows.length > 0 && isPhotoBars ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${listCols}, minmax(0, 1fr))` }}>
                 {sampleRows.map((row, idx) => {
                   const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
@@ -1442,7 +1457,7 @@ export function SceneEditor({
                 })}
               </div>
             ) : sampleRows.length > 0 && isPortraitCard ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${listCols}, minmax(0, 1fr))` }}>
                 {sampleRows.map((row, idx) => {
                   const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
@@ -1506,7 +1521,7 @@ export function SceneEditor({
                 })}
               </div>
             ) : sampleRows.length > 0 && isProfileGrid ? (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${listCols}, minmax(0, 1fr))` }}>
                 {sampleRows.map((row, idx) => {
                   const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
@@ -1673,7 +1688,7 @@ export function SceneEditor({
                 })}
               </div>
             ) : sampleRows.length > 0 && isCardGrid ? (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${listCols}, minmax(0, 1fr))` }}>
                 {sampleRows.map((row, idx) => {
                   const rawImg = resolveListItemRawImage(row, p.itemImageKey, false);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
@@ -6225,7 +6240,7 @@ export function SceneEditor({
                                           nextLayout === 'tall_poster_bars'
                                             ? {
                                                 itemColumns:
-                                                  !w.props.itemColumns || w.props.itemColumns <= 2
+                                                  !w.props.itemColumns || w.props.itemColumns <= 1
                                                     ? 4
                                                     : w.props.itemColumns,
                                                 imageOrientation:
@@ -6649,7 +6664,13 @@ export function SceneEditor({
                                   </label>
                                   <select
                                     id="insp-list-cols"
-                                    value={selectedWidget.props.itemColumns ?? 1}
+                                    value={resolveEffectiveListColumns(
+                                      selectedWidget.props.itemLayout,
+                                      selectedWidget.props.itemColumns ?? selectedWidget.props.columns,
+                                      undefined,
+                                      undefined,
+                                      6,
+                                    )}
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({
                                         ...w,
@@ -6662,6 +6683,8 @@ export function SceneEditor({
                                     <option value={2}>2</option>
                                     <option value={3}>3</option>
                                     <option value={4}>4</option>
+                                    <option value={5}>5</option>
+                                    <option value={6}>6</option>
                                   </select>
                                 </div>
                               </div>

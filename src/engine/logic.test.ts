@@ -3225,5 +3225,14 @@ test('57. Prefab root button events, cross-array id/name Data List filtering, ph
   assert.ok(html.includes('a.sfxTrackId || a.trackId'));
   assert.ok(html.includes('function applyStageResolution('));
   assert.ok(html.includes('aspect-ratio: 1280 / 720;'));
+
+  // 5. v2.21: Non-fullWidth buttons use fit-content + flex-start, data_list uses exact repeat(cols, minmax(0, 1fr)), and topUtilHtml is removed
+  assert.ok(html.includes('width:fit-content;align-self:flex-start;'));
+  assert.ok(html.includes("grid-template-columns:repeat('+cols+',minmax(0,1fr))"));
+  assert.ok(!html.includes('topUtilHtml'));
+  assert.ok(!html.includes('>Aa Reading</button>'));
+  assert.equal(resolveEffectiveListColumns('portrait_card', 3, undefined, undefined), 3);
+  assert.equal(resolveEffectiveListColumns('portrait_card', 5, undefined, undefined), 5);
 });
+
 

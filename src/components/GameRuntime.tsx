@@ -1340,19 +1340,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'grid') {
-      const cols = Math.max(1, Math.min(4, p.columns ?? 2));
-      const gridClass =
-        cols === 1
-          ? 'grid-cols-1'
-          : cols === 2
-            ? 'grid-cols-1 md:grid-cols-2'
-            : cols === 3
-              ? 'grid-cols-1 md:grid-cols-3'
-              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+      const cols = Math.max(1, Math.min(6, p.columns ?? p.itemColumns ?? 2));
       return (
         <div
-          className={`grid w-full ${gridClass} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          className={`grid w-full ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
           style={{
+            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
             gap: `${p.gap ?? 16}px`,
             padding: `${p.padding ?? 0}px`,
             ...getRuntimeContainerUnderlay(),
@@ -1822,7 +1815,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           className={`relative overflow-hidden inline-flex items-center justify-center gap-2 ${getButtonSizeClasses(
             p.buttonSize,
           )} font-semibold transition-all ${
-            p.fullWidth ? 'w-full' : ''
+            p.fullWidth ? 'w-full self-stretch' : 'w-fit self-start'
           } ${variantClass} ${hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''} ${animClass} ${
             isDisabled ? 'opacity-50 cursor-not-allowed pointer-events-auto' : 'cursor-pointer'
           }`}
@@ -2246,17 +2239,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           </div>
         );
       }
-      const cols = Math.max(2, Math.min(6, p.itemColumns ?? 4));
-      const gridCols =
-        cols === 2
-          ? 'grid-cols-1 sm:grid-cols-2'
-          : cols === 3
-            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-            : cols === 5
-              ? 'grid-cols-2 sm:grid-cols-5'
-              : cols === 6
-                ? 'grid-cols-3 sm:grid-cols-6'
-                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+      const cols = Math.max(1, Math.min(6, p.itemColumns ?? p.columns ?? 4));
+      const itemGridStyle: React.CSSProperties = {
+        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+        ...customStyle,
+      };
 
       const isPortraitCard = p.itemLayout === 'portrait_card';
       const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
@@ -2284,8 +2271,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-item-grid"
             data-item-layout={p.itemLayout}
-            className={`grid w-full gap-4 sm:gap-5 ${gridCols} ${animClass}`}
-            style={customStyle}
+            className={`grid w-full gap-4 sm:gap-5 ${animClass}`}
+            style={itemGridStyle}
           >
             {items.map((item, idx) => {
               const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
@@ -2391,7 +2378,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ? getGlassSurfaceCssProps(isDarkTheme, gridCardColors.cardBgColor, glassBlurPx)
             : {};
         return (
-          <div className={`grid w-full gap-4 ${gridCols} ${animClass}`} style={customStyle}>
+          <div className={`grid w-full gap-4 ${animClass}`} style={itemGridStyle}>
             {items.map((item, idx) => {
               const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
               const subtitle = p.itemSubtitleKey ? String(item[p.itemSubtitleKey] ?? '') : '';
@@ -2499,7 +2486,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       }
 
       return (
-        <div className={`grid w-full gap-2.5 ${gridCols} ${animClass}`} style={customStyle}>
+        <div className={`grid w-full gap-2.5 ${animClass}`} style={itemGridStyle}>
           {items.map((item, idx) => {
             const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
             const imgRaw = resolveListItemRawImage(item, p.itemImageKey, false);
@@ -2632,19 +2619,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const isCompact = p.itemLayout === 'compact';
       const cols = resolveEffectiveListColumns(
         p.itemLayout,
-        widget.props.itemColumns,
+        widget.props.itemColumns ?? widget.props.columns,
         override.itemLayout,
         override.itemColumns,
-        4,
+        6,
       );
-      const listGridClass =
-        cols === 1
-          ? 'grid-cols-1'
-          : cols === 2
-            ? 'grid-cols-1 sm:grid-cols-2'
-            : cols === 3
-              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+      const listGridStyle: React.CSSProperties = {
+        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+        ...customStyle,
+      };
       const effectiveHover = p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none');
       const hoverClass = getHoverEffectClass(effectiveHover);
       const textAlignCfg = getCardTextAlignStyles(p.textAlign);
@@ -2669,8 +2652,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout={p.itemLayout}
-            className={`grid w-full gap-4 sm:gap-5 ${listGridClass} ${animClass}`}
-            style={customStyle}
+            className={`grid w-full gap-4 sm:gap-5 ${animClass}`}
+            style={listGridStyle}
           >
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
@@ -2826,8 +2809,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="portrait_card"
-            className={`grid w-full gap-4 ${listGridClass} ${animClass}`}
-            style={customStyle}
+            className={`grid w-full gap-4 ${animClass}`}
+            style={listGridStyle}
           >
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
@@ -2943,7 +2926,6 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       if (isProfileGrid) {
         const pFit = getImageObjectFitCss(p.imageFit, 'cover');
         const pPos = getImageObjectPositionCss(p.imagePosition, 'top');
-        const profileColsClass = cols === 1 ? 'grid-cols-1' : listGridClass;
         const itemGlass =
           glassActive || p.glassmorphism
             ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
@@ -2952,8 +2934,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="profile_grid"
-            className={`grid w-full gap-4 ${profileColsClass} ${animClass}`}
-            style={customStyle}
+            className={`grid w-full gap-4 ${animClass}`}
+            style={listGridStyle}
           >
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
@@ -3119,8 +3101,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="gradient_row"
-            className={`grid w-full gap-3 ${listGridClass} ${animClass}`}
-            style={customStyle}
+            className={`grid w-full gap-3 ${animClass}`}
+            style={listGridStyle}
           >
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
@@ -3260,7 +3242,6 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         const cFit = getImageObjectFitCss(p.imageFit, 'cover');
         const cPos = getImageObjectPositionCss(p.imagePosition, 'top');
         const cRadius = getImageRadiusCss(p.rounded, 'md');
-        const cardColsClass = cols === 1 ? 'grid-cols-1 sm:grid-cols-2' : listGridClass;
         const itemGlass =
           glassActive || p.glassmorphism
             ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
@@ -3269,8 +3250,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="card"
-            className={`grid w-full gap-3.5 ${cardColsClass} ${animClass}`}
-            style={customStyle}
+            className={`grid w-full gap-3.5 ${animClass}`}
+            style={listGridStyle}
           >
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
@@ -3442,8 +3423,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="compact"
-            className={`grid w-full gap-1.5 ${listGridClass} ${animClass}`}
-            style={customStyle}
+            className={`grid w-full gap-1.5 ${animClass}`}
+            style={listGridStyle}
           >
             {items.map((item, idx) => {
               const titleKey = p.itemTitleKey?.trim();
@@ -3604,8 +3585,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         <div
           data-testid="runtime-data-list"
           data-item-layout="row"
-          className={`grid w-full gap-2.5 ${listGridClass} ${animClass}`}
-          style={customStyle}
+          className={`grid w-full gap-2.5 ${animClass}`}
+          style={listGridStyle}
         >
           {items.map((item, idx) => {
             const titleKey = p.itemTitleKey?.trim();

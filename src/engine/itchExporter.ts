@@ -1501,13 +1501,15 @@ ${
     const childrenHtml = (w.children || []).map(renderWidget).join('');
 
     if (w.type === 'vbox') {
-      return '<div class="'+anim+'" style="display:flex;flex-direction:column;gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;'+containerUnderlayCss(p,'transparent')+cs+'">'+childrenHtml+'</div>';
+      const vAlign = p.align === 'center' ? 'center' : p.align === 'end' ? 'flex-end' : p.align === 'stretch' ? 'stretch' : 'flex-start';
+      return '<div class="'+anim+'" style="display:flex;flex-direction:column;align-items:'+vAlign+';gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;'+containerUnderlayCss(p,'transparent')+cs+'">'+childrenHtml+'</div>';
     }
     if (w.type === 'hbox') {
       return '<div class="'+anim+'" style="display:flex;flex-direction:row;flex-wrap:'+(p.wrap===false?'nowrap':'wrap')+';gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;align-items:'+(p.align||'center')+';justify-content:'+(p.justify==='between'?'space-between':p.justify==='center'?'center':'flex-start')+';'+containerUnderlayCss(p,'transparent')+cs+'">'+childrenHtml+'</div>';
     }
     if (w.type === 'grid') {
-      return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:'+(p.gap||16)+'px;padding:'+(p.padding||0)+'px;'+containerUnderlayCss(p,'transparent')+cs+'">'+childrenHtml+'</div>';
+      const gCols = Math.max(1, Math.min(6, Number(p.columns || p.itemColumns) || 2));
+      return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+gCols+',minmax(0,1fr));gap:'+(p.gap||16)+'px;padding:'+(p.padding||0)+'px;'+containerUnderlayCss(p,'transparent')+cs+'">'+childrenHtml+'</div>';
     }
     if (w.type === 'panel') {
       return '<div class="'+(p.surface==='subtle'?'panel-subtle':'panel')+anim+'" data-hover-widget="'+w.id+'"'+pfAttr+' style="gap:'+(p.gap||12)+'px;padding:'+(p.padding||16)+'px;'+containerUnderlayCss(p,'white')+cs+'">'+childrenHtml+'</div>';
@@ -1596,11 +1598,11 @@ ${
       const gPos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : ((isPC || isPhotoBars) && p.imageOrientation !== 'landscape' ? 'center top' : 'center center');
       const cardCol = resolveCardColors(p, isPhotoBars);
       if (isPhotoBars) {
-        const cols = Math.max(2, Math.min(6, Number(p.itemColumns) || 4));
+        const cols = Math.max(1, Math.min(6, Number(p.itemColumns || p.columns) || 4));
         const asp = isTallBars ? '5/9' : '16/9';
         const pRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '16px');
         const bRad = p.itemRowShape === 'pill' ? '9999px' : p.itemRowShape === 'rounded' ? '14px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '10px');
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=4?190:230)+'px,1fr));gap:18px;'+cs+'">'+arr.map((it, idx) => {
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+cols+',minmax(0,1fr));gap:18px;width:100%;'+cs+'">'+arr.map((it, idx) => {
           const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
           const sub = p.itemSubtitleKey && it[p.itemSubtitleKey] ? esc(it[p.itemSubtitleKey]) : '';
           const badge = p.itemBadgeKey && it[p.itemBadgeKey] ? esc(it[p.itemBadgeKey]) : '';
@@ -1616,12 +1618,12 @@ ${
         }).join('')+'</div>';
       }
       if (isPC) {
-        const cols = Math.max(2, Math.min(6, Number(p.itemColumns) || 4));
+        const cols = Math.max(1, Math.min(6, Number(p.itemColumns || p.columns) || 4));
         const asp = p.imageOrientation === 'landscape' ? '16/9' : p.imageOrientation === 'square' ? '1/1' : '3/4';
         const pcAlign = p.textAlign === 'center' ? 'center' : p.textAlign === 'right' ? 'right' : 'left';
         const pcJust = pcAlign === 'center' ? 'center' : pcAlign === 'right' ? 'flex-end' : 'flex-start';
         const pcCtaJust = pcAlign === 'center' ? 'center' : 'flex-end';
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=4?200:240)+'px,1fr));gap:16px;'+cs+'">'+arr.map((it, idx) => {
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+cols+',minmax(0,1fr));gap:16px;width:100%;'+cs+'">'+arr.map((it, idx) => {
           const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
           const sub = p.itemSubtitleKey && it[p.itemSubtitleKey] ? esc(it[p.itemSubtitleKey]) : '';
           const badge = p.itemBadgeKey && it[p.itemBadgeKey] ? esc(it[p.itemBadgeKey]) : '';
@@ -1635,13 +1637,14 @@ ${
             (p.itemActionLabel !== '' ? '<div style="margin-top:auto;padding-top:8px;width:100%;display:flex;justify-content:'+pcCtaJust+';align-items:center;gap:4px;font-size:12px;font-weight:600;color:'+THEME.accentColor+';">'+esc(p.itemActionLabel||'View Details')+' <span class="sc-hover-cta-arrow">→</span></div>' : '')+'</div></button>';
         }).join('')+'</div>';
       }
+      const gCols = Math.max(1, Math.min(6, Number(p.itemColumns || p.columns) || 4));
       const gOri = p.imageOrientation || 'square';
       const gHasW = typeof p.imageWidth === 'number' && p.imageWidth > 0;
       const gHasH = typeof p.imageHeight === 'number' && p.imageHeight > 0;
       const gW = gHasW ? Math.round(p.imageWidth) : gHasH ? Math.round(gOri === 'portrait' ? (p.imageHeight*3)/4 : gOri === 'landscape' ? (p.imageHeight*16)/9 : p.imageHeight) : (gOri === 'portrait' ? 54 : gOri === 'landscape' ? 88 : 56);
       const gH = gHasH ? Math.round(p.imageHeight) : gHasW ? Math.round(gOri === 'portrait' ? (p.imageWidth*4)/3 : gOri === 'landscape' ? (p.imageWidth*9)/16 : p.imageWidth) : (gOri === 'portrait' ? 72 : gOri === 'landscape' ? 52 : 56);
       const gRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
-      return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;'+cs+'">'+arr.map((it, idx) => {
+      return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+gCols+',minmax(0,1fr));gap:10px;width:100%;'+cs+'">'+arr.map((it, idx) => {
         const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
         const img = getItemImg(it, p, false);
         const qty = p.itemQtyKey ? it[p.itemQtyKey] : null;
@@ -1681,7 +1684,7 @@ ${
         const relSc = Math.max(0.84, Math.min(1.22, Number(((scMap[p.hoverButtonSize] || 1) / baseSc).toFixed(3))));
         hoverVars += '--sc-btn-hover-scale:' + relSc + ';'; hoverAttrs += ' data-has-hover-scale="true"';
       }
-      return '<button type="button"'+(isDis?' disabled':'')+titleAttr+cdAttr+hoverAttrs+' class="btn btn-'+(p.buttonVariant||'primary')+(hasCustomHover?' sc-custom-hover-btn':'')+anim+'" style="border-radius:'+btnRad+';'+btnSizeCss+(p.fullWidth?'width:100%;':'')+baseBg+cs+hoverVars+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'"'+pfAttr+'>'+esc(tpl(p.label||w.name))+(isCooling?' ('+remSec+'s)':'')+'</button>';
+      return '<button type="button"'+(isDis?' disabled':'')+titleAttr+cdAttr+hoverAttrs+' class="btn btn-'+(p.buttonVariant||'primary')+(hasCustomHover?' sc-custom-hover-btn':'')+anim+'" style="border-radius:'+btnRad+';'+btnSizeCss+(p.fullWidth?'width:100%;align-self:stretch;':'width:fit-content;align-self:flex-start;')+baseBg+cs+hoverVars+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'"'+pfAttr+'>'+esc(tpl(p.label||w.name))+(isCooling?' ('+remSec+'s)':'')+'</button>';
     }
     if (w.type === 'image') {
       const src = tpl(p.imageUrl);
@@ -1783,7 +1786,7 @@ ${
       const hasColsOv = ovObj.itemColumns != null;
       const resolveListCols = (fallbackDef, minC, maxC) => {
         if (hasColsOv) return Math.max(minC, Math.min(maxC, Number(ovObj.itemColumns) || fallbackDef));
-        const baseC = Number(w.props && w.props.itemColumns) || 0;
+        const baseC = Number(w.props && (w.props.itemColumns ?? w.props.columns)) || 0;
         if (hasLayoutOv) {
           if (fallbackDef >= 2 && baseC <= 1) return fallbackDef;
           if (fallbackDef === 1) return 1;
@@ -1791,11 +1794,11 @@ ${
         return Math.max(minC, Math.min(maxC, baseC || fallbackDef));
       };
       if (isPhotoBars) {
-        const cols = resolveListCols(4, 1, 4);
+        const cols = resolveListCols(4, 1, 6);
         const asp = isTallBars ? '5/9' : '16/9';
         const pRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '16px');
         const bRad = p.itemRowShape === 'pill' ? '9999px' : p.itemRowShape === 'rounded' ? '14px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '10px');
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=4?190:230)+'px,1fr));gap:18px;'+cs+'">'+
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+cols+',minmax(0,1fr));gap:18px;width:100%;'+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -1815,12 +1818,12 @@ ${
           }).join('')+'</div>';
       }
       if (isPC) {
-        const cols = resolveListCols(4, 1, 4);
+        const cols = resolveListCols(4, 1, 6);
         const asp = p.imageOrientation === 'landscape' ? '16/9' : p.imageOrientation === 'square' ? '1/1' : '3/4';
         const pcAlign = p.textAlign === 'center' ? 'center' : p.textAlign === 'right' ? 'right' : 'left';
         const pcJust = pcAlign === 'center' ? 'center' : pcAlign === 'right' ? 'flex-end' : 'flex-start';
         const pcCtaJust = pcAlign === 'center' ? 'center' : 'flex-end';
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=4?200:240)+'px,1fr));gap:16px;'+cs+'">'+
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+cols+',minmax(0,1fr));gap:16px;width:100%;'+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -1876,11 +1879,11 @@ ${
         return '<span style="display:inline-flex;align-items:center;gap:4px;padding:'+(small?'1px 6px':'2px 8px')+';border-radius:6px;border:1px solid var(--sc-border,#cbd5e1);background:rgba(128,128,128,0.08);font-size:'+(small?'10px':'11px')+';"><span style="opacity:0.65;">'+esc(d.label)+':</span><strong>'+esc(txt)+'</strong></span>';
       }).join('')+'</div>' : '';
       if (p.itemLayout === 'profile_grid') {
-        const pCols = resolveListCols(2, 1, 4);
+        const pCols = resolveListCols(2, 1, 6);
         const isPillCard = p.itemRowShape === 'pill';
         const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const pPos = p.imagePosition ? lPos : 'center top';
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(pCols>=3?210:240)+'px,1fr));gap:16px;'+cs+'">'+
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+pCols+',minmax(0,1fr));gap:16px;width:100%;'+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -1902,12 +1905,12 @@ ${
           }).join('')+'</div>';
       }
       if (p.itemLayout === 'gradient_row') {
-        const gCols = resolveListCols(1, 1, 2);
+        const gCols = resolveListCols(1, 1, 6);
         const isPillBan = p.itemRowShape === 'pill';
         const banRad = isPillBan ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const gPos = p.imagePosition ? lPos : 'center top';
         const maskCss = 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 54%, rgba(0,0,0,0.48) 80%, rgba(0,0,0,0) 100%)';
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:'+(gCols>1?'repeat(auto-fit,minmax(320px,1fr))':'1fr')+';gap:12px;'+cs+'">'+
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+gCols+',minmax(0,1fr));gap:12px;width:100%;'+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -1929,13 +1932,13 @@ ${
           }).join('')+'</div>';
       }
       if (p.itemLayout === 'card') {
-        const cCols = resolveListCols(2, 2, 4);
+        const cCols = resolveListCols(2, 1, 6);
         const cH = typeof p.imageHeight === 'number' && p.imageHeight > 0 ? Math.round(p.imageHeight) : 120;
         const isPillCard = p.itemRowShape === 'pill';
         const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const cRad = !p.rounded && isPillCard ? '18px' : !p.rounded && p.itemRowShape === 'rounded' ? '14px' : !p.rounded && p.itemRowShape === 'square' ? '0px' : p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
         const cPos = p.imagePosition ? lPos : 'center top';
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cCols>=3?200:240)+'px,1fr));gap:14px;'+cs+'">'+
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+cCols+',minmax(0,1fr));gap:14px;width:100%;'+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const img = getItemImg(it, p, false);
@@ -1952,10 +1955,11 @@ ${
           }).join('')+'</div>';
       }
       if (p.itemLayout === 'compact') {
+        const cmpCols = resolveListCols(1, 1, 6);
         const isPillCmp = p.itemRowShape === 'pill';
         const cmpRad = isPillCmp ? '9999px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '8px');
         const cRad = !p.rounded && isPillCmp ? '9999px' : p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '6px';
-        return '<div class="'+anim+'" style="display:grid;grid-template-columns:1fr;gap:6px;'+cs+'">'+
+        return '<div class="'+anim+'" style="display:grid;grid-template-columns:repeat('+cmpCols+',minmax(0,1fr));gap:6px;width:100%;'+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const img = getItemImg(it, p, false);
@@ -1969,6 +1973,7 @@ ${
               '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">'+(metaTxt ? '<span style="font-size:11px;font-weight:600;color:'+THEME.accentColor+';">'+esc(metaTxt)+'</span>' : '')+(p.itemActionLabel !== '' ? '<span class="btn btn-secondary" style="padding:'+(isPillCmp?'3px 12px':'3px 8px')+';font-size:11px;border-radius:'+(isPillCmp?'9999px':'6px')+';">'+esc(p.itemActionLabel||'Select')+'</span>' : '')+'</div></button>';
           }).join('')+'</div>';
       }
+      const rCols = resolveListCols(1, 1, 6);
       const lOri = p.imageOrientation || 'square';
       const lHasW = typeof p.imageWidth === 'number' && p.imageWidth > 0;
       const lHasH = typeof p.imageHeight === 'number' && p.imageHeight > 0;
@@ -1983,7 +1988,7 @@ ${
         const lbl = ci !== -1 && tok.slice(0, ci).trim() ? tok.slice(0, ci).trim() : key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\\b\\w/g, c => c.toUpperCase());
         return key ? { label: lbl, key } : null;
       }).filter(Boolean);
-      return '<div style="display:grid;grid-template-columns:1fr;gap:10px;'+cs+'">'+
+      return '<div style="display:grid;grid-template-columns:repeat('+rCols+',minmax(0,1fr));gap:10px;width:100%;'+cs+'">'+
         items.map((it, idx) => {
           const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
           const img = getItemImg(it, p, false);
@@ -2124,7 +2129,7 @@ ${
       const cols = Math.max(1, Math.min(4, Number(p.galleryColumns) || 3));
       return '<div class="panel'+anim+'" style="padding:16px;gap:12px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>'+esc(tpl(p.fieldLabel||w.name||'CG Gallery'))+'</strong><span style="font-size:12px;opacity:0.75;font-variant-numeric:tabular-nums;">'+unlockedCount+' / '+items.length+' Unlocked</span></div>'+
-        (items.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax('+(cols>=3?'200px':'260px')+',1fr));gap:12px;">'+items.map(it => {
+        (items.length ? '<div style="display:grid;grid-template-columns:repeat('+cols+',minmax(0,1fr));gap:12px;">'+items.map(it => {
           const ok = isUnlockableUnlocked(it);
           const img = it.imageUrl ? tpl(it.imageUrl) : '';
           if (ok) {
@@ -2320,19 +2325,11 @@ ${
     const transClass = scene.transition && scene.transition !== 'none' ? 'sc-anim-' + scene.transition : '';
     const toastHtml = toasts.length ? '<div class="toast-stack">'+toasts.map(t=>'<div class="toast-card sc-anim-slide"><div style="font-size:13px;font-weight:700;">'+esc(t.title)+'</div>'+(t.subtitle?'<div style="font-size:11px;color:#cbd5e1;margin-top:3px;">'+esc(t.subtitle)+'</div>':'')+'</div>').join('')+'</div>' : '';
     const flashHtml = activeFlash ? '<div class="sc-flash-overlay" style="background:'+esc(activeFlash.color)+';animation-duration:'+activeFlash.durationMs+'ms;"></div>' : '';
-    const langs = (PROJECT.localization && PROJECT.localization.languages) || [];
-    const curLang = state.settings.language || (PROJECT.localization && PROJECT.localization.defaultLang) || 'en';
-    const logCount = (state.historyLog && state.historyLog.length) || 0;
-    const utilBtnStyle = 'padding:4px 10px;border:1px solid var(--sc-border,'+(IS_DARK_THEME?'#475569':'#cbd5e1')+');border-radius:6px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';font-size:12px;font-weight:600;cursor:pointer;';
-    const topUtilHtml = '<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      (langs.length > 1 ? '<label style="font-size:12px;opacity:0.7;">Language:</label><select data-lang-switch="1" style="'+utilBtnStyle+'font-weight:500;">'+langs.map(l=>'<option value="'+esc(l.code)+'"'+(curLang===l.code?' selected':'')+'>'+esc(l.label)+'</option>').join('')+'</select>' : '') +
-      '<button type="button" data-toggle-a11y="1" style="'+utilBtnStyle+'">Aa Reading</button>' +
-      '<button type="button" data-toggle-history="1" style="'+utilBtnStyle+'">History Log'+(logCount ? ' ('+logCount+')' : '')+'</button></div>';
     const historyModalHtml = historyOpen ? '<div class="modal-backdrop"><div class="modal-card sc-anim-pop"><div class="modal-head"><span>Dialogue &amp; Activity History</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-toggle-history="1">Close</button></div><div style="max-height:420px;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px;">'+((state.historyLog||[]).length ? (state.historyLog||[]).slice().reverse().map(e => '<div style="border-bottom:1px solid '+(IS_DARK_THEME?'#1e293b':'#f1f5f9')+';padding-bottom:8px;"><div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:'+THEME.accentColor+';"><span>'+esc(e.speaker || e.kind)+'</span><span style="opacity:0.6;font-weight:400;">'+esc(e.timestamp)+'</span></div><div style="font-size:13px;margin-top:2px;">'+esc(e.text)+'</div></div>').join('') : '<p style="font-size:13px;opacity:0.7;">No conversation or activity history yet.</p>')+'</div></div></div>' : '';
     const a11yModalHtml = a11yOpen ? '<div class="modal-backdrop" id="sc-a11y-modal"><div class="modal-card sc-anim-pop"><div class="modal-head"><span>Reading &amp; Accessibility</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-toggle-a11y="1">Close</button></div><div style="padding:16px;">'+renderReadingControlsHtml(false)+'</div></div></div>' : '';
     const lightboxModalHtml = lightboxItem ? '<div class="modal-backdrop" data-cg-close="1"><div class="modal-card sc-anim-pop" style="max-width:760px;" onclick="event.stopPropagation()"><div class="modal-head"><span>'+esc(lightboxItem.title)+'</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-cg-close="1">Close</button></div>'+(lightboxItem.imageUrl?'<img src="'+lightboxItem.imageUrl+'" alt="'+esc(lightboxItem.title)+'" style="width:100%;max-height:70vh;object-fit:contain;background:#020617;display:block;"/>':'')+(lightboxItem.caption?'<div style="padding:12px 16px;font-size:13px;opacity:0.85;">'+esc(lightboxItem.caption)+'</div>':'')+'</div></div>' : '';
     const particlesHtml = '<canvas id="sc-particles-canvas"></canvas>';
-    root.innerHTML = particlesHtml + flashHtml + toastHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + topUtilHtml + (notice ? '<div class="notice">'+esc(notice)+'</div>' : '') + '<div class="'+transClass+'" style="display:flex;flex-direction:column;gap:16px;">' + widgets.map(renderWidget).join('') + '</div>';
+    root.innerHTML = particlesHtml + flashHtml + toastHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + (notice ? '<div class="notice">'+esc(notice)+'</div>' : '') + '<div class="'+transClass+'" style="display:flex;flex-direction:column;gap:16px;">' + widgets.map(renderWidget).join('') + '</div>';
     activeWeather = scene.weatherEffect || 'none';
     if (!state.settings.reducedMotion && (activeWeather !== 'none' || particles.length > 0)) ensureParticleLoop();
     scheduleDialogueAutoAdvance(widgets);

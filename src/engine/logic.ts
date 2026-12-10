@@ -1377,7 +1377,7 @@ export function resolveEffectiveListColumns(
   baseColumns: number | undefined,
   overrideLayout: unknown,
   overrideColumns: unknown,
-  maxCols = 4,
+  maxCols = 6,
 ): number {
   const defaultCols =
     layout === 'portrait_card' || layout === 'wide_photo_bars' || layout === 'tall_poster_bars'
