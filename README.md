@@ -17,7 +17,7 @@ An offline-first, no-code HTML5 game engine for building clickers, mobile portra
 ## Key Features
 
 - **Visual Scene, Layout & Hotspot Builder**: Compose multi-scene interfaces with nested `VBox` / `HBox` containers, buttons, interactive images, a visual click-to-place & drag **Hotspot Editor**, progress bars, stat counters, data lists, card grids, character stages, typewriter dialogue boxes, choice menus, charts, countdown timers, modals, tabs, CG galleries, and music jukeboxes.
-- **GDevelop-Style Event Sheet & Quick Recipes**: Build game rules visually with triggers, AND/OR conditions, math expressions, arrays, dictionaries, weighted gacha pulls, floating click text (`floating_text`), SFX/BGM cues, screen shake/flash/particles, and one-click starter recipes.
+- **Event Sheet & Quick Recipes**: Build game rules visually with triggers, AND/OR conditions, math expressions, arrays, dictionaries, weighted gacha pulls, floating click text (`floating_text`), SFX/BGM cues, screen shake/flash/particles, and one-click starter recipes.
 - **Button Cooldowns, Disabled Conditions & Offline Idle Progress**: Add live cooldown bars, conditional disable rules, tooltip hints, and optional **Earned While Away** offline passive earnings (with Playtest simulation and itch.io export parity).
 - **Landscape & Portrait Screen Orientation**: Pick **Landscape (16:9)** or **Portrait (9:16)** when creating a new project (auto-synced with portrait starter templates) or toggle anytime in the editor and export settings.
 - **Responsive Device Preview & Clean Canvas Mode**: Preview games across **Desktop**, **Tablet**, and **Phone** frames in both the Scene Editor and Playtest runtime, toggle editor chrome off with **Clean Preview**, and press `?` for the Keyboard Shortcuts reference.
@@ -53,29 +53,6 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `npm run preview` | Preview the built `dist/` bundle locally |
 | `npm run lint` | Run TypeScript type-checking (`tsc --noEmit`) |
 | `npx tsx --test src/engine/logic.test.ts` | Run the core engine unit test suite |
-
----
-
-## Publishing on GitHub Pages
-
-This repository is pre-configured for GitHub Pages with a relative Vite asset base (`./`) and an automated GitHub Actions workflow at [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml).
-
-1. **Push this project to your GitHub repository** on the `main` branch:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit"
-   git branch -M main
-   git remote add origin https://github.com/otgotg1000/OTG-Click-Game-Maker.git
-   git push -u origin main
-   ```
-2. **Enable GitHub Pages in your repository**:
-   - Open your repository on GitHub and go to **Settings → Pages**.
-   - Under **Build and deployment → Source**, select **GitHub Actions**.
-3. **Wait for the workflow to finish**:
-   - Open the **Actions** tab to watch **Deploy to GitHub Pages** type-check, test, build, and publish your site.
-   - Once complete, your live app URL is available at:
-     [https://otgotg1000.github.io/OTG-Click-Game-Maker/](https://otgotg1000.github.io/OTG-Click-Game-Maker/)
 
 ---
 
