@@ -77,6 +77,7 @@ import {
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveEffectiveListColumns,
+  resolveListItemRawImage,
   resolvePathValue,
   resolveSelectWidgetOptions,
   resolveTemplateString,
@@ -1077,14 +1078,25 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
   };
 
+  const getPrefabInstId = (w: SceneWidget): string | undefined =>
+    (w as SceneWidget & { prefabInstanceId?: string }).prefabInstanceId;
+
   const handleWidgetClick = (widget: SceneWidget) => {
     audioEngine.playSfx('click');
     triggerHapticTap();
-    fireTrigger('on_widget_click', { widgetId: widget.id }, stateRef.current);
+    fireTrigger(
+      'on_widget_click',
+      { widgetId: widget.id, prefabInstanceId: getPrefabInstId(widget) },
+      stateRef.current,
+    );
   };
 
   const handleWidgetHover = (widget: SceneWidget) => {
-    fireTrigger('on_widget_hover', { widgetId: widget.id }, stateRef.current);
+    fireTrigger(
+      'on_widget_hover',
+      { widgetId: widget.id, prefabInstanceId: getPrefabInstId(widget) },
+      stateRef.current,
+    );
   };
 
   const handleHotspotClick = (widget: SceneWidget, hotspotId: string, hotspotLabel: string) => {
@@ -1092,7 +1104,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     triggerHapticTap();
     fireTrigger(
       'on_hotspot_click',
-      { widgetId: widget.id, hotspotId },
+      { widgetId: widget.id, prefabInstanceId: getPrefabInstId(widget), hotspotId },
       stateRef.current,
       { hotspotId, hotspotLabel },
     );
@@ -1101,24 +1113,38 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const handleItemClick = (widget: SceneWidget, item: DataRecord, index: number) => {
     audioEngine.playSfx('click');
     triggerHapticTap();
-    let nextState = stateRef.current;
+    let baseState = stateRef.current;
+    const activeScene =
+      project.scenes.find((s) => s.id === baseState.currentSceneId) ?? project.scenes[0];
+    const sceneEvents = activeScene?.events ?? [];
     const targetSceneId = widget.props.clickNavigateSceneId?.trim() || '';
-    const saveVar =
+    const rawSaveVar =
       widget.props.clickSaveToVariable?.trim() ||
       (targetSceneId ? 'selected_item_id' : '');
+    const saveVar = rawSaveVar.replace(/^variables\./, '');
+    const saveField = widget.props.clickSaveField?.trim() || 'id';
+    const valToSave = (item[saveField] ?? item.id ?? index) as string | number | boolean;
     if (saveVar) {
-      const saveField = widget.props.clickSaveField?.trim() || 'id';
-      const valToSave = item[saveField] ?? item.id ?? index;
-      nextState = setPathValue(nextState, `variables.${saveVar}`, valToSave as string | number | boolean);
+      baseState = setPathValue(baseState, `variables.${saveVar}`, valToSave);
+    }
+    const res = triggerAllEvents(
+      sceneEvents,
+      project.globalEvents ?? [],
+      'on_item_click',
+      { widgetId: widget.id, prefabInstanceId: getPrefabInstId(widget) },
+      baseState,
+      project,
+      { clickedItem: item, clickedIndex: index },
+    );
+    let finalState = res.nextState;
+    if (saveVar) {
+      finalState = setPathValue(finalState, `variables.${saveVar}`, valToSave);
     }
     if (targetSceneId && project.scenes.some((s) => s.id === targetSceneId)) {
-      nextState = { ...nextState, currentSceneId: targetSceneId };
+      finalState = { ...finalState, currentSceneId: targetSceneId };
       lastSceneEnteredRef.current = null;
     }
-    fireTrigger('on_item_click', { widgetId: widget.id }, nextState, {
-      clickedItem: item,
-      clickedIndex: index,
-    });
+    processExecutionResult({ ...res, nextState: finalState }, sceneEvents);
   };
 
   const handleChoiceClick = (widget: SceneWidget, choiceId: string, choiceLabel: string) => {
@@ -1139,7 +1165,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     };
     fireTrigger(
       'on_choice_click',
-      { widgetId: widget.id, choiceId },
+      { widgetId: widget.id, prefabInstanceId: getPrefabInstId(widget), choiceId },
       withChoice,
       { choiceId, choiceLabel },
     );
@@ -1164,9 +1190,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     } else {
       setLocalInputValues((prev) => ({ ...prev, [widget.id]: String(normalizedValue) }));
     }
-    fireTrigger('on_input_change', { widgetId: widget.id }, nextState, {
-      inputValue: normalizedValue,
-    });
+    fireTrigger(
+      'on_input_change',
+      { widgetId: widget.id, prefabInstanceId: getPrefabInstId(widget) },
+      nextState,
+      {
+        inputValue: normalizedValue,
+      },
+    );
   };
 
   const allActiveEvents = useMemo(
@@ -1174,14 +1205,22 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     [currentScene?.events, project.globalEvents],
   );
 
-  const hasWidgetClickEvent = (widgetId: string): boolean =>
+  const hasWidgetClickEvent = (widgetId: string, prefabInstanceId?: string): boolean =>
     allActiveEvents.some(
-      (ev) => ev.enabled && ev.trigger.type === 'on_widget_click' && ev.trigger.widgetId === widgetId,
+      (ev) =>
+        ev.enabled &&
+        ev.trigger.type === 'on_widget_click' &&
+        (ev.trigger.widgetId === widgetId ||
+          (Boolean(prefabInstanceId) && ev.trigger.widgetId === prefabInstanceId)),
     );
 
-  const hasWidgetHoverEvent = (widgetId: string): boolean =>
+  const hasWidgetHoverEvent = (widgetId: string, prefabInstanceId?: string): boolean =>
     allActiveEvents.some(
-      (ev) => ev.enabled && ev.trigger.type === 'on_widget_hover' && ev.trigger.widgetId === widgetId,
+      (ev) =>
+        ev.enabled &&
+        ev.trigger.type === 'on_widget_hover' &&
+        (ev.trigger.widgetId === widgetId ||
+          (Boolean(prefabInstanceId) && ev.trigger.widgetId === prefabInstanceId)),
     );
 
   const handleResetPlaytest = () => {
@@ -1213,7 +1252,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     const animClass = getWidgetAnimClass(p.enterAnimation);
     const customStyle = getCustomWidgetStyle(p, { isDark: isDarkTheme, blurPx: glassBlurPx });
-    const hoverHandler = hasWidgetHoverEvent(widget.id)
+    const pfInstId = getPrefabInstId(widget);
+    const hoverHandler = hasWidgetHoverEvent(widget.id, pfInstId)
       ? () => handleWidgetHover(widget)
       : undefined;
 
@@ -1806,7 +1846,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     if (widget.type === 'image') {
       const resolvedSrc = resolveTemplateString(p.imageUrl, state, project);
-      const clickable = Boolean(p.clickableHint || hasWidgetClickEvent(widget.id));
+      const clickable = Boolean(p.clickableHint || hasWidgetClickEvent(widget.id, pfInstId));
       const dims = getImageDisplayDimensions(
         p.imageOrientation,
         'image',
@@ -2254,7 +2294,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               const rawMeta = p.itemMetaKey ? item[p.itemMetaKey] : undefined;
               const metaText = rawMeta != null && String(rawMeta).trim() !== '' ? String(rawMeta) : '';
               const secondaryBar = subtitle || badge || metaText;
-              const imgRaw = p.itemImageKey ? String(item[p.itemImageKey] ?? '') : '';
+              const imgRaw = resolveListItemRawImage(item, p.itemImageKey, true);
               const imgSrc = imgRaw ? resolveTemplateString(imgRaw, state, project) : '';
               const qty = p.itemQtyKey ? item[p.itemQtyKey] : undefined;
 
@@ -2358,7 +2398,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               const badge = p.itemBadgeKey ? String(item[p.itemBadgeKey] ?? '') : '';
               const rawMeta = p.itemMetaKey ? item[p.itemMetaKey] : undefined;
               const metaText = rawMeta != null && String(rawMeta).trim() !== '' ? String(rawMeta) : '';
-              const imgRaw = p.itemImageKey ? String(item[p.itemImageKey] ?? '') : '';
+              const imgRaw = resolveListItemRawImage(item, p.itemImageKey, true);
               const imgSrc = imgRaw ? resolveTemplateString(imgRaw, state, project) : '';
               const qty = p.itemQtyKey ? item[p.itemQtyKey] : undefined;
 
@@ -2462,7 +2502,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         <div className={`grid w-full gap-2.5 ${gridCols} ${animClass}`} style={customStyle}>
           {items.map((item, idx) => {
             const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
-            const imgRaw = p.itemImageKey ? String(item[p.itemImageKey] ?? '') : '';
+            const imgRaw = resolveListItemRawImage(item, p.itemImageKey, false);
             const imgSrc = imgRaw ? resolveTemplateString(imgRaw, state, project) : '';
             const qty = p.itemQtyKey ? item[p.itemQtyKey] : undefined;
             return (
@@ -2654,7 +2694,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 p.itemDetailFields,
                 project.monetaryConfig,
               );
-              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const rawImg = resolveListItemRawImage(item, imageKey, true);
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
                 highlightExpected !== null &&
@@ -2805,7 +2845,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
                     ? formatMoney(rawMeta, project.monetaryConfig)
                     : String(rawMeta);
-              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const rawImg = resolveListItemRawImage(item, imageKey, true);
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
                 highlightExpected !== null &&
@@ -2939,7 +2979,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 project.monetaryConfig,
                 6,
               );
-              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const rawImg = resolveListItemRawImage(item, imageKey, true);
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
                 highlightExpected !== null &&
@@ -3106,7 +3146,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 project.monetaryConfig,
                 4,
               );
-              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const rawImg = resolveListItemRawImage(item, imageKey, true);
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
                 highlightExpected !== null &&
@@ -3253,7 +3293,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 p.itemDetailFields,
                 project.monetaryConfig,
               );
-              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const rawImg = resolveListItemRawImage(item, imageKey, false);
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
                 highlightExpected !== null &&
@@ -3426,7 +3466,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 p.itemDetailFields,
                 project.monetaryConfig,
               );
-              const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+              const rawImg = resolveListItemRawImage(item, imageKey, false);
               const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
               const isHighlighted =
                 highlightExpected !== null &&
@@ -3588,7 +3628,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               p.itemDetailFields,
               project.monetaryConfig,
             );
-            const rawImg = imageKey ? String(item[imageKey] ?? '') : '';
+            const rawImg = resolveListItemRawImage(item, imageKey, false);
             const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
             const isHighlighted =
               highlightExpected !== null &&

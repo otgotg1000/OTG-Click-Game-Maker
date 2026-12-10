@@ -25,7 +25,14 @@ export function resolvePrefabWidget(
     const found = prefabs.find((p) => p.id === widget.props.prefabId);
     if (found) {
       const cloned = JSON.parse(JSON.stringify(found.rootWidget)) as SceneWidget;
-      return resolvePrefabWidget(cloned, prefabs, depth + 1);
+      cloned.props = {
+        ...cloned.props,
+        prefabId: widget.props.prefabId,
+      };
+      (cloned as SceneWidget & { prefabInstanceId?: string }).prefabInstanceId = widget.id;
+      const resolved = resolvePrefabWidget(cloned, prefabs, depth + 1);
+      (resolved as SceneWidget & { prefabInstanceId?: string }).prefabInstanceId = widget.id;
+      return resolved;
     }
   }
   if (widget.children && widget.children.length > 0) {
@@ -42,6 +49,22 @@ export function resolveSceneWidgetsWithPrefabs(
   prefabs: WidgetPrefab[] = [],
 ): SceneWidget[] {
   return widgets.map((w) => resolvePrefabWidget(w, prefabs, 0));
+}
+
+export function getMatchingWidgetIdsForNode(
+  widget: SceneWidget,
+  prefabs: WidgetPrefab[] = [],
+): string[] {
+  const ids = new Set<string>([widget.id]);
+  const instId = (widget as SceneWidget & { prefabInstanceId?: string }).prefabInstanceId;
+  if (instId) ids.add(instId);
+  if (widget.type === 'prefab_instance' && widget.props.prefabId) {
+    const resolved = resolvePrefabWidget(widget, prefabs, 0);
+    for (const fw of flattenWidgets([resolved])) {
+      ids.add(fw.id);
+    }
+  }
+  return Array.from(ids);
 }
 
 export function findWidgetById(widgets: SceneWidget[], id: string): SceneWidget | null {

@@ -975,10 +975,15 @@ export function resolvePathValue(
     return resolveLocalizedText(locKey, state.settings.language, project);
   }
 
-  // Asset Library helper: asset:assetId
+  // Asset Library helper: asset:assetId (also accepts asset name)
   if (clean.startsWith('asset:')) {
     const aid = clean.slice('asset:'.length).trim();
-    return (project.imageAssets ?? []).find((a) => a.id === aid)?.dataUrl ?? '';
+    const aidLower = aid.toLowerCase();
+    return (
+      (project.imageAssets ?? []).find(
+        (a) => a.id === aid || a.name === aid || a.name.toLowerCase() === aidLower,
+      )?.dataUrl ?? ''
+    );
   }
 
   // Dynamic dictionary lookup helper: lookup:dictName:keyVarPath:field
@@ -2269,6 +2274,7 @@ export function executeEventActions(
 
 export interface EventMatcher {
   widgetId?: string;
+  prefabInstanceId?: string;
   hotspotId?: string;
   choiceId?: string;
   key?: string;
@@ -2334,11 +2340,20 @@ export function triggerAllEvents(
     ...globalEvents.map((ev) => ({ ev, scope: 'global' as const })),
   ];
 
+  const matchesWidgetId = (targetId: string | undefined): boolean => {
+    if (!targetId) return false;
+    if (matcher.widgetId && targetId === matcher.widgetId) return true;
+    if (matcher.prefabInstanceId && targetId === matcher.prefabInstanceId) return true;
+    return false;
+  };
+
   const matching = combined.filter(({ ev }) => {
     if (!ev.enabled) return false;
     if (ev.trigger.type !== triggerType) return false;
     if (matcher.eventId && ev.id !== matcher.eventId) return false;
-    if (matcher.widgetId && ev.trigger.widgetId && ev.trigger.widgetId !== matcher.widgetId) return false;
+    if ((matcher.widgetId || matcher.prefabInstanceId) && ev.trigger.widgetId && !matchesWidgetId(ev.trigger.widgetId)) {
+      return false;
+    }
     if (
       (triggerType === 'on_widget_click' ||
         triggerType === 'on_item_click' ||
@@ -2347,7 +2362,7 @@ export function triggerAllEvents(
         triggerType === 'on_input_change' ||
         triggerType === 'on_widget_hover' ||
         triggerType === 'on_hotspot_click') &&
-      ev.trigger.widgetId !== matcher.widgetId
+      !matchesWidgetId(ev.trigger.widgetId)
     ) {
       return false;
     }
@@ -3492,7 +3507,10 @@ export function resolveFilterExpectedValue(
 
 /**
  * Filters an array of records for Data List / Item Grid widgets.
- * Supports template expressions, bare variable paths, and trimmed string equality.
+ * Supports template expressions, bare variable paths, case-insensitive equality,
+ * and cross-array id <-> name/title aliases (so saving a parent group's `id` or
+ * `name` into a variable matches child items whether their `groupId` stores the
+ * parent group's id or its display name).
  */
 export function filterDataListItems(
   items: DataRecord[],
@@ -3505,7 +3523,88 @@ export function filterDataListItems(
   const expr = (filterEqualsExpr ?? '').trim();
   if (!key || !expr) return items;
   const expected = resolveFilterExpectedValue(expr, state, project).trim();
-  return items.filter((it) => String(it[key] ?? '').trim() === expected);
+  const expectedLower = expected.toLowerCase();
+
+  const acceptedLowers = new Set<string>([expectedLower]);
+  if (expectedLower) {
+    for (const arr of Object.values(state.data.arrays ?? {})) {
+      if (!Array.isArray(arr)) continue;
+      for (const rec of arr) {
+        if (!rec || typeof rec !== 'object') continue;
+        const recId = String(rec.id ?? '').trim().toLowerCase();
+        const recName = String(rec.name ?? '').trim().toLowerCase();
+        const recTitle = String(rec.title ?? '').trim().toLowerCase();
+        if (
+          (recId && recId === expectedLower) ||
+          (recName && recName === expectedLower) ||
+          (recTitle && recTitle === expectedLower)
+        ) {
+          if (recId) acceptedLowers.add(recId);
+          if (recName) acceptedLowers.add(recName);
+          if (recTitle) acceptedLowers.add(recTitle);
+        }
+      }
+    }
+  }
+
+  return items.filter((it) => {
+    const val = String(it[key] ?? '').trim().toLowerCase();
+    return acceptedLowers.has(val);
+  });
+}
+
+const FALLBACK_IMAGE_KEYS = [
+  'photo',
+  'photo1',
+  'photo2',
+  'photo3',
+  'foto',
+  'foto1',
+  'image',
+  'portrait',
+  'avatar',
+  'logoImage',
+  'logo',
+  'icon',
+  'picture',
+  'img',
+];
+
+/**
+ * Resolves the raw image string (e.g. "asset:asset_123" or "data:image/...")
+ * from a Data List / Item Grid record. If the configured `itemImageKey` is empty
+ * on that specific record, falls back to common photo/image keys or any field
+ * on the record holding an `asset:` or `data:image/` URL.
+ */
+export function resolveListItemRawImage(
+  item: DataRecord | undefined,
+  itemImageKey: string | undefined,
+  allowFallbackWhenKeyUnset = false,
+): string {
+  if (!item || typeof item !== 'object') return '';
+  const trimmedKey = (itemImageKey ?? '').trim();
+  if (!trimmedKey && !allowFallbackWhenKeyUnset) return '';
+
+  if (trimmedKey) {
+    const direct = String(item[trimmedKey] ?? '').trim();
+    if (direct) return direct;
+  }
+
+  for (const k of FALLBACK_IMAGE_KEYS) {
+    const v = String(item[k] ?? '').trim();
+    if (v) return v;
+  }
+
+  for (const val of Object.values(item)) {
+    if (typeof val === 'string') {
+      const s = val.trim();
+      if (s.startsWith('asset:') || s.startsWith('data:image/') || /^https?:\/\/.+/i.test(s)) {
+        return s;
+      }
+    }
+  }
+
+  return '';
 }
 
 /**

@@ -182,69 +182,84 @@ class OfflineAudioEngine {
             ? 'sfx_alert'
             : kind;
 
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const env = ctx.createGain();
+    const scheduleTone = () => {
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
 
-    if (normalized === 'sfx_click') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(720, now + 0.05);
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.01);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-      osc.connect(env);
-      env.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.1);
-    } else if (normalized === 'sfx_coin') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(987.77, now);
-      osc.frequency.setValueAtTime(1318.51, now + 0.07);
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.012);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-      osc.connect(env);
-      env.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.3);
-    } else if (normalized === 'sfx_levelup') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(523.25, now);
-      osc.frequency.setValueAtTime(659.25, now + 0.07);
-      osc.frequency.setValueAtTime(783.99, now + 0.14);
-      osc.frequency.setValueAtTime(1046.5, now + 0.21);
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.015);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
-      osc.connect(env);
-      env.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.4);
-    } else if (normalized === 'sfx_whoosh') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(190, now);
-      osc.frequency.exponentialRampToValueAtTime(640, now + 0.09);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.22);
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(gainLevel * 0.9, now + 0.05);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
-      osc.connect(env);
-      env.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.26);
-    } else {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(280, now);
-      osc.frequency.linearRampToValueAtTime(190, now + 0.16);
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.015);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-      osc.connect(env);
-      env.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.24);
+        if (normalized === 'sfx_click') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(720, now + 0.05);
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.01);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+          osc.connect(env);
+          env.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.1);
+        } else if (normalized === 'sfx_coin') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(987.77, now);
+          osc.frequency.setValueAtTime(1318.51, now + 0.07);
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.012);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+          osc.connect(env);
+          env.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        } else if (normalized === 'sfx_levelup') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.07);
+          osc.frequency.setValueAtTime(783.99, now + 0.14);
+          osc.frequency.setValueAtTime(1046.5, now + 0.21);
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.015);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+          osc.connect(env);
+          env.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.4);
+        } else if (normalized === 'sfx_whoosh') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(190, now);
+          osc.frequency.exponentialRampToValueAtTime(640, now + 0.09);
+          osc.frequency.exponentialRampToValueAtTime(140, now + 0.22);
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.exponentialRampToValueAtTime(gainLevel * 0.9, now + 0.05);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+          osc.connect(env);
+          env.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.26);
+        } else {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(280, now);
+          osc.frequency.linearRampToValueAtTime(190, now + 0.16);
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.exponentialRampToValueAtTime(gainLevel, now + 0.015);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+          osc.connect(env);
+          env.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.24);
+        }
+      } catch {
+        // Ignore AudioContext scheduling errors
+      }
+    };
+
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(scheduleTone)
+        .catch(() => {});
+      return;
     }
+    scheduleTone();
   }
 
   public playSfxTrack(track: AudioTrack): void {

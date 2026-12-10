@@ -72,6 +72,7 @@ import {
   moveItemInList,
   parseItemDetailFields,
   resolveCardSurfaceColors,
+  resolveListItemRawImage,
   sortArrayRecords,
   toggleItemDetailField,
 } from '../engine/logic';
@@ -83,6 +84,7 @@ import {
   duplicateWidgetInTree,
   findWidgetById,
   flattenWidgets,
+  getMatchingWidgetIdsForNode,
   insertWidgetIntoTree,
   moveWidgetByDrag,
   moveWidgetInTree,
@@ -202,7 +204,10 @@ export function SceneEditor({
     if (!rawUrl) return fallback ?? ARTWORK_GALLERY[0].url;
     if (rawUrl.startsWith('asset:')) {
       const id = rawUrl.slice(6).trim();
-      const asset = (project.imageAssets ?? []).find((a) => a.id === id);
+      const idLower = id.toLowerCase();
+      const asset = (project.imageAssets ?? []).find(
+        (a) => a.id === id || a.name === id || a.name.toLowerCase() === idLower,
+      );
       if (asset?.dataUrl) return asset.dataUrl;
     }
     if (rawUrl.includes('{{')) return fallback ?? ARTWORK_GALLERY[0].url;
@@ -491,7 +496,10 @@ export function SceneEditor({
   const renderEditableWidget = (w: SceneWidget, depth = 0): React.ReactNode => {
     const isSelected = selectedWidgetId === w.id;
     const isContainer = isContainerWidget(w.type);
-    const linkedEventsCount = activeScene.events.filter((e) => e.trigger.widgetId === w.id).length;
+    const matchingWidgetIds = getMatchingWidgetIdsForNode(w, project.prefabs);
+    const linkedEventsCount = activeScene.events.filter(
+      (e) => Boolean(e.trigger.widgetId) && matchingWidgetIds.includes(e.trigger.widgetId!),
+    ).length;
 
     const getCustomPreviewStyle = (): React.CSSProperties => {
       const p = w.props;
@@ -919,7 +927,7 @@ export function SceneEditor({
             {sampleRows.length > 0 && isPhotoBars ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const label = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -974,7 +982,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 && isPortraitCard ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const label = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -1038,7 +1046,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const label = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const qty = row[qtyKey];
@@ -1373,7 +1381,7 @@ export function SceneEditor({
             {sampleRows.length > 0 && isPhotoBars ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -1436,7 +1444,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 && isPortraitCard ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -1500,7 +1508,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 && isProfileGrid ? (
               <div className="grid grid-cols-2 gap-2">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -1582,7 +1590,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 && isGradientRow ? (
               <div className="space-y-1.5">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, false);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -1667,7 +1675,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 && isCardGrid ? (
               <div className="grid grid-cols-2 gap-2">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, false);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -1775,7 +1783,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 && isCompact ? (
               <div className="space-y-1">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, false);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -1875,7 +1883,7 @@ export function SceneEditor({
             ) : sampleRows.length > 0 ? (
               <div className="space-y-1.5">
                 {sampleRows.map((row, idx) => {
-                  const rawImg = imgKey ? String(row[imgKey] ?? '') : '';
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, false);
                   const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
                   const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
                   const subtitle = subKey ? String(row[subKey] ?? '') : '';
@@ -2621,8 +2629,9 @@ export function SceneEditor({
                       const hasKids = (node.children?.length ?? 0) > 0;
                       const isCollapsed = !!collapsedOutlineIds[node.id];
                       const isSel = selectedWidgetId === node.id;
+                      const matchingIds = getMatchingWidgetIdsForNode(node, project.prefabs);
                       const linkedCount = activeScene.events.filter(
-                        (ev) => ev.trigger.widgetId === node.id,
+                        (ev) => Boolean(ev.trigger.widgetId) && matchingIds.includes(ev.trigger.widgetId!),
                       ).length;
                       return (
                         <div key={node.id}>

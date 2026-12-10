@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.19.0';
-export const ENGINE_SHORT_VERSION = 'v2.19';
-export const ENGINE_RELEASE_SUMMARY = 'DD-MM-YYYY DOB Support, Row Folders Confirm Lock & itch.io HTML5 Export Fix';
+export const ENGINE_VERSION = '2.20.0';
+export const ENGINE_SHORT_VERSION = 'v2.20';
+export const ENGINE_RELEASE_SUMMARY = 'Exported Click SFX, Prefab Button Events, Smart Data List Filtering & Export Resolution Frame';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

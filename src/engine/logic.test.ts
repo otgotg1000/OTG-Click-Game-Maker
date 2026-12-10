@@ -87,6 +87,7 @@ import {
   sortArrayRecordFields,
   sortObjectKeys,
   updateMatchingArrayRecords,
+  resolveListItemRawImage,
   resolveLocalizedText,
   resolveSelectWidgetOptions,
   resolveTemplateString,
@@ -138,6 +139,7 @@ import {
 import {
   cloneWidgetTreeWithNewIds,
   computeSceneFlowGraph,
+  getMatchingWidgetIdsForNode,
   insertWidgetIntoTree,
   moveWidgetByDrag,
   moveWidgetInTree,
@@ -3085,3 +3087,143 @@ test('56. DD-MM-YYYY DOB format works across age calculation, birthday matching,
     'Exported HTML <script> block must compile as valid JavaScript with zero syntax errors',
   );
 });
+
+test('57. Prefab root button events, cross-array id/name Data List filtering, photo column fallback, click SFX, and fixed export resolution & aspect ratio', () => {
+  const project = createDefaultProject();
+  project.itchWidth = 1280;
+  project.itchHeight = 720;
+  project.screenOrientation = 'landscape';
+
+  // 1. Root Prefab button ("Kembali Button Prefab") preserves both rootWidget.id and prefabInstanceId
+  project.prefabs = [
+    {
+      id: 'pf_back',
+      name: 'Kembali Button Prefab',
+      description: 'Reusable back button',
+      rootWidget: {
+        id: 'btn_kembali_orig',
+        type: 'button',
+        name: 'Kembali Button',
+        props: { label: '<', visible: true },
+      },
+    },
+  ];
+  const instNode: SceneWidget = {
+    id: 'pf_inst_back_scene4',
+    type: 'prefab_instance',
+    name: 'Kembali Button Prefab',
+    props: { prefabId: 'pf_back', visible: true },
+  };
+  const resolved = resolveSceneWidgetsWithPrefabs([instNode], project.prefabs);
+  assert.equal(resolved.length, 1);
+  assert.equal(resolved[0].id, 'btn_kembali_orig');
+  assert.equal(resolved[0].prefabInstanceId, 'pf_inst_back_scene4');
+  assert.deepEqual(getMatchingWidgetIdsForNode(instNode, project.prefabs), [
+    'pf_inst_back_scene4',
+    'btn_kembali_orig',
+  ]);
+
+  const state = createInitialRuntimeState(project);
+  state.currentSceneId = 'scene_group';
+
+  // Event targeting original prefab root widget ID fires when prefab instance is clicked
+  const evTargetingRoot: GameEvent[] = [
+    {
+      id: 'ev_back_root',
+      name: 'Back via Root ID',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_kembali_orig' },
+      conditions: [],
+      actions: [{ id: 'a1', type: 'go_to_scene', targetSceneId: 'scene_title' }],
+    },
+  ];
+  const resRoot = triggerAllEvents(
+    evTargetingRoot,
+    [],
+    'on_widget_click',
+    { widgetId: resolved[0].id, prefabInstanceId: resolved[0].prefabInstanceId },
+    state,
+    project,
+  );
+  assert.equal(resRoot.nextState.currentSceneId, 'scene_title');
+
+  // Event targeting prefab_instance ID also fires when prefab instance is clicked
+  const evTargetingInstance: GameEvent[] = [
+    {
+      id: 'ev_back_inst',
+      name: 'Back via Prefab Instance ID',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'pf_inst_back_scene4' },
+      conditions: [],
+      actions: [{ id: 'a2', type: 'go_to_scene', targetSceneId: 'scene_home' }],
+    },
+  ];
+  const resInst = triggerAllEvents(
+    evTargetingInstance,
+    [],
+    'on_widget_click',
+    { widgetId: resolved[0].id, prefabInstanceId: resolved[0].prefabInstanceId },
+    state,
+    project,
+  );
+  assert.equal(resInst.nextState.currentSceneId, 'scene_home');
+
+  // 2. Cross-array id <-> name matching in filterDataListItems
+  // Simulates Quick Link saving group's id ("groups_1") into selectedGroupId while allIdols stores groupId = "AESPA"
+  state.data.arrays.groups = [
+    { id: 'groups_1', name: 'AESPA', photo: 'asset:img_aespa' },
+    { id: 'groups_2', name: 'BABYMONSTER', photo: 'asset:img_bm' },
+  ];
+  state.data.arrays.allIdols = [
+    { id: 'idol_1', name: 'Ahyeon', groupId: 'BABYMONSTER', photo: 'asset:img_ahyeon' },
+    { id: 'idol_2', name: 'Asa', groupId: 'BABYMONSTER', photo: 'asset:img_asa' },
+    { id: 'idol_3', name: 'Giselle', groupId: 'AESPA', photo1: 'asset:img_giselle' },
+  ];
+  state.data.variables.selectedGroupId = 'groups_1';
+
+  const filteredAespa = filterDataListItems(
+    state.data.arrays.allIdols,
+    'groupId',
+    '{{variables.selectedGroupId}}',
+    state,
+    project,
+  );
+  assert.deepEqual(
+    filteredAespa.map((m) => m.name),
+    ['Giselle'],
+  );
+
+  // Reverse alias also works: if selectedGroupId = "BABYMONSTER" and member has groupId = "groups_2" or "babymonster"
+  state.data.variables.selectedGroupId = 'groups_2';
+  const filteredBm = filterDataListItems(
+    state.data.arrays.allIdols,
+    'groupId',
+    '{{variables.selectedGroupId}}',
+    state,
+    project,
+  );
+  assert.deepEqual(
+    filteredBm.map((m) => m.name),
+    ['Ahyeon', 'Asa'],
+  );
+
+  // 3. Photo column fallback when widget specifies itemImageKey = "photo1" but some records use "photo"
+  assert.equal(
+    resolveListItemRawImage(state.data.arrays.allIdols[0], 'photo1', true),
+    'asset:img_ahyeon',
+  );
+  assert.equal(
+    resolveListItemRawImage(state.data.arrays.allIdols[2], 'photo1', true),
+    'asset:img_giselle',
+  );
+
+  // 4. Standalone HTML export includes prefabInstanceId matching, click SFX, cross-array filtering, and fixed aspect-ratio stage
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('clone.prefabInstanceId = w.id'));
+  assert.ok(html.includes('data-prefab-instance-id'));
+  assert.ok(html.includes("playSfxTrack(null, 'sfx_click')"));
+  assert.ok(html.includes('a.sfxTrackId || a.trackId'));
+  assert.ok(html.includes('function applyStageResolution('));
+  assert.ok(html.includes('aspect-ratio: 1280 / 720;'));
+});
+

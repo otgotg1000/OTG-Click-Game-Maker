@@ -532,6 +532,7 @@ export interface SceneWidget {
   name: string;
   props: WidgetProps;
   children?: SceneWidget[];
+  prefabInstanceId?: string;
 }
 
 export interface WidgetPrefab {
