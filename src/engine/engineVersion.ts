@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.22.0';
-export const ENGINE_SHORT_VERSION = 'v2.22';
-export const ENGINE_RELEASE_SUMMARY = 'Button Align, Original Size Playtest & Fit/Fill/Stretch Screen Scaling';
+export const ENGINE_VERSION = '2.23.0';
+export const ENGINE_SHORT_VERSION = 'v2.23';
+export const ENGINE_RELEASE_SUMMARY = 'Scene Back/Forward, Button Icons, Banner Fade/Underlay, Border Off & Playtest Fullscreen';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

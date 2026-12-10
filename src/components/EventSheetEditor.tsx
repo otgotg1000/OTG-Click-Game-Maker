@@ -384,15 +384,22 @@ export function EventSheetEditor({
             {act.type === 'go_to_scene' && (
               <select
                 aria-label="Target scene"
+                data-testid="action-go-to-scene-select"
                 value={act.targetSceneId ?? ''}
                 onChange={(e) => updateAction(act.id, { targetSceneId: e.target.value })}
                 className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
               >
-                {project.scenes.map((sc) => (
-                  <option key={sc.id} value={sc.id}>
-                    Scene: {sc.name}
-                  </option>
-                ))}
+                <optgroup label="Navigation History">
+                  <option value="__prev_scene__">← Previous Scene (Go Back)</option>
+                  <option value="__next_scene__">→ Next Scene (Go Forward)</option>
+                </optgroup>
+                <optgroup label="Specific Scene">
+                  {project.scenes.map((sc) => (
+                    <option key={sc.id} value={sc.id}>
+                      Scene: {sc.name}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             )}
 

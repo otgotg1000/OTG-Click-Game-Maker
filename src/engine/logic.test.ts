@@ -29,6 +29,7 @@ import {
   evaluateAutoAchievements,
   evaluateConditions,
   evaluateMathExpression,
+  executeEventActions,
   extractChartData,
   extractMonthDay,
   extractRowDetailItems,
@@ -69,6 +70,7 @@ import {
   toHtmlDateInputValue,
   isWidgetDisabled,
   moveItemInList,
+  navigateToSceneInState,
   normalizeBindPath,
   parseItemDetailFields,
   pickDefaultGroupByField,
@@ -85,6 +87,8 @@ import {
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveEffectiveListColumns,
+  SCENE_NAV_NEXT,
+  SCENE_NAV_PREV,
   sortArrayRecordFields,
   sortObjectKeys,
   updateMatchingArrayRecords,
@@ -3296,6 +3300,94 @@ test('v2.22: resolveGameStageConfig, Button Align, HBox right-align parity, and 
 
   // 5. Exported inline <script> parses cleanly as valid JS
   const scriptMatches = [...stretchHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
+test('v2.23: Scene Back/Forward history, Fill/Stretch runtime resolution, Border Off, Horizontal Scroll Box, Button Icon, Image Align, and Banner Fade/Underlay export parity', () => {
+  const project = createDefaultProject();
+  assert.ok(project.scenes.length >= 3, 'Expected default project to have at least 3 scenes');
+  const s0 = project.scenes[0].id;
+  const s1 = project.scenes[1].id;
+  const s2 = project.scenes[2].id;
+
+  // 1. Initial runtime state starts history at startSceneId
+  let state = createInitialRuntimeState(project);
+  assert.equal(state.currentSceneId, s0);
+  assert.deepEqual(state.sceneHistory, [s0]);
+  assert.equal(state.sceneHistoryIndex, 0);
+
+  // Back at start is a safe no-op
+  state = navigateToSceneInState(state, SCENE_NAV_PREV, project);
+  assert.equal(state.currentSceneId, s0);
+  assert.equal(state.sceneHistoryIndex, 0);
+
+  // Navigate forward through s1 -> s2
+  state = navigateToSceneInState(state, s1, project);
+  state = navigateToSceneInState(state, s2, project);
+  assert.equal(state.currentSceneId, s2);
+  assert.deepEqual(state.sceneHistory, [s0, s1, s2]);
+  assert.equal(state.sceneHistoryIndex, 2);
+
+  // Go Back via executeEventActions ('__prev_scene__')
+  const backRes = executeEventActions(
+    [{ id: 'a1', type: 'go_to_scene', targetSceneId: SCENE_NAV_PREV }],
+    state,
+    project,
+    [],
+  );
+  assert.equal(backRes.nextState.currentSceneId, s1);
+  assert.equal(backRes.nextState.sceneHistoryIndex, 1);
+
+  // Go Forward via executeEventActions ('__next_scene__')
+  const fwdRes = executeEventActions(
+    [{ id: 'a2', type: 'go_to_scene', targetSceneId: SCENE_NAV_NEXT }],
+    backRes.nextState,
+    project,
+    [],
+  );
+  assert.equal(fwdRes.nextState.currentSceneId, s2);
+  assert.equal(fwdRes.nextState.sceneHistoryIndex, 2);
+
+  // Go Back twice to s0, then jump to s2 -> truncates old forward stack [s1, s2] to [s0, s2]
+  let branched = navigateToSceneInState(backRes.nextState, SCENE_NAV_PREV, project);
+  assert.equal(branched.currentSceneId, s0);
+  branched = navigateToSceneInState(branched, s2, project);
+  assert.deepEqual(branched.sceneHistory, [s0, s2]);
+  assert.equal(branched.sceneHistoryIndex, 1);
+
+  // Forward at tip is a safe no-op
+  const atTip = navigateToSceneInState(branched, SCENE_NAV_NEXT, project);
+  assert.equal(atTip.currentSceneId, s2);
+  assert.equal(atTip.sceneHistoryIndex, 1);
+
+  // 2. Runtime Reading Controls Fill/Stretch resolution override + initial seeding
+  project.exportPolish = {
+    ...(project.exportPolish ?? { splashEnabled: false, aspectRatioMode: 'responsive' }),
+    screenScaleMode: 'fill',
+  };
+  const seededFillState = createInitialRuntimeState(project);
+  assert.equal(seededFillState.settings.resolution, 'fill');
+  assert.equal(resolveGameStageConfig(project, 'fill').scaleMode, 'fill');
+  assert.equal(resolveGameStageConfig(project, 'stretch').scaleMode, 'stretch');
+  assert.equal(resolveGameStageConfig(project, 'fit').scaleMode, 'fit');
+
+  // 3. Exported HTML5 runtime contains all v2.23 features and parses cleanly
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function navigateToScene(targetId)'));
+  assert.ok(html.includes("'__prev_scene__'"));
+  assert.ok(html.includes("'__next_scene__'"));
+  assert.ok(html.includes('border:none!important;'));
+  assert.ok(html.includes("p.scrollDirection === 'horizontal'"));
+  assert.ok(html.includes("['fill','Fill (Full Screen)']"));
+  assert.ok(html.includes("['stretch','Stretch (Scale to Fill)']"));
+  assert.ok(html.includes('p.buttonIconUrl'));
+  assert.ok(html.includes('p.imageAlign'));
+  assert.ok(html.includes('p.bannerBottomFade'));
+  assert.ok(html.includes('p.bannerUnderlayMode'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
   const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
   assert.doesNotThrow(() => new Function(runtimeScript));

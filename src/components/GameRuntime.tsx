@@ -14,6 +14,7 @@ import {
   HardDrive,
   Image as ImageIcon,
   Lock,
+  Maximize2,
   Monitor,
   Music,
   Pause,
@@ -73,6 +74,7 @@ import {
   isGlassTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
+  navigateToSceneInState,
   normalizeBindPath,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
@@ -252,15 +254,21 @@ function getCustomWidgetStyle(
     ...(p.opacity != null && p.opacity < 100
       ? { opacity: Math.max(0, Math.min(1, p.opacity / 100)) }
       : {}),
-    ...(p.borderWidth != null && p.borderWidth > 0
+    ...(p.borderOff || p.borderWidth === 0
       ? {
-          borderWidth: `${p.borderWidth}px`,
-          borderStyle: 'solid',
-          borderColor: p.borderColor || '#cbd5e1',
+          borderWidth: '0px',
+          borderStyle: 'none',
+          borderColor: 'transparent',
         }
-      : p.borderColor
-        ? { borderColor: p.borderColor }
-        : {}),
+      : p.borderWidth != null && p.borderWidth > 0
+        ? {
+            borderWidth: `${p.borderWidth}px`,
+            borderStyle: 'solid',
+            borderColor: p.borderColor || '#cbd5e1',
+          }
+        : p.borderColor
+          ? { borderColor: p.borderColor }
+          : {}),
     ...(p.borderRadiusPx != null ? { borderRadius: `${p.borderRadiusPx}px` } : {}),
     ...(p.shadow && p.shadow !== 'none' ? { boxShadow: shadowMap[p.shadow] } : {}),
     ...(p.textAlign ? { textAlign: p.textAlign } : {}),
@@ -492,6 +500,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const base = createInitialRuntimeState(project);
     if (initialSceneId && project.scenes.some((s) => s.id === initialSceneId)) {
       base.currentSceneId = initialSceneId;
+      base.sceneHistory = [initialSceneId];
+      base.sceneHistoryIndex = 0;
     }
     return base;
   });
@@ -531,6 +541,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [offlineReward, setOfflineReward] = useState<OfflineProgressResult | null>(null);
   const [exitConfirmOpen, setExitConfirmOpen] = useState<boolean>(false);
   const [localInputValues, setLocalInputValues] = useState<Record<string, string>>({});
+  const [hideToolbar, setHideToolbar] = useState<boolean>(false);
+  const [fullscreenHintVisible, setFullscreenHintVisible] = useState<boolean>(false);
 
   const theme = resolveActiveGameTheme(project, state.settings.activeThemeId);
   const isDarkTheme = isDarkGameTheme(theme);
@@ -557,6 +569,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
   const stateRef = useRef<GameRuntimeState>(state);
   stateRef.current = state;
+  const hideToolbarRef = useRef<boolean>(false);
+  hideToolbarRef.current = hideToolbar;
+  const fullscreenHintTimerRef = useRef<number | null>(null);
+  const enteredNativeFullscreenRef = useRef<boolean>(false);
 
   const lastSceneEnteredRef = useRef<string | null>(null);
   const lastDialogueBoxLineRef = useRef<Record<string, string>>({});
@@ -567,6 +583,50 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     () => resolveGameStageConfig(project, state.settings.resolution),
     [project, state.settings.resolution],
   );
+
+  const enterHideToolbarMode = useCallback(() => {
+    setActiveDrawer('none');
+    setHideToolbar(true);
+    setFullscreenHintVisible(true);
+    if (fullscreenHintTimerRef.current !== null) {
+      window.clearTimeout(fullscreenHintTimerRef.current);
+    }
+    fullscreenHintTimerRef.current = window.setTimeout(() => {
+      setFullscreenHintVisible(false);
+      fullscreenHintTimerRef.current = null;
+    }, 2800);
+    try {
+      if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement
+          .requestFullscreen()
+          .then(() => {
+            enteredNativeFullscreenRef.current = true;
+          })
+          .catch(() => {
+            enteredNativeFullscreenRef.current = false;
+          });
+      }
+    } catch {
+      enteredNativeFullscreenRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && enteredNativeFullscreenRef.current) {
+        enteredNativeFullscreenRef.current = false;
+        setHideToolbar(false);
+        setFullscreenHintVisible(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      if (fullscreenHintTimerRef.current !== null) {
+        window.clearTimeout(fullscreenHintTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const el = stageContainerRef.current;
@@ -585,7 +645,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
     window.addEventListener('resize', syncSize);
     return () => window.removeEventListener('resize', syncSize);
-  }, [previewFrame, activeDrawer]);
+  }, [previewFrame, activeDrawer, hideToolbar]);
 
   // Lightweight 100ms ticker only while at least one button cooldown is active
   const hasActiveCooldowns = Object.keys(buttonCooldowns).length > 0;
@@ -1026,7 +1086,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           },
         };
         if (!curNode.nextNodeId && curNode.endSceneId) {
-          nextState = { ...nextState, currentSceneId: curNode.endSceneId };
+          nextState = navigateToSceneInState(nextState, curNode.endSceneId, project);
           setSkipDialogue(false);
         }
         const autoAch = evaluateAutoAchievements(nextState, project);
@@ -1052,6 +1112,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   // Keyboard shortcuts (scene + global on_key_press rules)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && hideToolbarRef.current) {
+        e.preventDefault();
+        setHideToolbar(false);
+        setFullscreenHintVisible(false);
+        enteredNativeFullscreenRef.current = false;
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          }
+        } catch {
+          // Ignore environments that restrict exitFullscreen
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isEditable =
         target &&
@@ -1169,7 +1244,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       finalState = setPathValue(finalState, `variables.${saveVar}`, valToSave);
     }
     if (targetSceneId && project.scenes.some((s) => s.id === targetSceneId)) {
-      finalState = { ...finalState, currentSceneId: targetSceneId };
+      finalState = navigateToSceneInState(finalState, targetSceneId, project);
       lastSceneEnteredRef.current = null;
     }
     processExecutionResult({ ...res, nextState: finalState }, sceneEvents);
@@ -1285,7 +1360,23 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       ? () => handleWidgetHover(widget)
       : undefined;
 
+    const isHorizontalScroll = widget.type === 'scroll_box' && p.scrollDirection === 'horizontal';
     const childrenNodes = (widget.children ?? []).map((child) => {
+      if (isHorizontalScroll) {
+        const isContainerChild =
+          child.type === 'vbox' ||
+          child.type === 'panel' ||
+          child.type === 'banner' ||
+          child.type === 'grid';
+        return (
+          <div
+            key={child.id}
+            className={`shrink-0${isContainerChild ? ' min-w-[260px]' : ''}`}
+          >
+            {renderWidget(child)}
+          </div>
+        );
+      }
       const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
       const childBtnAlign = isNaturalBtn
         ? (child.props.buttonAlign ??
@@ -1293,18 +1384,26 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               ? child.props.textAlign
               : undefined))
         : undefined;
-      const hboxBtnMargin =
+      const childImgAlign =
+        child.type === 'image' ? (child.props.imageAlign ?? child.props.textAlign) : undefined;
+      const hboxAlignMargin =
         widget.type === 'hbox' && isNaturalBtn
           ? childBtnAlign === 'right'
             ? ' ml-auto'
             : childBtnAlign === 'center'
               ? ' mx-auto'
               : ''
-          : '';
+          : widget.type === 'hbox' && child.type === 'image'
+            ? childImgAlign === 'right'
+              ? ' ml-auto'
+              : childImgAlign === 'center'
+                ? ' mx-auto'
+                : ''
+            : '';
       return (
         <div
           key={child.id}
-          className={`${widget.type === 'hbox' ? 'min-w-0' : 'w-full min-w-0'}${hboxBtnMargin}`}
+          className={`${widget.type === 'hbox' ? 'min-w-0' : 'w-full min-w-0'}${hboxAlignMargin}`}
         >
           {renderWidget(child)}
         </div>
@@ -1432,13 +1531,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'scroll_box') {
+      const isHoriz = p.scrollDirection === 'horizontal';
       return (
         <div
-          className={`flex flex-col w-full overflow-y-auto ${getSurfaceClasses(p.surface ?? 'white', isDarkTheme)} ${animClass}`}
+          data-scroll-direction={isHoriz ? 'horizontal' : 'vertical'}
+          className={`flex w-full ${
+            isHoriz
+              ? 'flex-row flex-nowrap items-stretch overflow-x-auto overflow-y-hidden'
+              : 'flex-col overflow-y-auto'
+          } ${getSurfaceClasses(p.surface ?? 'white', isDarkTheme)} ${animClass}`}
           style={{
             gap: `${p.gap ?? 10}px`,
             padding: `${p.padding ?? 12}px`,
-            maxHeight: `${p.maxHeight ?? 260}px`,
+            ...(isHoriz ? {} : { maxHeight: `${p.maxHeight ?? 260}px` }),
             ...getRuntimeContainerUnderlay('white'),
             borderRadius: themeRadius,
             ...customStyle,
@@ -1583,10 +1688,86 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     if (widget.type === 'banner') {
       const resolvedBg = resolveTemplateString(p.imageUrl, state, project);
+      const bannerH = p.minHeight ?? 180;
+      const useFade = Boolean(p.bannerBottomFade);
+      const fadeColor = p.bannerFadeColor || theme.backgroundColor;
+      const fadeStrength = Math.max(20, Math.min(90, p.bannerFadeStrength ?? 55));
+      const useUnderlay = Boolean(p.bannerUnderlayMode);
+      const overlapPx = Math.max(0, Math.min(180, p.bannerOverlayOffset ?? 72));
+
+      const bannerBorderClass =
+        useFade && !(p.borderWidth != null && p.borderWidth > 0)
+          ? ''
+          : 'border';
+      const bannerBorderStyle: React.CSSProperties =
+        useFade && !(p.borderWidth != null && p.borderWidth > 0)
+          ? {}
+          : { borderColor: themeBorder };
+
+      if (useUnderlay) {
+        return (
+          <div
+            data-testid="runtime-banner"
+            data-banner-underlay="true"
+            data-banner-fade={useFade ? 'true' : 'false'}
+            className={`relative w-full ${animClass}`}
+          >
+            <div
+              className={`relative w-full overflow-hidden rounded-2xl ${bannerBorderClass} bg-slate-900`}
+              style={{
+                height: `${bannerH}px`,
+                borderRadius: themeRadius,
+                ...bannerBorderStyle,
+                ...customStyle,
+              }}
+            >
+              {resolvedBg && (
+                <SafeImage
+                  src={resolvedBg}
+                  alt={widget.name}
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              )}
+              <div
+                className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/25 to-transparent"
+                aria-hidden="true"
+              />
+              {useFade && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background: `linear-gradient(to bottom, transparent ${100 - fadeStrength}%, ${fadeColor} 100%)`,
+                  }}
+                />
+              )}
+            </div>
+            <div
+              className={`relative z-10 flex flex-col w-full ${getAlignItems(p.align)}`}
+              style={{
+                marginTop: `-${overlapPx}px`,
+                padding: `0 ${p.padding ?? 20}px 8px`,
+                gap: `${p.gap ?? 10}px`,
+              }}
+            >
+              {childrenNodes}
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div
-          className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 text-white ${animClass}`}
-          style={{ minHeight: `${p.minHeight ?? 180}px`, borderRadius: themeRadius, ...customStyle }}
+          data-testid="runtime-banner"
+          data-banner-underlay="false"
+          data-banner-fade={useFade ? 'true' : 'false'}
+          className={`relative w-full overflow-hidden rounded-2xl ${bannerBorderClass} bg-slate-900 text-white ${animClass}`}
+          style={{
+            minHeight: `${bannerH}px`,
+            borderRadius: themeRadius,
+            ...bannerBorderStyle,
+            ...customStyle,
+          }}
         >
           {resolvedBg && (
             <SafeImage
@@ -1599,12 +1780,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/50 to-slate-950/30"
             aria-hidden="true"
           />
+          {useFade && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background: `linear-gradient(to bottom, transparent ${100 - fadeStrength}%, ${fadeColor} 100%)`,
+              }}
+            />
+          )}
           <div
             className={`relative z-10 flex flex-col justify-end h-full w-full ${getAlignItems(p.align)}`}
             style={{
               gap: `${p.gap ?? 10}px`,
               padding: `${p.padding ?? 24}px`,
-              minHeight: `${p.minHeight ?? 180}px`,
+              minHeight: `${bannerH}px`,
             }}
           >
             {childrenNodes}
@@ -1859,11 +2049,26 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ? 'w-fit mx-auto self-center'
             : 'w-fit self-start';
 
+      const resolvedIconUrl = p.buttonIconUrl
+        ? resolveTemplateString(p.buttonIconUrl, state, project)
+        : '';
+      const iconPos = p.buttonIconPosition ?? 'left';
+      const iconSize = Math.max(12, Math.min(64, p.buttonIconSize ?? 18));
+      const btnIconEl = resolvedIconUrl ? (
+        <SafeImage
+          src={resolvedIconUrl}
+          alt=""
+          style={{ width: `${iconSize}px`, height: `${iconSize}px` }}
+          className="relative z-10 shrink-0 object-contain rounded-sm"
+        />
+      ) : null;
+
       return (
         <button
           type="button"
           data-testid="runtime-button"
           data-button-align={btnAlign}
+          data-has-icon={resolvedIconUrl ? 'true' : undefined}
           data-has-hover-bg={p.hoverBgColor ? 'true' : undefined}
           data-has-hover-text={p.hoverTextColor ? 'true' : undefined}
           data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
@@ -1878,7 +2083,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...customStyle,
             ...(hoverCfg.vars as React.CSSProperties),
           }}
-          className={`relative overflow-hidden flex items-center justify-center gap-2 ${getButtonSizeClasses(
+          className={`relative overflow-hidden flex ${
+            resolvedIconUrl && iconPos === 'top' ? 'flex-col' : 'flex-row'
+          } items-center justify-center gap-2 ${getButtonSizeClasses(
             p.buttonSize,
           )} font-semibold transition-all ${btnAlignClass} ${variantClass} ${
             hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''
@@ -1893,7 +2100,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               style={{ width: `${cdPct}%` }}
             />
           )}
+          {btnIconEl && iconPos !== 'right' && btnIconEl}
           <span className="relative z-10">{label}</span>
+          {btnIconEl && iconPos === 'right' && btnIconEl}
           {isCoolingDown && (
             <span className="relative z-10 font-mono text-xs tabular-nums opacity-90">
               ({(remainingMs / 1000).toFixed(1)}s)
@@ -1923,8 +2132,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const posCss = getImageObjectPositionCss(p.imagePosition, 'center');
       const hoverClass = getHoverEffectClass(p.hoverEffect);
 
+      const imgAlign = p.imageAlign ?? p.textAlign ?? 'left';
       const imgEl = (
         <div
+          data-testid="runtime-image"
+          data-image-align={imgAlign}
           data-image-orientation={dims.orientation}
           data-image-rounded={p.rounded ?? 'xl'}
           data-image-fit={fitCss}
@@ -1956,14 +2168,25 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             aria-label={p.alt || widget.name}
             onClick={() => handleWidgetClick(widget)}
             onMouseEnter={hoverHandler}
-            className={`group relative inline-block text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${getRoundedClass(p.rounded)} cursor-pointer ${animClass}`}
+            className={`group relative block text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${getRoundedClass(p.rounded)} cursor-pointer ${
+              imgAlign === 'right' ? 'ml-auto' : imgAlign === 'center' ? 'mx-auto' : ''
+            } ${animClass}`}
           >
             {imgEl}
           </button>
         );
       }
       return (
-        <div onMouseEnter={hoverHandler} className={animClass}>
+        <div
+          onMouseEnter={hoverHandler}
+          className={`w-full flex ${
+            imgAlign === 'right'
+              ? 'justify-end'
+              : imgAlign === 'center'
+                ? 'justify-center'
+                : 'justify-start'
+          } ${animClass}`}
+        >
           {imgEl}
         </div>
       );
@@ -4290,15 +4513,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           };
           next = syncStageForNode(next, node.nextNodeId);
         } else if (node.endSceneId && project.scenes.some((s) => s.id === node.endSceneId)) {
-          next = {
-            ...next,
-            currentSceneId: node.endSceneId,
-            dialogueStates: {
-              ...(next.dialogueStates ?? {}),
-              [widget.id]: { scriptId: script.id, currentNodeId: null },
+          next = navigateToSceneInState(
+            {
+              ...next,
+              dialogueStates: {
+                ...(next.dialogueStates ?? {}),
+                [widget.id]: { scriptId: script.id, currentNodeId: null },
+              },
+              historyLog: [...(next.historyLog ?? []), spokenEntry].slice(-120),
             },
-            historyLog: [...(next.historyLog ?? []), spokenEntry].slice(-120),
-          };
+            node.endSceneId,
+            project,
+          );
         } else {
           next = {
             ...next,
@@ -4862,6 +5088,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
                 >
                   <option value="fit">Fit Window</option>
+                  <option value="fill">Fill (Full Screen)</option>
+                  <option value="stretch">Stretch (Scale to Fill)</option>
                   <option value="1024x768">1024 × 768</option>
                   <option value="1280x720">1280 × 720</option>
                   <option value="1600x900">1600 × 900</option>
@@ -5315,17 +5543,29 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const formattedMoney = formatMoney(Number(state.data.variables.money ?? 0), project.monetaryConfig);
   const formattedDate = formatRealLifeDate(state.currentDateIso, project.dateConfig);
 
-  const isExpandedShell = previewFrame === 'original';
+  const isExpandedShell = previewFrame === 'original' || hideToolbar;
 
   return (
     <div
       data-testid="game-runtime-shell"
+      data-toolbar-hidden={hideToolbar ? 'true' : 'false'}
       className={`fixed inset-0 z-50 bg-slate-950/90 flex flex-col overflow-hidden ${
         isExpandedShell ? 'p-0' : 'p-3 sm:p-5'
       }`}
     >
+      {hideToolbar && fullscreenHintVisible && (
+        <div
+          data-testid="playtest-fullscreen-hint"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] pointer-events-none rounded-lg bg-slate-900/90 border border-slate-700 px-3.5 py-1.5 text-xs font-medium text-slate-100 shadow-lg"
+        >
+          Press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 font-mono text-[11px]">ESC</kbd> to restore Playtest toolbar
+        </div>
+      )}
+
       {/* Runtime Control Header */}
+      {!hideToolbar && (
       <div
+        data-testid="playtest-toolbar"
         className={`shrink-0 mx-auto w-full bg-slate-900 text-white px-4 py-2 flex flex-col gap-2 border-b border-slate-800 ${
           isExpandedShell ? 'max-w-none rounded-none' : 'max-w-7xl rounded-t-xl'
         }`}
@@ -5341,7 +5581,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               value={currentScene?.id ?? ''}
               onChange={(e) => {
                 lastSceneEnteredRef.current = null;
-                setState((prev) => ({ ...prev, currentSceneId: e.target.value }));
+                setState((prev) => navigateToSceneInState(prev, e.target.value, project));
               }}
               className="rounded-md bg-slate-800 border border-slate-700 text-xs text-slate-100 px-2.5 py-1 max-w-[200px]"
             >
@@ -5401,6 +5641,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
               Reset
+            </button>
+
+            <button
+              type="button"
+              data-testid="playtest-fullscreen-btn"
+              onClick={enterHideToolbarMode}
+              title="Fullscreen / Hide Toolbar (Press ESC to restore)"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] bg-slate-800 text-slate-200 hover:bg-slate-700 font-medium cursor-pointer"
+            >
+              <Maximize2 className="h-3 w-3" aria-hidden="true" />
+              Fullscreen
             </button>
 
             <button
@@ -5543,6 +5794,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           </div>
         </div>
       </div>
+      )}
 
       {/* Playable Game Viewport + Optional Right Drawer */}
       <div
@@ -5940,6 +6192,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     className="w-full rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
                   >
                     <option value="fit">Fit Window</option>
+                    <option value="fill">Fill (Full Screen)</option>
+                    <option value="stretch">Stretch (Scale to Fill)</option>
                     <option value="1024x768">1024 × 768</option>
                     <option value="1280x720">1280 × 720</option>
                     <option value="1600x900">1600 × 900</option>

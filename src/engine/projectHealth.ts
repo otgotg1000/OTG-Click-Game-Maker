@@ -112,7 +112,13 @@ export function validateGameProject(project: GameProject): ProjectHealthReport {
   const checkActions = (actions: EventAction[] | undefined, ownerLabel: string, sceneId?: string) => {
     const mode = sceneId ? 'events' : 'global_events';
     for (const act of actions ?? []) {
-      if (act.type === 'go_to_scene' && act.targetSceneId && !sceneIds.has(act.targetSceneId)) {
+      if (
+        act.type === 'go_to_scene' &&
+        act.targetSceneId &&
+        act.targetSceneId !== '__prev_scene__' &&
+        act.targetSceneId !== '__next_scene__' &&
+        !sceneIds.has(act.targetSceneId)
+      ) {
         push(
           'error',
           'Events',

@@ -3915,14 +3915,17 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               )}
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="flex items-start gap-1.5 min-w-0">
                               {varEntries.length > 1 && (
                                 <GripVertical
-                                  className="h-3.5 w-3.5 text-slate-400/70 shrink-0 cursor-grab active:cursor-grabbing"
+                                  className="h-3.5 w-3.5 mt-0.5 text-slate-400/70 shrink-0 cursor-grab active:cursor-grabbing"
                                   aria-hidden="true"
                                 />
                               )}
-                              <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              <div
+                                data-testid={`var-name-label-${key}`}
+                                className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-normal break-all leading-snug min-w-0"
+                              >
                                 variables.{key}
                               </div>
                             </div>
@@ -3933,17 +3936,17 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               data-testid={`copy-var-${key}`}
                               onClick={() => handleCopySyntax(`{{variables.${key}}}`)}
                               title={`Copy {{variables.${key}}}`}
-                              className="inline-flex items-center gap-1 max-w-full overflow-hidden font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                              className="inline-flex items-start gap-1 max-w-full font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors text-left"
                             >
                               {copiedToken === `{{variables.${key}}}` ? (
                                 <>
-                                  <Check className="h-3 w-3 shrink-0 text-emerald-500" aria-hidden="true" />
-                                  <span className="truncate text-emerald-600 dark:text-emerald-400">Copied!</span>
+                                  <Check className="h-3 w-3 mt-0.5 shrink-0 text-emerald-500" aria-hidden="true" />
+                                  <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
-                                  <span className="truncate">{`{{variables.${key}}}`}</span>
+                                  <Copy className="h-3 w-3 mt-0.5 shrink-0 opacity-60" aria-hidden="true" />
+                                  <span className="whitespace-normal break-all leading-tight">{`{{variables.${key}}}`}</span>
                                 </>
                               )}
                             </button>

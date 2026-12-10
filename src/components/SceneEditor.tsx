@@ -526,15 +526,21 @@ export function SceneEditor({
         ...(p.opacity != null && p.opacity < 100
           ? { opacity: Math.max(0, Math.min(1, p.opacity / 100)) }
           : {}),
-        ...(p.borderWidth != null && p.borderWidth > 0
+        ...(p.borderOff || p.borderWidth === 0
           ? {
-              borderWidth: `${p.borderWidth}px`,
-              borderStyle: 'solid',
-              borderColor: p.borderColor || '#cbd5e1',
+              borderWidth: '0px',
+              borderStyle: 'none',
+              borderColor: 'transparent',
             }
-          : p.borderColor
-            ? { borderColor: p.borderColor }
-            : {}),
+          : p.borderWidth != null && p.borderWidth > 0
+            ? {
+                borderWidth: `${p.borderWidth}px`,
+                borderStyle: 'solid',
+                borderColor: p.borderColor || '#cbd5e1',
+              }
+            : p.borderColor
+              ? { borderColor: p.borderColor }
+              : {}),
         ...(p.borderRadiusPx != null ? { borderRadius: `${p.borderRadiusPx}px` } : {}),
         ...(p.shadow && p.shadow !== 'none' ? { boxShadow: shadowMap[p.shadow] } : {}),
         ...(p.textAlign ? { textAlign: p.textAlign } : {}),
@@ -746,15 +752,32 @@ export function SceneEditor({
       }
 
       if (w.type === 'scroll_box') {
+        const isHoriz = p.scrollDirection === 'horizontal';
         return (
           <div
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-2.5 overflow-y-auto space-y-2"
-            style={{ maxHeight: p.maxHeight ?? 200, ...customStyle }}
+            data-scroll-direction={isHoriz ? 'horizontal' : 'vertical'}
+            className={`rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-2.5 ${
+              isHoriz
+                ? 'flex flex-row flex-nowrap items-stretch overflow-x-auto overflow-y-hidden'
+                : 'overflow-y-auto space-y-2'
+            }`}
+            style={{
+              ...(isHoriz ? { gap: p.gap ?? 10 } : { maxHeight: p.maxHeight ?? 200 }),
+              ...customStyle,
+            }}
           >
             {(w.children ?? []).length === 0 ? (
-              <div className="text-[11px] text-slate-400 text-center py-3">
-                Scrollable container (max {p.maxHeight ?? 240}px) — nest lists or cards inside.
+              <div className="text-[11px] text-slate-400 text-center py-3 w-full">
+                {isHoriz
+                  ? 'Horizontal Scroll Box — nest cards, images, or buttons side by side.'
+                  : `Scrollable container (max ${p.maxHeight ?? 240}px) — nest lists or cards inside.`}
               </div>
+            ) : isHoriz ? (
+              (w.children ?? []).map((child) => (
+                <div key={child.id} className="shrink-0 min-w-[200px]">
+                  {renderEditableWidget(child, depth + 1)}
+                </div>
+              ))
             ) : (
               (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
             )}
@@ -764,13 +787,72 @@ export function SceneEditor({
 
       if (w.type === 'banner') {
         const previewImg = resolvePreviewImage(p.imageUrl, ARTWORK_GALLERY[0].url);
+        const bannerH = p.minHeight ?? 180;
+        const fadeColor = p.bannerFadeColor || project.theme?.backgroundColor || '#0f172a';
+        const fadeStrength = Math.max(20, Math.min(90, p.bannerFadeStrength ?? 55));
+        const fadeStartPct = Math.max(0, 100 - fadeStrength);
+        if (p.bannerUnderlayMode) {
+          const overlapPx = Math.max(0, Math.min(bannerH, p.bannerOverlayOffset ?? 72));
+          return (
+            <div
+              data-testid="canvas-banner-preview"
+              data-banner-underlay="true"
+              data-banner-fade={p.bannerBottomFade ? 'true' : 'false'}
+              className="relative w-full"
+            >
+              <div
+                className="relative w-full rounded-lg overflow-hidden bg-slate-900"
+                style={{ height: `${bannerH}px`, ...customStyle }}
+              >
+                <SafeImage src={previewImg} alt={w.name} className="absolute inset-0 w-full h-full object-cover" />
+                {p.bannerBottomFade ? (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background: `linear-gradient(to bottom, transparent ${fadeStartPct}%, ${fadeColor} 100%)`,
+                    }}
+                  />
+                ) : (
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent pointer-events-none" />
+                )}
+              </div>
+              <div
+                className="relative z-10 px-4 space-y-2"
+                style={{ marginTop: `-${overlapPx}px` }}
+              >
+                {(w.children ?? []).length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-400/60 bg-slate-900/70 px-3 py-2 text-xs text-slate-200">
+                    Banner Underlay — drop a photo, HBox, or member name here to overlap the banner.
+                  </div>
+                ) : (
+                  (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+                )}
+              </div>
+            </div>
+          );
+        }
         return (
           <div
-            className="relative rounded-lg overflow-hidden bg-slate-900 min-h-[160px] p-4 flex flex-col justify-end"
-            style={customStyle}
+            data-testid="canvas-banner-preview"
+            data-banner-underlay="false"
+            data-banner-fade={p.bannerBottomFade ? 'true' : 'false'}
+            className="relative rounded-lg overflow-hidden bg-slate-900 p-4 flex flex-col justify-end"
+            style={{ minHeight: `${bannerH}px`, ...customStyle }}
           >
-            <SafeImage src={previewImg} alt={w.name} className="absolute inset-0 w-full h-full object-cover opacity-80" />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
+            <SafeImage src={previewImg} alt={w.name} className="absolute inset-0 w-full h-full object-cover opacity-85" />
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={
+                p.bannerBottomFade
+                  ? {
+                      background: `linear-gradient(to bottom, rgba(15,23,42,0.18) 0%, transparent ${fadeStartPct}%, ${fadeColor} 100%)`,
+                    }
+                  : {
+                      background:
+                        'linear-gradient(to top, rgba(15,23,42,0.85), rgba(15,23,42,0.35), transparent)',
+                    }
+              }
+            />
             <div className="relative z-10 space-y-2">
               {(w.children ?? []).length === 0 ? (
                 <div className="text-xs text-slate-200">Banner Container — nest headings or buttons inside.</div>
@@ -824,20 +906,40 @@ export function SceneEditor({
             : btnAlign === 'center'
               ? 'w-fit mx-auto self-center'
               : 'w-fit self-start';
+        const iconUrl = p.buttonIconUrl?.trim() ? resolvePreviewImage(p.buttonIconUrl, '') : '';
+        const iconPos = p.buttonIconPosition ?? 'left';
+        const iconSize = Math.max(12, Math.min(64, p.buttonIconSize ?? 18));
         return (
           <div
             data-testid="canvas-button-preview"
             data-button-align={btnAlign}
+            data-has-icon={iconUrl ? 'true' : undefined}
             data-has-hover-bg={p.hoverBgColor ? 'true' : undefined}
             data-has-hover-text={p.hoverTextColor ? 'true' : undefined}
             data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
             data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
-            className={`flex items-center justify-center font-semibold ${sizeCls} ${btnAlignClass} ${btnCls} ${
+            className={`flex ${iconPos === 'top' ? 'flex-col' : 'flex-row'} items-center justify-center gap-2 font-semibold ${sizeCls} ${btnAlignClass} ${btnCls} ${
               hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''
             }`}
             style={{ borderRadius: btnRadius, ...customStyle, ...(hoverCfg.vars as React.CSSProperties) }}
           >
-            {p.label || 'Button'}
+            {iconUrl && iconPos !== 'right' && (
+              <SafeImage
+                src={iconUrl}
+                alt=""
+                style={{ width: `${iconSize}px`, height: `${iconSize}px` }}
+                className="object-contain shrink-0"
+              />
+            )}
+            <span>{p.label || 'Button'}</span>
+            {iconUrl && iconPos === 'right' && (
+              <SafeImage
+                src={iconUrl}
+                alt=""
+                style={{ width: `${iconSize}px`, height: `${iconSize}px` }}
+                className="object-contain shrink-0"
+              />
+            )}
           </div>
         );
       }
@@ -1145,8 +1247,20 @@ export function SceneEditor({
         const previewRadius = getImageRadiusCss(p.rounded, 'xl');
         const previewFit = getImageObjectFitCss(p.imageFit, 'cover');
         const previewPos = getImageObjectPositionCss(p.imagePosition, 'center');
+        const imgAlign = p.imageAlign ?? p.textAlign ?? 'left';
+        const imgAlignCls =
+          imgAlign === 'right'
+            ? 'justify-end'
+            : imgAlign === 'center'
+              ? 'justify-center'
+              : 'justify-start';
         return (
-          <div className="flex items-center gap-3 rounded-lg p-1" style={customStyle}>
+          <div
+            data-testid="canvas-image-preview"
+            data-image-align={imgAlign}
+            className={`flex items-center gap-3 rounded-lg p-1 w-full ${imgAlignCls}`}
+            style={customStyle}
+          >
             <div
               style={{ borderRadius: previewRadius }}
               className={`${previewBoxClass} overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 shrink-0`}
@@ -3722,40 +3836,73 @@ export function SceneEditor({
                   {/* Border, Radius & Shadow */}
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label htmlFor="insp-w-border-color" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Border Color
-                      </label>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label htmlFor="insp-w-border-color" className="block font-semibold text-slate-700 dark:text-slate-300">
+                          Border
+                        </label>
+                        <label className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 dark:text-slate-400 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="insp-border-off"
+                            checked={Boolean(selectedWidget.props.borderOff || selectedWidget.props.borderWidth === 0)}
+                            onChange={(e) => {
+                              const off = e.target.checked;
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  borderOff: off,
+                                  borderWidth: off ? 0 : (w.props.borderWidth && w.props.borderWidth > 0 ? w.props.borderWidth : undefined),
+                                },
+                              }));
+                            }}
+                            className="accent-blue-600"
+                          />
+                          Border Off
+                        </label>
+                      </div>
                       <div className="flex items-center gap-1.5">
                         <input
                           id="insp-w-border-color"
                           type="color"
                           aria-label="Widget border color"
+                          disabled={Boolean(selectedWidget.props.borderOff)}
                           value={selectedWidget.props.borderColor || '#cbd5e1'}
                           onChange={(e) =>
                             updateSelectedWidget((w) => ({
                               ...w,
                               props: {
                                 ...w.props,
+                                borderOff: false,
                                 borderColor: e.target.value,
-                                borderWidth: w.props.borderWidth ?? 1,
+                                borderWidth: w.props.borderWidth && w.props.borderWidth > 0 ? w.props.borderWidth : 1,
                               },
                             }))
                           }
-                          className="h-7 w-7 rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5 shrink-0"
+                          className="h-7 w-7 rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5 shrink-0 disabled:opacity-45"
                         />
                         <input
                           type="number"
                           aria-label="Widget border width px"
                           min={0}
                           max={6}
-                          value={selectedWidget.props.borderWidth ?? 0}
-                          onChange={(e) =>
+                          value={selectedWidget.props.borderOff ? 0 : (selectedWidget.props.borderWidth ?? '')}
+                          placeholder="Auto"
+                          onChange={(e) => {
+                            if (e.target.value === '') {
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, borderOff: false, borderWidth: undefined },
+                              }));
+                              return;
+                            }
+                            const nextW = Math.max(0, Math.min(6, Number(e.target.value) || 0));
                             updateSelectedWidget((w) => ({
                               ...w,
-                              props: { ...w.props, borderWidth: Math.max(0, Math.min(6, Number(e.target.value) || 0)) },
-                            }))
-                          }
-                          title="Border width (px)"
+                              props: { ...w.props, borderWidth: nextW, borderOff: nextW === 0 },
+                            }));
+                          }}
+                          title="Border width (px) — set 0 or check Border Off to hide border completely"
                           className="w-full rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-mono tabular-nums"
                         />
                       </div>
@@ -3808,21 +3955,31 @@ export function SceneEditor({
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="insp-w-align" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Text Align
+                      <label
+                        htmlFor="insp-w-align"
+                        data-testid="insp-w-align-label"
+                        className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {selectedWidget.type === 'image' ? 'Image / Photo Align' : 'Text Align'}
                       </label>
                       <select
                         id="insp-w-align"
-                        value={selectedWidget.props.textAlign ?? ''}
-                        onChange={(e) =>
+                        data-testid="insp-w-align"
+                        value={
+                          selectedWidget.type === 'image'
+                            ? (selectedWidget.props.imageAlign ?? selectedWidget.props.textAlign ?? '')
+                            : (selectedWidget.props.textAlign ?? '')
+                        }
+                        onChange={(e) => {
+                          const nextAlign = (e.target.value || undefined) as 'left' | 'center' | 'right' | undefined;
                           updateSelectedWidget((w) => ({
                             ...w,
-                            props: {
-                              ...w.props,
-                              textAlign: (e.target.value || undefined) as 'left' | 'center' | 'right' | undefined,
-                            },
-                          }))
-                        }
+                            props:
+                              w.type === 'image'
+                                ? { ...w.props, imageAlign: nextAlign, textAlign: nextAlign }
+                                : { ...w.props, textAlign: nextAlign },
+                          }));
+                        }}
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                       >
                         <option value="">Default</option>
@@ -4286,21 +4443,53 @@ export function SceneEditor({
                     )}
 
                     {selectedWidget.type === 'scroll_box' && (
-                      <div>
-                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Max Height (px)</label>
-                        <input
-                          type="number"
-                          min={80}
-                          max={800}
-                          value={selectedWidget.props.maxHeight ?? 240}
-                          onChange={(e) =>
-                            updateSelectedWidget((w) => ({
-                              ...w,
-                              props: { ...w.props, maxHeight: Number(e.target.value) || 240 },
-                            }))
-                          }
-                          className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
-                        />
+                      <div className="space-y-2.5">
+                        <div>
+                          <label
+                            htmlFor="insp-scroll-direction"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                          >
+                            Scroll Direction
+                          </label>
+                          <select
+                            id="insp-scroll-direction"
+                            data-testid="insp-scroll-direction"
+                            value={selectedWidget.props.scrollDirection ?? 'vertical'}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  scrollDirection: e.target.value as 'vertical' | 'horizontal',
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="vertical">Vertical Only (Default)</option>
+                            <option value="horizontal">Horizontal Only</option>
+                          </select>
+                        </div>
+                        {(selectedWidget.props.scrollDirection ?? 'vertical') === 'vertical' && (
+                          <div>
+                            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Max Height (px)
+                            </label>
+                            <input
+                              type="number"
+                              min={80}
+                              max={800}
+                              value={selectedWidget.props.maxHeight ?? 240}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, maxHeight: Number(e.target.value) || 240 },
+                                }))
+                              }
+                              className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -4725,6 +4914,147 @@ export function SceneEditor({
                       />
                       Full Width Button
                     </label>
+
+                    {/* Button Icon Image */}
+                    <div data-testid="insp-btn-icon-section" className={INSPECTOR_SECTION_WRAP}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className={INSPECTOR_SECTION_HEADING}>Button Icon Image (Optional)</div>
+                        {selectedWidget.props.buttonIconUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, buttonIconUrl: undefined },
+                              }))
+                            }
+                            className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            Remove Icon
+                          </button>
+                        )}
+                      </div>
+                      {(project.imageAssets ?? []).length > 0 && (
+                        <div>
+                          <label htmlFor="insp-btn-icon-asset" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]">
+                            Pick from Media Library
+                          </label>
+                          <select
+                            id="insp-btn-icon-asset"
+                            data-testid="insp-btn-icon-asset"
+                            value={
+                              selectedWidget.props.buttonIconUrl?.startsWith('asset:')
+                                ? selectedWidget.props.buttonIconUrl
+                                : ''
+                            }
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, buttonIconUrl: e.target.value || undefined },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="">No icon image</option>
+                            {(project.imageAssets ?? []).map((img) => (
+                              <option key={img.id} value={`asset:${img.id}`}>
+                                {img.name} ({img.category})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      <div>
+                        <label htmlFor="insp-btn-icon-url" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]">
+                          Icon Image URL or Dynamic Path
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="insp-btn-icon-url"
+                            data-testid="insp-btn-icon-url"
+                            type="text"
+                            placeholder="asset:... or https://..."
+                            value={selectedWidget.props.buttonIconUrl ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, buttonIconUrl: e.target.value || undefined },
+                              }))
+                            }
+                            className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                          />
+                          <label className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0">
+                            <Upload className="h-3 w-3" aria-hidden="true" />
+                            Upload
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) {
+                                  handleImageUpload(f, (url) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, buttonIconUrl: url },
+                                    })),
+                                  );
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="insp-btn-icon-pos" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]">
+                            Icon Position
+                          </label>
+                          <select
+                            id="insp-btn-icon-pos"
+                            data-testid="insp-btn-icon-pos"
+                            value={selectedWidget.props.buttonIconPosition ?? 'left'}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  buttonIconPosition: e.target.value as 'left' | 'right' | 'top',
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                          >
+                            <option value="left">Left of Label</option>
+                            <option value="right">Right of Label</option>
+                            <option value="top">Above Label</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="insp-btn-icon-size" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]">
+                            Icon Size (px)
+                          </label>
+                          <input
+                            id="insp-btn-icon-size"
+                            data-testid="insp-btn-icon-size"
+                            type="number"
+                            min={12}
+                            max={64}
+                            value={selectedWidget.props.buttonIconSize ?? 18}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  buttonIconSize: Math.max(12, Math.min(64, Number(e.target.value) || 18)),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-xs font-mono tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    </div>
 
                     {/* Button Hover Style (Color, Size & Shape) */}
                     <div className={INSPECTOR_SECTION_WRAP}>
@@ -5227,6 +5557,148 @@ export function SceneEditor({
                         </div>
                       );
                     })()}
+
+                    {selectedWidget.type === 'banner' && (
+                      <div data-testid="insp-banner-options" className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                        <div>
+                          <label htmlFor="insp-banner-height" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Banner Height (px)
+                          </label>
+                          <input
+                            id="insp-banner-height"
+                            type="number"
+                            min={80}
+                            max={640}
+                            value={selectedWidget.props.minHeight ?? 180}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  minHeight: Math.max(80, Math.min(640, Number(e.target.value) || 180)),
+                                },
+                              }))
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono tabular-nums"
+                          />
+                        </div>
+
+                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="insp-banner-bottom-fade"
+                            checked={Boolean(selectedWidget.props.bannerBottomFade)}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, bannerBottomFade: e.target.checked },
+                              }))
+                            }
+                            className="accent-blue-600"
+                          />
+                          Bottom Gradient Fade (Blend bottom edge)
+                        </label>
+
+                        {selectedWidget.props.bannerBottomFade && (
+                          <div className="grid grid-cols-2 gap-2 pl-5">
+                            <div>
+                              <div className="flex items-center justify-between mb-1">
+                                <label htmlFor="insp-banner-fade-color" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                                  Fade Color
+                                </label>
+                                {selectedWidget.props.bannerFadeColor && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, bannerFadeColor: undefined },
+                                      }))
+                                    }
+                                    className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                  >
+                                    Auto BG
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                id="insp-banner-fade-color"
+                                type="color"
+                                value={selectedWidget.props.bannerFadeColor || project.theme?.backgroundColor || '#0f172a'}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, bannerFadeColor: e.target.value },
+                                  }))
+                                }
+                                className="h-7 w-full rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5"
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="insp-banner-fade-strength" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                Fade Height ({selectedWidget.props.bannerFadeStrength ?? 55}%)
+                              </label>
+                              <input
+                                id="insp-banner-fade-strength"
+                                type="range"
+                                min={20}
+                                max={90}
+                                value={selectedWidget.props.bannerFadeStrength ?? 55}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, bannerFadeStrength: Number(e.target.value) },
+                                  }))
+                                }
+                                className="w-full accent-blue-600 cursor-pointer"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800/70">
+                          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              data-testid="insp-banner-underlay"
+                              checked={Boolean(selectedWidget.props.bannerUnderlayMode)}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, bannerUnderlayMode: e.target.checked },
+                                }))
+                              }
+                              className="accent-blue-600"
+                            />
+                            Use Banner as Underlay (Profile / Hero Header)
+                          </label>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 pl-5 leading-snug">
+                            Places child widgets (e.g., member portrait photo + name) overlapping cleanly over the bottom edge of the banner without clipping.
+                          </p>
+                          {selectedWidget.props.bannerUnderlayMode && (
+                            <div className="pl-5">
+                              <label htmlFor="insp-banner-overlap" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                Content Overlap ({selectedWidget.props.bannerOverlayOffset ?? 72}px)
+                              </label>
+                              <input
+                                id="insp-banner-overlap"
+                                type="range"
+                                min={0}
+                                max={180}
+                                value={selectedWidget.props.bannerOverlayOffset ?? 72}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, bannerOverlayOffset: Number(e.target.value) },
+                                  }))
+                                }
+                                className="w-full accent-blue-600 cursor-pointer"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {selectedWidget.type === 'image_map' && (
                       <div className={INSPECTOR_SECTION_WRAP}>

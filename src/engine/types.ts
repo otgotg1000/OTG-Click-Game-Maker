@@ -51,7 +51,14 @@ export type SfxPresetId =
 export type FontSizeOption = 'small' | 'medium' | 'large' | 'xlarge';
 export type TextSpeedOption = 'slow' | 'normal' | 'fast' | 'instant';
 
-export type ResolutionOption = 'fit' | '1024x768' | '1280x720' | '1600x900' | '1920x1080';
+export type ResolutionOption =
+  | 'fit'
+  | 'fill'
+  | 'stretch'
+  | '1024x768'
+  | '1280x720'
+  | '1600x900'
+  | '1920x1080';
 
 export type SceneTransitionType = 'none' | 'fade' | 'slide' | 'pop';
 export type WidgetAnimationType = 'none' | 'fade' | 'pop' | 'slide-up';
@@ -349,6 +356,7 @@ export interface WidgetProps {
   opacity?: number; // 0..100 (default 100)
   borderColor?: string;
   borderWidth?: number; // 0..6 px
+  borderOff?: boolean; // explicitly removes all borders
   borderRadiusPx?: number; // optional px override
   shadow?: 'none' | 'sm' | 'md' | 'lg';
   textAlign?: 'left' | 'center' | 'right';
@@ -370,6 +378,7 @@ export interface WidgetProps {
   surface?: 'transparent' | 'white' | 'subtle' | 'dark';
   minHeight?: number;
   maxHeight?: number;
+  scrollDirection?: 'vertical' | 'horizontal';
   visible?: boolean;
   enterAnimation?: WidgetAnimationType;
   hoverEffect?: HoverAnimationType;
@@ -407,6 +416,9 @@ export interface WidgetProps {
   hoverButtonSize?: '' | 'sm' | 'md' | 'lg' | 'xl';
   hoverButtonShape?: '' | 'square' | 'rounded' | 'pill';
   buttonAlign?: 'left' | 'center' | 'right';
+  buttonIconUrl?: string;
+  buttonIconPosition?: 'left' | 'right' | 'top';
+  buttonIconSize?: number;
   fullWidth?: boolean;
   cooldownSec?: number;
   disabledHint?: string;
@@ -425,9 +437,16 @@ export interface WidgetProps {
   imageHeight?: number;
   imageFit?: 'cover' | 'contain';
   imagePosition?: 'center' | 'top' | 'bottom';
+  imageAlign?: 'left' | 'center' | 'right';
   rounded?: 'none' | 'md' | 'xl' | 'full';
   clickableHint?: boolean;
   hotspots?: ImageHotspot[];
+  // Banner-specific visual styling
+  bannerBottomFade?: boolean;
+  bannerFadeColor?: string;
+  bannerFadeStrength?: number; // 20..90% height of bottom fade
+  bannerUnderlayMode?: boolean;
+  bannerOverlayOffset?: number; // px overlap for underlay children (default 72)
 
   // Form Controls (bind to any variable or dictionary path)
   bindPath?: string;
@@ -797,6 +816,8 @@ export interface EventTraceEntry {
 
 export interface GameRuntimeState {
   currentSceneId: string;
+  sceneHistory?: string[];
+  sceneHistoryIndex?: number;
   currentDateIso: string;
   data: UniversalDataStore;
   settings: GameSettings;

@@ -54,6 +54,9 @@ export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   confirmExitOnBack: true,
 };
 
+export const SCENE_NAV_PREV = '__prev_scene__';
+export const SCENE_NAV_NEXT = '__next_scene__';
+
 export interface ResolvedGameStageConfig {
   width: number;
   height: number;
@@ -67,17 +70,38 @@ export function resolveGameStageConfig(
   runtimeResolution?: string,
 ): ResolvedGameStageConfig {
   const polish = project.exportPolish ?? DEFAULT_EXPORT_POLISH;
-  const scaleMode: 'fit' | 'fill' | 'stretch' =
+  const projectScaleMode: 'fit' | 'fill' | 'stretch' =
     polish.screenScaleMode === 'fill' || polish.screenScaleMode === 'stretch'
       ? polish.screenScaleMode
       : 'fit';
+  const resNorm = String(runtimeResolution ?? '').trim().toLowerCase();
+  const scaleMode: 'fit' | 'fill' | 'stretch' =
+    resNorm === 'fill'
+      ? 'fill'
+      : resNorm === 'stretch'
+        ? 'stretch'
+        : resNorm === 'fit'
+          ? 'fit'
+          : /^(\d+)x(\d+)$/.test(resNorm)
+            ? 'fit'
+            : projectScaleMode;
   const isPortrait = project.screenOrientation === 'portrait' || polish.aspectRatioMode === '9:16';
   const rawW = Number(project.itchWidth) || 0;
   const rawH = Number(project.itchHeight) || 0;
   const defaultRes = String(project.defaultSettings?.resolution ?? '').trim();
-  const activeRes = String(runtimeResolution ?? defaultRes).trim();
+  const activeRes =
+    resNorm === 'fill' || resNorm === 'stretch' || resNorm === 'fit' || !resNorm
+      ? defaultRes
+      : String(runtimeResolution ?? defaultRes).trim();
   const rm = /^(\d+)x(\d+)$/.exec(activeRes);
-  const runtimeChangedRes = Boolean(runtimeResolution && runtimeResolution !== defaultRes && rm);
+  const runtimeChangedRes = Boolean(
+    runtimeResolution &&
+      resNorm !== 'fill' &&
+      resNorm !== 'stretch' &&
+      resNorm !== 'fit' &&
+      runtimeResolution !== defaultRes &&
+      rm,
+  );
 
   let width = 1280;
   let height = 720;
@@ -128,6 +152,69 @@ export function resolveGameStageConfig(
     aspectRatio,
     scaleMode,
     isPortrait,
+  };
+}
+
+export function navigateToSceneInState(
+  state: GameRuntimeState,
+  targetSceneId: string,
+  project: Pick<GameProject, 'scenes'>,
+): GameRuntimeState {
+  const rawHistory =
+    Array.isArray(state.sceneHistory) && state.sceneHistory.length > 0
+      ? [...state.sceneHistory]
+      : [state.currentSceneId];
+  const curIdx =
+    typeof state.sceneHistoryIndex === 'number' &&
+    state.sceneHistoryIndex >= 0 &&
+    state.sceneHistoryIndex < rawHistory.length
+      ? state.sceneHistoryIndex
+      : rawHistory.length - 1;
+
+  if (targetSceneId === SCENE_NAV_PREV) {
+    if (curIdx <= 0) return state;
+    const nextIdx = curIdx - 1;
+    const prevId = rawHistory[nextIdx];
+    if (!project.scenes.some((s) => s.id === prevId)) return state;
+    return {
+      ...state,
+      currentSceneId: prevId,
+      sceneHistory: rawHistory,
+      sceneHistoryIndex: nextIdx,
+    };
+  }
+
+  if (targetSceneId === SCENE_NAV_NEXT) {
+    if (curIdx >= rawHistory.length - 1) return state;
+    const nextIdx = curIdx + 1;
+    const fwdId = rawHistory[nextIdx];
+    if (!project.scenes.some((s) => s.id === fwdId)) return state;
+    return {
+      ...state,
+      currentSceneId: fwdId,
+      sceneHistory: rawHistory,
+      sceneHistoryIndex: nextIdx,
+    };
+  }
+
+  if (!targetSceneId || !project.scenes.some((s) => s.id === targetSceneId)) {
+    return state;
+  }
+
+  if (targetSceneId === state.currentSceneId) {
+    return {
+      ...state,
+      sceneHistory: rawHistory,
+      sceneHistoryIndex: curIdx,
+    };
+  }
+
+  const nextHistory = [...rawHistory.slice(0, curIdx + 1), targetSceneId].slice(-50);
+  return {
+    ...state,
+    currentSceneId: targetSceneId,
+    sceneHistory: nextHistory,
+    sceneHistoryIndex: nextHistory.length - 1,
   };
 }
 
@@ -1486,6 +1573,8 @@ export function resolveEffectiveListColumns(
 function summarizeAction(action: EventAction): string {
   switch (action.type) {
     case 'go_to_scene':
+      if (action.targetSceneId === SCENE_NAV_PREV) return 'Go to Previous Scene (Back)';
+      if (action.targetSceneId === SCENE_NAV_NEXT) return 'Go to Next Scene (Forward)';
       return `Go to ${action.targetSceneId ?? 'scene'}`;
     case 'set_value':
       return `Set ${action.targetPath ?? 'var'}`;
@@ -1695,15 +1784,15 @@ export function executeEventActions(
       }
 
       case 'go_to_scene': {
-        if (action.targetSceneId && project.scenes.some((s) => s.id === action.targetSceneId)) {
-          const target = project.scenes.find((s) => s.id === action.targetSceneId);
-          nextState = {
-            ...nextState,
-            currentSceneId: action.targetSceneId,
-          };
-          if (target?.bgmTrackId) {
-            audioCommand = { type: 'play', trackId: target.bgmTrackId };
-            nextState = { ...nextState, activeTrackId: target.bgmTrackId };
+        if (action.targetSceneId) {
+          const prevSceneId = nextState.currentSceneId;
+          nextState = navigateToSceneInState(nextState, action.targetSceneId, project);
+          if (nextState.currentSceneId !== prevSceneId) {
+            const target = project.scenes.find((s) => s.id === nextState.currentSceneId);
+            if (target?.bgmTrackId) {
+              audioCommand = { type: 'play', trackId: target.bgmTrackId };
+              nextState = { ...nextState, activeTrackId: target.bgmTrackId };
+            }
           }
         }
         break;
@@ -2558,9 +2647,17 @@ export function createInitialRuntimeState(project: GameProject): GameRuntimeStat
     project.dateConfig.mode === 'realtime'
       ? getTodayIsoDate()
       : project.dateConfig.startDateIso || getTodayIsoDate();
+  const initialResolution =
+    project.exportPolish?.screenScaleMode === 'fill'
+      ? 'fill'
+      : project.exportPolish?.screenScaleMode === 'stretch'
+        ? 'stretch'
+        : project.defaultSettings.resolution;
 
   return {
     currentSceneId: project.startSceneId,
+    sceneHistory: [project.startSceneId],
+    sceneHistoryIndex: 0,
     currentDateIso: todayIso,
     data: JSON.parse(JSON.stringify(project.data)),
     settings: {
@@ -2569,6 +2666,7 @@ export function createInitialRuntimeState(project: GameProject): GameRuntimeStat
       highContrast: false,
       reducedMotion: false,
       ...project.defaultSettings,
+      resolution: initialResolution,
     },
     widgetOverrides: {},
     activeTabs: {},
