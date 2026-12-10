@@ -48,6 +48,7 @@ import {
   extractChartData,
   extractRowDetailItems,
   filterDataListItems,
+  formatDateAsDdMmYyyy,
   formatMoney,
   formatRealLifeDate,
   getButtonHoverStyleVars,
@@ -81,6 +82,7 @@ import {
   resolveTemplateString,
   sortArrayRecords,
   setPathValue,
+  toHtmlDateInputValue,
   triggerAllEvents,
 } from '../engine/logic';
 import type {
@@ -1151,15 +1153,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   );
 
   const handleInputChange = (widget: SceneWidget, rawValue: string | number | boolean) => {
+    const normalizedValue =
+      widget.type === 'date_input' && typeof rawValue === 'string'
+        ? formatDateAsDdMmYyyy(rawValue)
+        : rawValue;
     let nextState = stateRef.current;
     const normPath = normalizeBindPath(widget.props.bindPath);
     if (normPath) {
-      nextState = setPathValue(nextState, normPath, rawValue);
+      nextState = setPathValue(nextState, normPath, normalizedValue);
     } else {
-      setLocalInputValues((prev) => ({ ...prev, [widget.id]: String(rawValue) }));
+      setLocalInputValues((prev) => ({ ...prev, [widget.id]: String(normalizedValue) }));
     }
     fireTrigger('on_input_change', { widgetId: widget.id }, nextState, {
-      inputValue: rawValue,
+      inputValue: normalizedValue,
     });
   };
 
@@ -1951,7 +1957,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid={`runtime-input-${widget.id}`}
             type={widget.type === 'date_input' ? 'date' : 'text'}
             placeholder={p.placeholder}
-            value={String(currentVal ?? '')}
+            value={
+              widget.type === 'date_input'
+                ? toHtmlDateInputValue(String(currentVal ?? ''))
+                : String(currentVal ?? '')
+            }
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => handleInputChange(widget, e.target.value)}

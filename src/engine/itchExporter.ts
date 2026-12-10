@@ -336,31 +336,58 @@ ${
     }
     return neg + c.currencySymbol + Math.round(abs).toLocaleString('en-US');
   }
+  function parseDateParts(s) {
+    const raw = String(s || '').trim();
+    const iso = /^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})/.exec(raw);
+    if (iso) {
+      const y = Number(iso[1]), m = Number(iso[2]), d = Number(iso[3]);
+      if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+      return { y, m, d };
+    }
+    const dmy = /^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})/.exec(raw);
+    if (dmy) {
+      const d = Number(dmy[1]), m = Number(dmy[2]), y = Number(dmy[3]);
+      if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+      return { y, m, d };
+    }
+    return null;
+  }
+  function toHtmlDateVal(s) {
+    const p = parseDateParts(s);
+    if (!p) return String(s == null ? '' : s);
+    return p.y + '-' + String(p.m).padStart(2,'0') + '-' + String(p.d).padStart(2,'0');
+  }
+  function toDdMmYyyy(s) {
+    const p = parseDateParts(s);
+    if (!p) return String(s == null ? '' : s);
+    return String(p.d).padStart(2,'0') + '-' + String(p.m).padStart(2,'0') + '-' + p.y;
+  }
   function formatDate(iso) {
-    const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(iso || '');
+    const p = parseDateParts(iso);
     if (!p) return iso || '';
-    if (PROJECT.dateConfig.format === 'YYYY-MM-DD') return p[1]+'-'+p[2]+'-'+p[3];
-    return M_SHORT[Number(p[2])-1] + ' ' + Number(p[3]) + ', ' + p[1];
+    if (PROJECT.dateConfig.format === 'DD-MM-YYYY') return String(p.d).padStart(2,'0')+'-'+String(p.m).padStart(2,'0')+'-'+p.y;
+    if (PROJECT.dateConfig.format === 'YYYY-MM-DD') return p.y+'-'+String(p.m).padStart(2,'0')+'-'+String(p.d).padStart(2,'0');
+    return M_SHORT[p.m-1] + ' ' + p.d + ', ' + p.y;
   }
   function advanceDay(iso, days) {
-    const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(iso || '');
+    const p = parseDateParts(iso);
     if (!p) return todayIso();
-    const dt = new Date(Date.UTC(Number(p[1]), Number(p[2])-1, Number(p[3])));
+    const dt = new Date(Date.UTC(p.y, p.m-1, p.d));
     dt.setUTCDate(dt.getUTCDate() + (days || 1));
     return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth()+1).padStart(2,'0') + '-' + String(dt.getUTCDate()).padStart(2,'0');
   }
   function extractMonthDay(dateStr) {
     const s = String(dateStr || '').trim();
     if (!s) return null;
-    const p = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(s);
+    const p = parseDateParts(s);
     if (p) {
-      const m = Number(p[2]), d = Number(p[3]);
-      if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-      return String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+      return String(p.m).padStart(2,'0') + '-' + String(p.d).padStart(2,'0');
     }
-    const sm = /^(\\d{1,2})-(\\d{1,2})$/.exec(s);
+    const sm = /^(\\d{1,2})[-/.](\\d{1,2})$/.exec(s);
     if (!sm) return null;
-    const m = Number(sm[1]), d = Number(sm[2]);
+    const first = Number(sm[1]), second = Number(sm[2]);
+    const m = first > 12 ? second : first;
+    const d = first > 12 ? first : second;
     if (m < 1 || m > 12 || d < 1 || d > 31) return null;
     return String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
   }
@@ -369,11 +396,11 @@ ${
     return !!(a && b && a === b);
   }
   function calcAge(dobStr, refIso) {
-    const d = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(dobStr || '').trim());
-    const r = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(refIso || '').trim());
+    const d = parseDateParts(dobStr);
+    const r = parseDateParts(refIso);
     if (!d || !r) return null;
-    let age = Number(r[1]) - Number(d[1]);
-    if (Number(r[2]) < Number(d[2]) || (Number(r[2]) === Number(d[2]) && Number(r[3]) < Number(d[3]))) age -= 1;
+    let age = r.y - d.y;
+    if (r.m < d.m || (r.m === d.m && r.d < d.d)) age -= 1;
     return age >= 0 ? age : null;
   }
   function findBirthdayItems(arr, refIso, dobField) {
@@ -1276,7 +1303,7 @@ ${
       const r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
       return 'rgba('+r+','+g+','+b+','+Number(alpha.toFixed(3))+')';
     }
-    const rgbM = trimmed.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    const rgbM = trimmed.match(/^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i);
     if (rgbM) return 'rgba('+rgbM[1]+','+rgbM[2]+','+rgbM[3]+','+Number(alpha.toFixed(3))+')';
     return 'color-mix(in srgb,'+trimmed+' '+Math.round(alpha*100)+'%,transparent)';
   }
@@ -1325,7 +1352,7 @@ ${
     if (fk && fe) {
       let target = '';
       if (fe.includes('{{')) target = tpl(fe).trim();
-      else if (/^(variables|arrays|dictionaries|settings|date)\./.test(fe)) {
+      else if (/^(variables|arrays|dictionaries|settings|date)\\./.test(fe)) {
         const rv = resolvePath(fe);
         target = rv == null ? '' : String(rv).trim();
       } else target = tpl(fe).trim();
@@ -1589,7 +1616,8 @@ ${
     }
     if (w.type === 'input' || w.type === 'date_input') {
       const bp = normBindPath(p.bindPath);
-      const val = bp ? resolvePath(bp) : (localInputs[w.id] ?? '');
+      const rawVal = bp ? resolvePath(bp) : (localInputs[w.id] ?? '');
+      const val = w.type === 'date_input' ? toHtmlDateVal(rawVal) : rawVal;
       return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><input type="'+(w.type==='date_input'?'date':'text')+'" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" value="'+esc(val==null?'':val)+'" placeholder="'+esc(p.placeholder||'')+'" style="caret-color:var(--sc-text,inherit);cursor:text;user-select:text;" /></div>';
     }
     if (w.type === 'checkbox') {
@@ -2241,14 +2269,17 @@ ${
     root.querySelectorAll('[data-bind]').forEach(el => {
       const bp = normBindPath(el.getAttribute('data-bind'));
       const wid = el.getAttribute('data-input-widget');
+      const isDateInput = el.getAttribute('type') === 'date';
       el.addEventListener('input', () => {
-        if (bp) setPath(bp, el.value);
-        else if (wid) localInputs[wid] = el.value;
+        const nextVal = isDateInput ? toDdMmYyyy(el.value) : el.value;
+        if (bp) setPath(bp, nextVal);
+        else if (wid) localInputs[wid] = nextVal;
       });
       el.addEventListener('change', () => {
-        if (bp) setPath(bp, el.value);
-        else if (wid) localInputs[wid] = el.value;
-        if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid }, { inputValue: el.value });
+        const nextVal = isDateInput ? toDdMmYyyy(el.value) : el.value;
+        if (bp) setPath(bp, nextVal);
+        else if (wid) localInputs[wid] = nextVal;
+        if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid }, { inputValue: nextVal });
         render();
       });
     });
@@ -2510,7 +2541,7 @@ ${
     if (elapsedSec < minAway) return;
     const maxSec = Math.floor(Math.max(0.1, Number(cfg.maxOfflineHours) || 8) * 3600);
     const cappedSec = Math.min(elapsedSec, maxSec);
-    const rateTpl = tpl(cfg.ratePerSecondExpr || '0').replace(/\b(?:variables|arrays|dictionaries)\.[A-Za-z0-9_.]+\b/g, function(tok) {
+    const rateTpl = tpl(cfg.ratePerSecondExpr || '0').replace(/\\b(?:variables|arrays|dictionaries)\\.[A-Za-z0-9_.]+\\b/g, function(tok) {
       const v = Number(resolvePath(tok));
       return isFinite(v) ? String(v) : '0';
     });

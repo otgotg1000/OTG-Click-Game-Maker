@@ -95,7 +95,7 @@ export function SystemsAndExport({
   onJumpToIssue,
 }: SystemsAndExportProps) {
   const [testAmount, setTestAmount] = useState<number>(1_250_000_000);
-  const [testDob, setTestDob] = useState<string>('1999-05-18');
+  const [testDob, setTestDob] = useState<string>('18-05-1999');
   const [exportStatus, setExportStatus] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
   const [savedProjects, setSavedProjects] = useState<ProjectSummary[]>(() => listSavedProjects());
@@ -1788,14 +1788,15 @@ export function SystemsAndExport({
                       ...p,
                       dateConfig: {
                         ...p.dateConfig,
-                        format: e.target.value as 'MMM D, YYYY' | 'YYYY-MM-DD' | 'full',
+                        format: e.target.value as 'MMM D, YYYY' | 'DD-MM-YYYY' | 'YYYY-MM-DD' | 'full',
                       },
                     }))
                   }
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
                 >
                   <option value="MMM D, YYYY">Dec 4, 2026</option>
-                  <option value="YYYY-MM-DD">2026-12-04</option>
+                  <option value="DD-MM-YYYY">04-12-2026 (DD-MM-YYYY)</option>
+                  <option value="YYYY-MM-DD">2026-12-04 (YYYY-MM-DD)</option>
                   <option value="full">Friday, December 4, 2026</option>
                 </select>
               </div>
@@ -1833,15 +1834,16 @@ export function SystemsAndExport({
               </div>
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <label htmlFor="dob-test" className="text-slate-600 dark:text-slate-400">
-                  Test Player DOB Age Calc
+                  Test Player DOB Age Calc (DD-MM-YYYY)
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     id="dob-test"
-                    type="date"
+                    type="text"
+                    placeholder="DD-MM-YYYY (e.g. 18-05-1999)"
                     value={testDob}
                     onChange={(e) => setTestDob(e.target.value)}
-                    className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs tabular-nums"
+                    className="w-32 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono tabular-nums"
                   />
                   <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                     {sampleAge !== null ? `${sampleAge} yrs` : '—'}

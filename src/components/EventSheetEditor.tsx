@@ -74,7 +74,7 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   array_not_contains_id: 'array does NOT contain id',
   array_length_gte: 'array length >=',
   dict_has_key: 'dictionary has key',
-  is_birthday_today: 'is birthday today (MM-DD)',
+  is_birthday_today: 'is birthday today (DD-MM-YYYY)',
   array_has_birthday_today: 'array has birthday today (DOB field)',
 };
 
@@ -2510,7 +2510,7 @@ export function EventSheetEditor({
                                   }
                                   placeholder={
                                     cond.operator === 'is_birthday_today'
-                                      ? "Auto-matches today's MM-DD"
+                                      ? "Auto-matches today's day & month (DD-MM-YYYY)"
                                       : cond.operator === 'array_has_birthday_today'
                                         ? 'DOB field name (default: dob)'
                                         : 'Value or @clickedItem.id'

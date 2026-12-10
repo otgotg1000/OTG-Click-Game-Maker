@@ -34,6 +34,7 @@ import {
   extractRowDetailItems,
   filterDataListItems,
   findBirthdayItemsInArray,
+  formatDateAsDdMmYyyy,
   formatElapsedAwayDuration,
   formatMoney,
   formatRealLifeDate,
@@ -65,6 +66,7 @@ import {
   isDarkGameTheme,
   isGlassTheme,
   isUnlockableItemUnlocked,
+  toHtmlDateInputValue,
   isWidgetDisabled,
   moveItemInList,
   normalizeBindPath,
@@ -3035,5 +3037,51 @@ test('55. Field-group snapshot locks row folder placement while editing grouped 
   assert.deepEqual(
     confirmedSections.map((s) => `${s.label}:${s.items.map((i) => i.row.id).join(',')}`),
     ['Mina:m3', 'Sora:m2', 'Zoe:m1'],
+  );
+});
+
+test('56. DD-MM-YYYY DOB format works across age calculation, birthday matching, date_input normalization, and HTML export', () => {
+  // 1. DD-MM-YYYY and short DD-MM parsing & conversion
+  assert.equal(extractMonthDay('18-04-2001'), '04-18');
+  assert.equal(extractMonthDay('18/04/2001'), '04-18');
+  assert.equal(extractMonthDay('18-04'), '04-18');
+  assert.equal(formatDateAsDdMmYyyy('2001-04-18'), '18-04-2001');
+  assert.equal(formatDateAsDdMmYyyy('18-04-2001'), '18-04-2001');
+  assert.equal(toHtmlDateInputValue('18-04-2001'), '2001-04-18');
+  assert.equal(toHtmlDateInputValue('2001-04-18'), '2001-04-18');
+
+  // 2. Age calculation with DD-MM-YYYY DOB
+  assert.equal(calculateAgeFromDob('18-05-1999', '2026-05-17'), 26);
+  assert.equal(calculateAgeFromDob('18-05-1999', '2026-05-18'), 27);
+
+  // 3. Calendar display format DD-MM-YYYY
+  assert.equal(
+    formatRealLifeDate('2026-04-18', { mode: 'calendar', format: 'DD-MM-YYYY', startDateIso: '2026-04-18' }),
+    '18-04-2026',
+  );
+
+  // 4. Birthday matching on DD-MM-YYYY records in default project & runtime events
+  const project = createDefaultProject();
+  assert.equal(project.data.dictionaries.playerProfile.dob, '18-05-1999');
+  assert.equal(project.data.arrays.scoutMembers[0].dob, '18-04-2001');
+
+  assert.equal(isBirthdayOnDate('18-04-2001', '2026-04-18'), true);
+  assert.equal(isBirthdayOnDate('18-04-2001', '2026-04-19'), false);
+  assert.deepEqual(
+    findBirthdayItemsInArray(project.data.arrays.scoutMembers, '2026-04-18', 'dob').map((r) => r.name),
+    ['Hana Sato'],
+  );
+
+  // 5. Standalone HTML export includes DD-MM-YYYY parsing, date_input normalization, and valid executable JS syntax
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function parseDateParts('));
+  assert.ok(html.includes('function toDdMmYyyy('));
+  assert.ok(html.includes("PROJECT.dateConfig.format === 'DD-MM-YYYY'"));
+
+  const scriptMatch = /<script>([\s\S]*)<\/script>/.exec(html);
+  assert.ok(scriptMatch, 'Exported HTML must contain an inline <script> block');
+  assert.doesNotThrow(
+    () => new Function(scriptMatch[1]),
+    'Exported HTML <script> block must compile as valid JavaScript with zero syntax errors',
   );
 });

@@ -602,13 +602,36 @@ export function getTodayIsoDate(now: Date = new Date()): string {
 }
 
 export function parseIsoDateParts(iso: string): { year: number; month: number; day: number } | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '').trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  return { year, month, day };
+  const raw = String(iso || '').trim();
+  const isoMatch = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(raw);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return { year, month, day };
+  }
+  const dmyMatch = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(raw);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return { year, month, day };
+  }
+  return null;
+}
+
+export function formatDateAsDdMmYyyy(dateStr: string): string {
+  const parts = parseIsoDateParts(dateStr);
+  if (!parts) return String(dateStr ?? '');
+  return `${String(parts.day).padStart(2, '0')}-${String(parts.month).padStart(2, '0')}-${parts.year}`;
+}
+
+export function toHtmlDateInputValue(dateStr: string): string {
+  const parts = parseIsoDateParts(dateStr);
+  if (!parts) return String(dateStr ?? '');
+  return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
 }
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -632,6 +655,10 @@ export function formatRealLifeDate(isoDate: string, config: DateConfig): string 
   const parts = parseIsoDateParts(isoDate);
   if (!parts) return isoDate;
   const { year, month, day } = parts;
+
+  if (config.format === 'DD-MM-YYYY') {
+    return `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
+  }
 
   if (config.format === 'YYYY-MM-DD') {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -671,14 +698,17 @@ export function calculateAgeFromDob(dobIso: string, referenceIso: string): numbe
 export function extractMonthDay(dateStr: string): string | null {
   const raw = String(dateStr ?? '').trim();
   if (!raw) return null;
-  const isoParts = parseIsoDateParts(raw);
-  if (isoParts) {
-    return `${String(isoParts.month).padStart(2, '0')}-${String(isoParts.day).padStart(2, '0')}`;
+  const parts = parseIsoDateParts(raw);
+  if (parts) {
+    return `${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
   }
-  const shortMatch = /^(\d{1,2})-(\d{1,2})$/.exec(raw);
+  const shortMatch = /^(\d{1,2})[-/.](\d{1,2})$/.exec(raw);
   if (!shortMatch) return null;
-  const month = Number(shortMatch[1]);
-  const day = Number(shortMatch[2]);
+  const first = Number(shortMatch[1]);
+  const second = Number(shortMatch[2]);
+  // If first > 12 (e.g. 18-04), it is unambiguously DD-MM; otherwise support MM-DD or DD-MM cleanly
+  const month = first > 12 ? second : first;
+  const day = first > 12 ? first : second;
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }

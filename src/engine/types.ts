@@ -761,7 +761,7 @@ export interface MonetaryConfig {
 
 export interface DateConfig {
   mode: 'realtime' | 'calendar';
-  format: 'MMM D, YYYY' | 'YYYY-MM-DD' | 'full';
+  format: 'MMM D, YYYY' | 'DD-MM-YYYY' | 'YYYY-MM-DD' | 'full';
   startDateIso: string;
 }
 
