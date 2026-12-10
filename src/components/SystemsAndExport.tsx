@@ -949,6 +949,74 @@ export function SystemsAndExport({
             </div>
           </div>
 
+          {/* Screen Display & Scaling Mode: Fit / Fill / Stretch */}
+          <div
+            data-testid="screen-scale-mode-panel"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-3"
+          >
+            <div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                Screen Display &amp; Scaling Mode (Fit / Fill / Stretch)
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                Controls how your game fills the player&apos;s monitor in Playtest Original Size and exported HTML5 / itch.io builds.
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Screen display scale mode"
+              className="grid grid-cols-1 md:grid-cols-3 gap-2.5"
+            >
+              {(
+                [
+                  {
+                    id: 'fit',
+                    title: 'Fit (Keep Aspect Ratio)',
+                    desc: 'Centers your game at the configured resolution & aspect ratio inside the window.',
+                  },
+                  {
+                    id: 'fill',
+                    title: 'Fill (Edge-to-Edge)',
+                    desc: 'Expands the game UI to fill 100% of the monitor width & height with zero outer margin.',
+                  },
+                  {
+                    id: 'stretch',
+                    title: 'Stretch (Scale to Fill)',
+                    desc: 'Keeps your exact virtual resolution layout and stretches it to cover the full screen.',
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = (exportPolish.screenScaleMode ?? 'fit') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`systems-scale-${opt.id}`}
+                    onClick={() => updateExportPolish({ screenScaleMode: opt.id })}
+                    className={`text-left rounded-lg border p-3 transition-colors cursor-pointer ${
+                      active
+                        ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 ring-1 ring-blue-600'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div
+                      className={`text-xs font-bold ${
+                        active ? 'text-blue-700 dark:text-blue-300' : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      {opt.title}
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-snug">
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Offline Idle Progress ("Earned While Away") */}
           {(() => {
             const offlineCfg: OfflineProgressConfig = {

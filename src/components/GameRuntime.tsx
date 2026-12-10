@@ -77,6 +77,7 @@ import {
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveEffectiveListColumns,
+  resolveGameStageConfig,
   resolveListItemRawImage,
   resolvePathValue,
   resolveSelectWidgetOptions,
@@ -505,8 +506,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   >({});
   const [cooldownNow, setCooldownNow] = useState<number>(() => Date.now());
   const [previewFrame, setPreviewFrame] = useState<
-    'full' | 'tablet' | 'mobile' | 'itch_1280' | 'portrait'
-  >(() => (project.screenOrientation === 'portrait' ? 'portrait' : 'full'));
+    'original' | 'full' | 'tablet' | 'mobile' | 'itch_1280' | 'portrait'
+  >('original');
+  const [stageViewportSize, setStageViewportSize] = useState<{ width: number; height: number }>({
+    width: 1280,
+    height: 720,
+  });
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'data' | 'debugger' | 'history' | 'accessibility'>('none');
   const [dataInspectorTab, setDataInspectorTab] = useState<'editor' | 'checkpoints' | 'json'>('editor');
   const [checkpoints, setCheckpoints] = useState<PlaytestCheckpoint[]>(() => loadPlaytestCheckpoints(project.id));
@@ -558,6 +563,29 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const pendingWaitTimersRef = useRef<number[]>([]);
   const lastPointerPctRef = useRef<{ xPct: number; yPct: number }>({ xPct: 50, yPct: 42 });
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const stageCfg = useMemo(
+    () => resolveGameStageConfig(project, state.settings.resolution),
+    [project, state.settings.resolution],
+  );
+
+  useEffect(() => {
+    const el = stageContainerRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageViewportSize({ width: rect.width, height: rect.height });
+      }
+    };
+    syncSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncSize);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncSize);
+    return () => window.removeEventListener('resize', syncSize);
+  }, [previewFrame, activeDrawer]);
 
   // Lightweight 100ms ticker only while at least one button cooldown is active
   const hasActiveCooldowns = Object.keys(buttonCooldowns).length > 0;
@@ -1257,11 +1285,31 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       ? () => handleWidgetHover(widget)
       : undefined;
 
-    const childrenNodes = (widget.children ?? []).map((child) => (
-      <div key={child.id} className={widget.type === 'hbox' ? 'min-w-0' : 'w-full min-w-0'}>
-        {renderWidget(child)}
-      </div>
-    ));
+    const childrenNodes = (widget.children ?? []).map((child) => {
+      const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
+      const childBtnAlign = isNaturalBtn
+        ? (child.props.buttonAlign ??
+            (child.props.textAlign === 'right' || child.props.textAlign === 'center'
+              ? child.props.textAlign
+              : undefined))
+        : undefined;
+      const hboxBtnMargin =
+        widget.type === 'hbox' && isNaturalBtn
+          ? childBtnAlign === 'right'
+            ? ' ml-auto'
+            : childBtnAlign === 'center'
+              ? ' mx-auto'
+              : ''
+          : '';
+      return (
+        <div
+          key={child.id}
+          className={`${widget.type === 'hbox' ? 'min-w-0' : 'w-full min-w-0'}${hboxBtnMargin}`}
+        >
+          {renderWidget(child)}
+        </div>
+      );
+    });
 
     // ---- CONTAINERS ----
     const getRuntimeContainerUnderlay = (defaultSurface?: string): React.CSSProperties => {
@@ -1324,9 +1372,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'hbox') {
+      const effectiveHboxJustify =
+        p.justify && p.justify !== 'start'
+          ? p.justify
+          : p.textAlign === 'right'
+            ? 'end'
+            : p.textAlign === 'center'
+              ? 'center'
+              : p.justify;
       return (
         <div
-          className={`flex flex-row w-full ${p.wrap !== false ? 'flex-wrap' : 'flex-nowrap'} ${getAlignItems(p.align)} ${getJustifyContent(p.justify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          className={`flex flex-row w-full ${p.wrap !== false ? 'flex-wrap' : 'flex-nowrap'} ${getAlignItems(p.align)} ${getJustifyContent(effectiveHboxJustify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
           style={{
             gap: `${p.gap ?? 12}px`,
             padding: `${p.padding ?? 0}px`,
@@ -1793,11 +1849,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       const btnBaseRadius = getButtonShapeRadius(p.buttonShape, themeRadius);
       const hoverCfg = getButtonHoverStyleVars(p, btnBaseRadius);
+      const btnAlign =
+        p.buttonAlign ?? (p.textAlign === 'center' || p.textAlign === 'right' ? p.textAlign : 'left');
+      const btnAlignClass = p.fullWidth
+        ? 'w-full self-stretch'
+        : btnAlign === 'right'
+          ? 'w-fit ml-auto self-end'
+          : btnAlign === 'center'
+            ? 'w-fit mx-auto self-center'
+            : 'w-fit self-start';
 
       return (
         <button
           type="button"
           data-testid="runtime-button"
+          data-button-align={btnAlign}
           data-has-hover-bg={p.hoverBgColor ? 'true' : undefined}
           data-has-hover-text={p.hoverTextColor ? 'true' : undefined}
           data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
@@ -1812,11 +1878,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...customStyle,
             ...(hoverCfg.vars as React.CSSProperties),
           }}
-          className={`relative overflow-hidden inline-flex items-center justify-center gap-2 ${getButtonSizeClasses(
+          className={`relative overflow-hidden flex items-center justify-center gap-2 ${getButtonSizeClasses(
             p.buttonSize,
-          )} font-semibold transition-all ${
-            p.fullWidth ? 'w-full self-stretch' : 'w-fit self-start'
-          } ${variantClass} ${hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''} ${animClass} ${
+          )} font-semibold transition-all ${btnAlignClass} ${variantClass} ${
+            hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''
+          } ${animClass} ${
             isDisabled ? 'opacity-50 cursor-not-allowed pointer-events-auto' : 'cursor-pointer'
           }`}
         >
@@ -5249,13 +5315,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const formattedMoney = formatMoney(Number(state.data.variables.money ?? 0), project.monetaryConfig);
   const formattedDate = formatRealLifeDate(state.currentDateIso, project.dateConfig);
 
+  const isExpandedShell = previewFrame === 'original';
+
   return (
     <div
       data-testid="game-runtime-shell"
-      className="fixed inset-0 z-50 bg-slate-950/85 flex flex-col p-3 sm:p-5 overflow-hidden"
+      className={`fixed inset-0 z-50 bg-slate-950/90 flex flex-col overflow-hidden ${
+        isExpandedShell ? 'p-0' : 'p-3 sm:p-5'
+      }`}
     >
       {/* Runtime Control Header */}
-      <div className="shrink-0 mx-auto w-full max-w-7xl rounded-t-xl bg-slate-900 text-white px-4 py-2 flex flex-col gap-2 border-b border-slate-800">
+      <div
+        className={`shrink-0 mx-auto w-full bg-slate-900 text-white px-4 py-2 flex flex-col gap-2 border-b border-slate-800 ${
+          isExpandedShell ? 'max-w-none rounded-none' : 'max-w-7xl rounded-t-xl'
+        }`}
+      >
         {/* Top Row: Title, Scene Jump, Language, HUD & Pinned Exit */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -5347,10 +5421,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         {/* Second Row: Viewport Presets, Speed & Inspector Drawers */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 rounded-md bg-slate-800 p-0.5 border border-slate-700">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-md bg-slate-800 p-0.5 border border-slate-700">
               <Monitor className="h-3.5 w-3.5 text-slate-400 ml-1.5" aria-hidden="true" />
               {(
                 [
+                  ['original', `Original (${stageCfg.width}×${stageCfg.height})`],
                   ['full', 'Desktop'],
                   ['tablet', 'Tablet'],
                   ['mobile', 'Phone'],
@@ -5375,6 +5450,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 </button>
               ))}
             </div>
+            <span
+              data-testid="playtest-scale-mode-label"
+              className="hidden sm:inline-block font-mono text-[11px] text-slate-300 px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700/80"
+            >
+              Scale: {stageCfg.scaleMode === 'fill' ? 'Fill' : stageCfg.scaleMode === 'stretch' ? 'Stretch' : 'Fit'}
+            </span>
 
             <div
               className="inline-flex items-center gap-0.5 rounded-md bg-slate-800 p-0.5 border border-slate-700"
@@ -5465,8 +5546,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       {/* Playable Game Viewport + Optional Right Drawer */}
       <div
-        className="flex-1 min-h-0 mx-auto w-full max-w-7xl bg-slate-900/95 rounded-b-xl overflow-hidden flex relative"
-        style={{ maxHeight: 'calc(100vh - 116px)' }}
+        className={`flex-1 min-h-0 mx-auto w-full bg-slate-900/95 overflow-hidden flex relative ${
+          isExpandedShell ? 'max-w-none rounded-none' : 'max-w-7xl rounded-b-xl'
+        }`}
+        style={isExpandedShell ? undefined : { maxHeight: 'calc(100vh - 116px)' }}
       >
         {/* Achievement / Reward Toasts */}
         {toasts.length > 0 && (
@@ -5525,8 +5608,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               yPct: ((e.clientY - rect.top) / rect.height) * 100,
             };
           }}
-          className={`flex-1 min-h-0 relative overflow-auto flex ${
-            previewFrame === 'full' ? '' : 'items-start justify-center p-4 bg-slate-950'
+          className={`flex-1 min-h-0 relative flex ${
+            previewFrame === 'original'
+              ? stageCfg.scaleMode === 'stretch'
+                ? 'overflow-hidden bg-slate-950'
+                : stageCfg.scaleMode === 'fill'
+                  ? 'overflow-auto'
+                  : 'overflow-auto items-start justify-center p-4 bg-slate-950'
+              : previewFrame === 'full'
+                ? 'overflow-auto'
+                : 'overflow-auto items-start justify-center p-4 bg-slate-950'
           }`}
         >
         {/* Floating Click Text Popups */}
@@ -5574,81 +5665,125 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           />
         )}
 
-          <div
-            data-testid="game-runtime-stage"
-            data-glass-theme={glassActive ? 'true' : 'false'}
-            className={`sc-stage-root min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
-              state.settings.highContrast ? 'sc-high-contrast' : ''
-            } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${
-              previewFrame === 'full'
+          {(() => {
+            const isOriginalFill = previewFrame === 'original' && stageCfg.scaleMode === 'fill';
+            const isOriginalStretch = previewFrame === 'original' && stageCfg.scaleMode === 'stretch';
+            const isOriginalFit = previewFrame === 'original' && stageCfg.scaleMode === 'fit';
+            const stretchScaleX =
+              isOriginalStretch && stageViewportSize.width > 0
+                ? Math.max(0.1, stageViewportSize.width / stageCfg.width)
+                : 1;
+            const stretchScaleY =
+              isOriginalStretch && stageViewportSize.height > 0
+                ? Math.max(0.1, stageViewportSize.height / stageCfg.height)
+                : 1;
+            const stageFrameStyle: React.CSSProperties = isOriginalFill
+              ? { width: '100%', minHeight: '100%' }
+              : isOriginalStretch
+                ? {
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: `${stageCfg.width}px`,
+                    height: `${stageCfg.height}px`,
+                    transformOrigin: 'top left',
+                    transform: `scale(${stretchScaleX}, ${stretchScaleY})`,
+                  }
+                : isOriginalFit
+                  ? {
+                      width: `${stageCfg.width}px`,
+                      minWidth: `${stageCfg.width}px`,
+                      height: `${stageCfg.height}px`,
+                      minHeight: `${stageCfg.height}px`,
+                    }
+                  : previewFrame === 'itch_1280'
+                    ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
+                    : previewFrame === 'tablet'
+                      ? { width: '768px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                      : previewFrame === 'portrait'
+                        ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
+                        : previewFrame === 'mobile'
+                          ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                          : {};
+            const innerMaxWidth =
+              previewFrame === 'original' || stageCfg.scaleMode !== 'fit'
+                ? 'none'
+                : getResolutionMaxWidth(state.settings.resolution);
+            const stageFrameClass =
+              isOriginalFill || previewFrame === 'full'
                 ? 'flex-1 w-full'
-                : 'rounded-xl border border-slate-700 shadow-2xl shrink-0'
-            }`}
-            style={
-              {
-                background: glassStageBg ?? theme.backgroundColor,
-                backgroundColor: theme.backgroundColor,
-                color: theme.textColor,
-                colorScheme: isDarkTheme ? 'dark' : 'light',
-                fontFamily: `"${state.settings.fontFamily}", sans-serif`,
-                '--sc-font-scale': String(getFontSizeScale(state.settings.fontSize)),
-                '--sc-accent': theme.accentColor,
-                '--sc-accent-ink': accentInk,
-                '--sc-bg': theme.backgroundColor,
-                '--sc-surface': theme.surfaceColor,
-                '--sc-text': theme.textColor,
-                '--sc-border': themeBorder,
-                '--sc-track': themeTrack,
-                '--sc-radius': themeRadius,
-                ...(previewFrame === 'itch_1280'
-                  ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
-                  : previewFrame === 'tablet'
-                    ? { width: '768px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                    : previewFrame === 'portrait'
-                      ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
-                      : previewFrame === 'mobile'
-                        ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                        : {}),
-              } as React.CSSProperties
-            }
-          >
-            {notice && (
-              <div
-                role="status"
-                className="mb-4 mx-auto rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3"
-                style={{
-                  maxWidth: getResolutionMaxWidth(state.settings.resolution),
-                  borderColor: theme.accentColor,
-                  backgroundColor: themeAccentSoft,
-                  color: theme.textColor,
-                }}
-              >
-                <span>{notice}</span>
-                <button
-                  type="button"
-                  onClick={() => setNotice('')}
-                  style={{ color: theme.accentColor }}
-                  className="font-semibold hover:underline shrink-0 cursor-pointer"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
+                : isOriginalStretch
+                  ? 'shrink-0'
+                  : 'rounded-xl border border-slate-700 shadow-2xl shrink-0';
 
-            <div
-              key={currentScene?.id ?? 'scene'}
-              className={`mx-auto w-full space-y-4 pb-8 ${
-                state.settings.reducedMotion ? '' : getSceneTransitionClass(currentScene?.transition)
-              }`}
-              style={{ maxWidth: getResolutionMaxWidth(state.settings.resolution) }}
-            >
-              {resolvedWidgets.map((w) => (
-                <div key={w.id} className="w-full">
-                  {renderWidget(w)}
+            return (
+              <div
+                data-testid="game-runtime-stage"
+                data-preview-frame={previewFrame}
+                data-scale-mode={stageCfg.scaleMode}
+                data-glass-theme={glassActive ? 'true' : 'false'}
+                className={`sc-stage-root min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
+                  state.settings.highContrast ? 'sc-high-contrast' : ''
+                } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${stageFrameClass}`}
+                style={
+                  {
+                    background: glassStageBg ?? theme.backgroundColor,
+                    backgroundColor: theme.backgroundColor,
+                    color: theme.textColor,
+                    colorScheme: isDarkTheme ? 'dark' : 'light',
+                    fontFamily: `"${state.settings.fontFamily}", sans-serif`,
+                    '--sc-font-scale': String(getFontSizeScale(state.settings.fontSize)),
+                    '--sc-accent': theme.accentColor,
+                    '--sc-accent-ink': accentInk,
+                    '--sc-bg': theme.backgroundColor,
+                    '--sc-surface': theme.surfaceColor,
+                    '--sc-text': theme.textColor,
+                    '--sc-border': themeBorder,
+                    '--sc-track': themeTrack,
+                    '--sc-radius': themeRadius,
+                    ...stageFrameStyle,
+                  } as React.CSSProperties
+                }
+              >
+                {notice && (
+                  <div
+                    role="status"
+                    className="mb-4 mx-auto rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3"
+                    style={{
+                      maxWidth: innerMaxWidth,
+                      borderColor: theme.accentColor,
+                      backgroundColor: themeAccentSoft,
+                      color: theme.textColor,
+                    }}
+                  >
+                    <span>{notice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setNotice('')}
+                      style={{ color: theme.accentColor }}
+                      className="font-semibold hover:underline shrink-0 cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+
+                <div
+                  key={currentScene?.id ?? 'scene'}
+                  className={`mx-auto w-full space-y-4 pb-8 ${
+                    state.settings.reducedMotion ? '' : getSceneTransitionClass(currentScene?.transition)
+                  }`}
+                  style={{ maxWidth: innerMaxWidth }}
+                >
+                  {resolvedWidgets.map((w) => (
+                    <div key={w.id} className="w-full">
+                      {renderWidget(w)}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* CG Gallery Full-Screen Lightbox */}

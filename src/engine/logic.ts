@@ -48,10 +48,88 @@ export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   splashSubtitle: 'Click below to start with audio enabled.',
   splashButtonLabel: 'Start Game',
   aspectRatioMode: 'responsive',
+  screenScaleMode: 'fit',
   hapticFeedback: false,
   lockPinchZoom: true,
   confirmExitOnBack: true,
 };
+
+export interface ResolvedGameStageConfig {
+  width: number;
+  height: number;
+  aspectRatio: string;
+  scaleMode: 'fit' | 'fill' | 'stretch';
+  isPortrait: boolean;
+}
+
+export function resolveGameStageConfig(
+  project: Pick<GameProject, 'itchWidth' | 'itchHeight' | 'screenOrientation' | 'exportPolish' | 'defaultSettings'>,
+  runtimeResolution?: string,
+): ResolvedGameStageConfig {
+  const polish = project.exportPolish ?? DEFAULT_EXPORT_POLISH;
+  const scaleMode: 'fit' | 'fill' | 'stretch' =
+    polish.screenScaleMode === 'fill' || polish.screenScaleMode === 'stretch'
+      ? polish.screenScaleMode
+      : 'fit';
+  const isPortrait = project.screenOrientation === 'portrait' || polish.aspectRatioMode === '9:16';
+  const rawW = Number(project.itchWidth) || 0;
+  const rawH = Number(project.itchHeight) || 0;
+  const defaultRes = String(project.defaultSettings?.resolution ?? '').trim();
+  const activeRes = String(runtimeResolution ?? defaultRes).trim();
+  const rm = /^(\d+)x(\d+)$/.exec(activeRes);
+  const runtimeChangedRes = Boolean(runtimeResolution && runtimeResolution !== defaultRes && rm);
+
+  let width = 1280;
+  let height = 720;
+  let aspectRatio = '16 / 9';
+
+  if (isPortrait) {
+    width = rawW > 0 && rawW <= 900 ? Math.round(rawW) : 480;
+    height =
+      rawH >= 500 && rawW > 0 && rawW <= 900
+        ? Math.round(rawH)
+        : Math.round((width * 16) / 9);
+    aspectRatio = `${width} / ${height}`;
+  } else if (polish.aspectRatioMode === '4:3') {
+    if (runtimeChangedRes && rm) {
+      width = Number(rm[1]);
+      height = Number(rm[2]);
+    } else if (rawW > 0 && (rawW !== 1280 || rawH !== 720)) {
+      width = Math.round(rawW);
+      height = rawH > 0 ? Math.round(rawH) : Math.round((width * 3) / 4);
+    } else if (rm) {
+      width = Number(rm[1]);
+      height = Number(rm[2]);
+    } else {
+      width = 1024;
+      height = 768;
+    }
+    aspectRatio = '4 / 3';
+  } else {
+    if (runtimeChangedRes && rm) {
+      width = Number(rm[1]);
+      height = Number(rm[2]);
+    } else if (rawW > 0 && rawH > 0 && (rawW !== 1280 || rawH !== 720)) {
+      width = Math.round(rawW);
+      height = Math.round(rawH);
+    } else if (rm) {
+      width = Number(rm[1]);
+      height = Number(rm[2]);
+    } else {
+      width = rawW > 0 ? Math.round(rawW) : 1280;
+      height = rawH > 0 ? Math.round(rawH) : 720;
+    }
+    aspectRatio = polish.aspectRatioMode === '16:9' ? '16 / 9' : `${width} / ${height}`;
+  }
+
+  return {
+    width,
+    height,
+    aspectRatio,
+    scaleMode,
+    isPortrait,
+  };
+}
 
 export const DEFAULT_OFFLINE_PROGRESS: OfflineProgressConfig = {
   enabled: false,

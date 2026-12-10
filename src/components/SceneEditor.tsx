@@ -604,6 +604,18 @@ export function SceneEditor({
 
       if (w.type === 'hbox') {
         const underlayStyle = getContainerUnderlayStyle(p, 'transparent');
+        const resolvedJustify =
+          p.justify === 'between'
+            ? 'space-between'
+            : p.justify === 'center'
+              ? 'center'
+              : p.justify === 'end'
+                ? 'flex-end'
+                : (!p.justify || p.justify === 'start') && p.textAlign === 'right'
+                  ? 'flex-end'
+                  : (!p.justify || p.justify === 'start') && p.textAlign === 'center'
+                    ? 'center'
+                    : 'flex-start';
         return (
           <div
             className={`flex flex-wrap items-center rounded-lg ${
@@ -618,8 +630,7 @@ export function SceneEditor({
             style={{
               gap: p.gap ?? 10,
               padding: Math.max(8, p.padding ?? 10),
-              justifyContent:
-                p.justify === 'between' ? 'space-between' : p.justify === 'center' ? 'center' : 'flex-start',
+              justifyContent: resolvedJustify,
               ...underlayStyle,
               ...customStyle,
             }}
@@ -627,11 +638,29 @@ export function SceneEditor({
             {(w.children ?? []).length === 0 ? (
               <div className="text-[11px] text-slate-400 py-2 px-3">Empty HBox — drop widgets here or click widgets on the left.</div>
             ) : (
-              (w.children ?? []).map((child) => (
-                <div key={child.id} className="min-w-[210px] flex-1">
-                  {renderEditableWidget(child, depth + 1)}
-                </div>
-              ))
+              (w.children ?? []).map((child) => {
+                const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
+                const childBtnAlign = isNaturalBtn
+                  ? (child.props.buttonAlign ??
+                      (child.props.textAlign === 'right' || child.props.textAlign === 'center'
+                        ? child.props.textAlign
+                        : undefined))
+                  : undefined;
+                const hboxChildClass = isNaturalBtn
+                  ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'} ${
+                      childBtnAlign === 'right'
+                        ? 'ml-auto'
+                        : childBtnAlign === 'center'
+                          ? 'mx-auto'
+                          : ''
+                    }`
+                  : 'min-w-[210px] flex-1';
+                return (
+                  <div key={child.id} className={hboxChildClass}>
+                    {renderEditableWidget(child, depth + 1)}
+                  </div>
+                );
+              })
             )}
           </div>
         );
@@ -786,16 +815,26 @@ export function SceneEditor({
         const sizeCls = getButtonSizeClasses(p.buttonSize);
         const btnRadius = getButtonShapeRadius(p.buttonShape, '8px');
         const hoverCfg = getButtonHoverStyleVars(p, btnRadius);
+        const btnAlign =
+          p.buttonAlign ?? (p.textAlign === 'center' || p.textAlign === 'right' ? p.textAlign : 'left');
+        const btnAlignClass = p.fullWidth
+          ? 'w-full self-stretch'
+          : btnAlign === 'right'
+            ? 'w-fit ml-auto self-end'
+            : btnAlign === 'center'
+              ? 'w-fit mx-auto self-center'
+              : 'w-fit self-start';
         return (
           <div
             data-testid="canvas-button-preview"
+            data-button-align={btnAlign}
             data-has-hover-bg={p.hoverBgColor ? 'true' : undefined}
             data-has-hover-text={p.hoverTextColor ? 'true' : undefined}
             data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
             data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
-            className={`inline-flex items-center justify-center font-semibold ${sizeCls} ${
-              p.fullWidth ? 'w-full self-stretch' : 'w-fit self-start'
-            } ${btnCls} ${hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''}`}
+            className={`flex items-center justify-center font-semibold ${sizeCls} ${btnAlignClass} ${btnCls} ${
+              hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''
+            }`}
             style={{ borderRadius: btnRadius, ...customStyle, ...(hoverCfg.vars as React.CSSProperties) }}
           >
             {p.label || 'Button'}
@@ -4618,6 +4657,58 @@ export function SceneEditor({
                           <option value="pill">Pill (Full Round)</option>
                         </select>
                       </div>
+                    </div>
+
+                    <div>
+                      <span className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Button Align
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-label="Button horizontal alignment"
+                        className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1 border border-slate-200 dark:border-slate-700"
+                      >
+                        {(
+                          [
+                            ['left', 'Left'],
+                            ['center', 'Center'],
+                            ['right', 'Right'],
+                          ] as const
+                        ).map(([alignId, alignLabel]) => {
+                          const currentAlign = selectedWidget.props.buttonAlign ?? 'left';
+                          const isActive = currentAlign === alignId;
+                          return (
+                            <button
+                              key={alignId}
+                              type="button"
+                              role="radio"
+                              aria-checked={isActive}
+                              data-testid={`insp-btn-align-${alignId}`}
+                              disabled={Boolean(selectedWidget.props.fullWidth)}
+                              onClick={() =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, buttonAlign: alignId },
+                                }))
+                              }
+                              className={`px-2 py-1.5 rounded-md text-[11px] font-semibold transition-colors ${
+                                selectedWidget.props.fullWidth
+                                  ? 'opacity-45 cursor-not-allowed text-slate-500 dark:text-slate-400'
+                                  : isActive
+                                    ? 'bg-blue-600 text-white shadow-xs cursor-pointer'
+                                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700 cursor-pointer'
+                              }`}
+                            >
+                              {alignLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {selectedWidget.props.fullWidth && (
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                          Uncheck Full Width Button below to align Left, Center, or Right.
+                        </p>
+                      )}
                     </div>
 
                     <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">

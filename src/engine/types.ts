@@ -184,6 +184,8 @@ export interface DialogueScript {
   nodes: DialogueNode[];
 }
 
+export type ScreenScaleMode = 'fit' | 'fill' | 'stretch';
+
 export interface ExportPolishConfig {
   faviconUrl?: string;
   splashEnabled: boolean;
@@ -191,6 +193,7 @@ export interface ExportPolishConfig {
   splashSubtitle?: string;
   splashButtonLabel?: string;
   aspectRatioMode: 'responsive' | '16:9' | '4:3' | '9:16';
+  screenScaleMode?: ScreenScaleMode;
   hapticFeedback?: boolean;
   lockPinchZoom?: boolean;
   confirmExitOnBack?: boolean;
@@ -403,6 +406,7 @@ export interface WidgetProps {
   hoverTextColor?: string;
   hoverButtonSize?: '' | 'sm' | 'md' | 'lg' | 'xl';
   hoverButtonShape?: '' | 'square' | 'rounded' | 'pill';
+  buttonAlign?: 'left' | 'center' | 'right';
   fullWidth?: boolean;
   cooldownSec?: number;
   disabledHint?: string;

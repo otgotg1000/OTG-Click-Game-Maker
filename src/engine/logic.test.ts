@@ -78,6 +78,7 @@ import {
   renameProjectArrayField,
   renameProjectDictionary,
   renameProjectVariable,
+  resolveGameStageConfig,
   reorderArrayRecordFields,
   reorderObjectKeys,
   removeFieldFromArrayRecords,
@@ -3234,5 +3235,71 @@ test('57. Prefab root button events, cross-array id/name Data List filtering, ph
   assert.equal(resolveEffectiveListColumns('portrait_card', 3, undefined, undefined), 3);
   assert.equal(resolveEffectiveListColumns('portrait_card', 5, undefined, undefined), 5);
 });
+
+test('v2.22: resolveGameStageConfig, Button Align, HBox right-align parity, and Fit/Fill/Stretch export modes', () => {
+  const project = createDefaultProject();
+  project.itchWidth = 1600;
+  project.itchHeight = 900;
+  project.exportPolish = {
+    ...(project.exportPolish ?? {
+      splashEnabled: false,
+      aspectRatioMode: 'responsive',
+    }),
+    screenScaleMode: 'fit',
+  };
+
+  // 1. resolveGameStageConfig handles custom landscape, portrait, and scaleMode
+  const fitCfg = resolveGameStageConfig(project);
+  assert.equal(fitCfg.width, 1600);
+  assert.equal(fitCfg.height, 900);
+  assert.equal(fitCfg.aspectRatio, '1600 / 900');
+  assert.equal(fitCfg.scaleMode, 'fit');
+  assert.equal(fitCfg.isPortrait, false);
+
+  const portraitCfg = resolveGameStageConfig({
+    ...project,
+    screenOrientation: 'portrait',
+    itchWidth: 540,
+    itchHeight: 960,
+  });
+  assert.equal(portraitCfg.width, 540);
+  assert.equal(portraitCfg.height, 960);
+  assert.equal(portraitCfg.isPortrait, true);
+
+  // 2. Fit export preserves aspect ratio, HBox flex-end, container width:100%, and buttonAlign CSS
+  const fitHtml = generateStandaloneHtml(project);
+  assert.ok(fitHtml.includes('aspect-ratio: 1600 / 900;'));
+  assert.ok(fitHtml.includes("p.justify === 'end' ? 'flex-end'"));
+  assert.ok(fitHtml.includes("p.textAlign === 'right') ? 'flex-end'"));
+  assert.ok(fitHtml.includes('style="width:100%;display:flex;flex-direction:row;'));
+  assert.ok(fitHtml.includes("bAlign === 'right' ? 'width:fit-content;align-self:flex-end;margin-left:auto;'"));
+  assert.ok(fitHtml.includes("bAlign === 'center' ? 'width:fit-content;align-self:center;margin-left:auto;margin-right:auto;'"));
+  assert.ok(fitHtml.includes('function renderWidget(w, inHbox)'));
+
+  // 3. Fill export fills 100% viewport with zero outer padding & border-radius
+  project.exportPolish.screenScaleMode = 'fill';
+  const fillCfg = resolveGameStageConfig(project);
+  assert.equal(fillCfg.scaleMode, 'fill');
+  const fillHtml = generateStandaloneHtml(project);
+  assert.ok(fillHtml.includes('width: 100%; max-width: none; min-height: 100vh; max-height: none;'));
+  assert.ok(fillHtml.includes('padding: 0; min-height: 100vh;'));
+
+  // 4. Stretch export renders exact virtual width x height with transform-origin: top left & resize scaling
+  project.exportPolish.screenScaleMode = 'stretch';
+  const stretchCfg = resolveGameStageConfig(project);
+  assert.equal(stretchCfg.scaleMode, 'stretch');
+  const stretchHtml = generateStandaloneHtml(project);
+  assert.ok(stretchHtml.includes('width: 1600px; height: 900px;'));
+  assert.ok(stretchHtml.includes('transform-origin: top left;'));
+  assert.ok(stretchHtml.includes("root.style.transform = 'scale(' + sx + ', ' + sy + ')'"));
+  assert.ok(stretchHtml.includes("applyStageResolution(document.getElementById('stage-frame'))"));
+
+  // 5. Exported inline <script> parses cleanly as valid JS
+  const scriptMatches = [...stretchHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
 
 

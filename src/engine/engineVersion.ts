@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.21.0';
-export const ENGINE_SHORT_VERSION = 'v2.21';
-export const ENGINE_RELEASE_SUMMARY = 'Button Natural Width, Exact Data List Columns & Clean Stage Header';
+export const ENGINE_VERSION = '2.22.0';
+export const ENGINE_SHORT_VERSION = 'v2.22';
+export const ENGINE_RELEASE_SUMMARY = 'Button Align, Original Size Playtest & Fit/Fill/Stretch Screen Scaling';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {
