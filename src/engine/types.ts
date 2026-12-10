@@ -468,6 +468,10 @@ export interface WidgetProps {
   step?: number;
   options?: SelectOptionDef[];
   radioDirection?: 'horizontal' | 'vertical';
+  /** Display style for radio_group: 'classic' (radio dots) or 'segmented' (pill/bar control). */
+  radioStyle?: 'classic' | 'segmented';
+  /** Optional custom active highlight color for segmented radio_group (defaults to game theme accent). */
+  radioActiveColor?: string;
   required?: boolean;
 
   // Progress / Stat Bar

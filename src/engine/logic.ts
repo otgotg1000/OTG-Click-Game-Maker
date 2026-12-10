@@ -5387,3 +5387,33 @@ export function getDataListAlignLayout(
   };
 }
 
+export interface RadioSegmentedColors {
+  activeBg: string;
+  activeText: string;
+  trackBg: string;
+  trackBorder: string;
+}
+
+/**
+ * Resolves accessible colors for a segmented-bar Radio Button Group
+ * using the active game theme (or an optional custom highlight color).
+ */
+export function resolveRadioSegmentedColors(
+  themeAccentColor: string,
+  themeSurfaceColor: string,
+  customActiveColor?: string,
+  isDark?: boolean,
+): RadioSegmentedColors {
+  const activeBg = (customActiveColor && customActiveColor.trim()) || themeAccentColor || '#3b82f6';
+  const activeText = getContrastTextColor(activeBg);
+  const trackBg = themeSurfaceColor || (isDark ? '#1e293b' : '#f1f5f9');
+  const trackBorder = isDark ? 'rgba(148,163,184,0.28)' : 'rgba(100,116,139,0.28)';
+  return {
+    activeBg,
+    activeText,
+    trackBg,
+    trackBorder,
+  };
+}
+
+

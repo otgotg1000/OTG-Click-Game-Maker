@@ -238,6 +238,11 @@ export function generateStandaloneHtml(project: GameProject): string {
   .field { display: flex; flex-direction: column; gap: 5px; width: 100%; }
   .field label { font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; color: var(--sc-text, #334155); opacity: 0.85; }
   .field input, .field select { padding: 9px 12px; border: 1px solid var(--sc-border, #cbd5e1); border-radius: 8px; font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); }
+  .sc-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; white-space: nowrap !important; border: 0 !important; }
+  .sc-radio-seg-track { width: 100%; display: grid; gap: 4px; padding: 4px; border-radius: 12px; border: 1px solid var(--sc-border, #cbd5e1); background: var(--sc-surface, #1e293b); }
+  .field label.sc-radio-seg-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 8px; font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; text-align: center; cursor: pointer; opacity: 0.78; transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease, box-shadow 140ms ease; user-select: none; margin: 0; }
+  .field label.sc-radio-seg-item:hover { opacity: 1; background: rgba(148,163,184,0.12); }
+  .field label.sc-radio-seg-item.active { opacity: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
   input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--sc-accent, #2563eb); }
   table { width: 100%; border-collapse: collapse; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border: 1px solid var(--sc-border, #e2e8f0); border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
   th, td { padding: 10px 12px; border-bottom: 1px solid var(--sc-border, #e2e8f0); }
@@ -1861,9 +1866,30 @@ ${
       const val = String((bp ? resolvePath(bp) : localInputs[w.id]) ?? '');
       const opts = p.options || [];
       const hasPhoto = opts.some(o => o && o.imageUrl && String(o.imageUrl).trim());
+      if (p.radioStyle === 'segmented') {
+        const isVert = p.radioDirection === 'vertical';
+        const segActiveBg = (p.radioActiveColor && String(p.radioActiveColor).trim()) || THEME.accentColor;
+        const segActiveInk = getContrastInk(segActiveBg);
+        const gridCols = isVert ? 'minmax(0,1fr)' : ('repeat(' + Math.max(1, opts.length) + ',minmax(0,1fr))');
+        return '<div class="field" data-radio-style="segmented" style="'+cs+'">'+
+          (p.fieldLabel ? '<label>'+esc(p.fieldLabel)+'</label>' : '')+
+          '<div class="sc-radio-seg-track" style="grid-template-columns:'+gridCols+';">'+
+          opts.map(o => {
+            const sel = val === o.value;
+            const img = o.imageUrl ? tpl(String(o.imageUrl)) : '';
+            const itemStyle = sel
+              ? ('background:'+esc(segActiveBg)+';color:'+esc(segActiveInk)+';')
+              : 'background:transparent;color:var(--sc-text,inherit);';
+            return '<label class="sc-radio-seg-item'+(sel?' active':'')+'" data-active="'+(sel?'true':'false')+'" style="'+itemStyle+'">'+
+              '<input type="radio" class="sc-sr-only" name="rg_'+w.id+'" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" value="'+esc(o.value)+'"'+(sel?' checked':'')+'/>'+
+              (hasPhoto && img ? '<div style="width:100%;height:64px;border-radius:6px;overflow:hidden;"><img src="'+img+'" alt="'+esc(o.label)+'" style="width:100%;height:100%;object-fit:cover;display:block;"/></div>' : '')+
+              '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;">'+esc(o.label)+'</span></label>';
+          }).join('')+
+          '</div></div>';
+      }
       if (hasPhoto) {
         const layoutCss = p.radioDirection === 'vertical' ? 'display:flex;flex-direction:column;gap:10px;' : 'display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;';
-        return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><div style="'+layoutCss+'">'+
+        return '<div class="field" data-radio-style="classic" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><div style="'+layoutCss+'">'+
           opts.map(o => {
             const img = o.imageUrl ? tpl(String(o.imageUrl)) : '';
             const sel = val === o.value;
@@ -1872,7 +1898,7 @@ ${
               '<span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;"><input type="radio" name="rg_'+w.id+'" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" value="'+esc(o.value)+'"'+(sel?' checked':'')+'/> '+esc(o.label)+'</span></label>';
           }).join('')+'</div></div>';
       }
-      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><div style="display:flex;flex-wrap:wrap;gap:8px;flex-direction:'+(p.radioDirection==='vertical'?'column':'row')+';">'+
+      return '<div class="field" data-radio-style="classic" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><div style="display:flex;flex-wrap:wrap;gap:8px;flex-direction:'+(p.radioDirection==='vertical'?'column':'row')+';">'+
         opts.map(o=>'<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid '+(val===o.value?THEME.accentColor:'var(--sc-border,#cbd5e1)')+';border-radius:8px;background:'+(val===o.value?'var(--sc-accent-soft,#eff6ff)':'var(--sc-surface,#fff)')+';color:var(--sc-text,inherit);cursor:pointer;font-size:13px;"><input type="radio" name="rg_'+w.id+'" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" value="'+esc(o.value)+'"'+(val===o.value?' checked':'')+'/> '+esc(o.label)+'</label>').join('')+'</div></div>';
     }
     if (w.type === 'slider') {

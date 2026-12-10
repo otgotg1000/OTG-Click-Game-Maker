@@ -77,6 +77,7 @@ import {
   resolveCardSurfaceColors,
   resolveEffectiveListColumns,
   resolveListItemRawImage,
+  resolveRadioSegmentedColors,
   sortArrayRecords,
   toggleItemDetailField,
 } from '../engine/logic';
@@ -1416,10 +1417,73 @@ export function SceneEditor({
       if (w.type === 'radio_group') {
         const opts = p.options ?? [{ label: 'Option A', value: 'a' }];
         const hasAnyPhoto = opts.some((opt) => Boolean(opt.imageUrl?.trim()));
+        const isSegmented = p.radioStyle === 'segmented';
+        const isVertical = p.radioDirection === 'vertical';
+        if (isSegmented) {
+          const segColors = resolveRadioSegmentedColors(
+            project.theme?.accentColor || '#3b82f6',
+            project.theme?.surfaceColor || '#1e293b',
+            p.radioActiveColor,
+            isDarkGameTheme(project.theme),
+          );
+          return (
+            <div className="space-y-1.5 px-1 py-1 rounded" style={customStyle}>
+              {p.fieldLabel && (
+                <div className="text-xs font-semibold">{p.fieldLabel}</div>
+              )}
+              <div
+                data-testid="canvas-radio-segmented"
+                className="w-full rounded-xl border p-1 grid gap-1"
+                style={{
+                  backgroundColor: segColors.trackBg,
+                  borderColor: segColors.trackBorder,
+                  gridTemplateColumns: isVertical
+                    ? 'minmax(0, 1fr)'
+                    : `repeat(${Math.max(1, opts.length)}, minmax(0, 1fr))`,
+                }}
+              >
+                {opts.map((opt, optIdx) => {
+                  const isActive = optIdx === 0;
+                  const optPhoto = opt.imageUrl ? resolvePreviewImage(opt.imageUrl, '') : '';
+                  return (
+                    <div
+                      key={`${opt.value}-${optIdx}`}
+                      className="rounded-lg px-3 py-2 text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all"
+                      style={
+                        isActive
+                          ? {
+                              backgroundColor: segColors.activeBg,
+                              color: segColors.activeText,
+                              boxShadow: '0 1px 3px rgba(0,0,0,0.18)',
+                            }
+                          : {
+                              backgroundColor: 'transparent',
+                              opacity: 0.78,
+                            }
+                      }
+                    >
+                      {hasAnyPhoto && optPhoto && (
+                        <div className="w-full h-14 overflow-hidden rounded-md">
+                          <SafeImage
+                            src={optPhoto}
+                            alt={opt.label}
+                            data-testid="canvas-radio-photo"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                      )}
+                      <span className="truncate max-w-full">{opt.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        }
         return (
           <div className="space-y-1.5 px-1 py-1 rounded" style={customStyle}>
             <div className="text-xs font-semibold">{p.fieldLabel || 'Radio Group'}</div>
-            <div className={hasAnyPhoto ? 'grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs' : 'flex flex-wrap gap-3 text-xs opacity-85'}>
+            <div className={hasAnyPhoto ? 'grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs' : `flex ${isVertical ? 'flex-col gap-2' : 'flex-wrap gap-3'} text-xs opacity-85`}>
               {opts.map((opt, optIdx) => {
                 const optPhoto = opt.imageUrl ? resolvePreviewImage(opt.imageUrl, '') : '';
                 if (hasAnyPhoto) {
@@ -6298,30 +6362,127 @@ export function SceneEditor({
                     </div>
 
                     {selectedWidget.type === 'radio_group' && (
-                      <div>
-                        <label
-                          htmlFor="insp-radio-direction"
-                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
-                        >
-                          Radio Layout Direction
-                        </label>
-                        <select
-                          id="insp-radio-direction"
-                          value={selectedWidget.props.radioDirection ?? 'horizontal'}
-                          onChange={(e) =>
-                            updateSelectedWidget((w) => ({
-                              ...w,
-                              props: {
-                                ...w.props,
-                                radioDirection: e.target.value as 'horizontal' | 'vertical',
-                              },
-                            }))
-                          }
-                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="horizontal">Horizontal (Row)</option>
-                          <option value="vertical">Vertical (Stacked)</option>
-                        </select>
+                      <div className="space-y-2.5">
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Radio Display Style
+                          </label>
+                          <div
+                            data-testid="insp-radio-style"
+                            className="grid grid-cols-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 p-1 gap-1"
+                          >
+                            {([
+                              { id: 'classic', label: 'Classic Radio' },
+                              { id: 'segmented', label: 'Segmented Bar' },
+                            ] as const).map((opt) => {
+                              const active = (selectedWidget.props.radioStyle ?? 'classic') === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  data-testid={`insp-radio-style-${opt.id}`}
+                                  onClick={() =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, radioStyle: opt.id },
+                                    }))
+                                  }
+                                  className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                                    active
+                                      ? 'bg-blue-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {(selectedWidget.props.radioStyle ?? 'classic') === 'segmented' && (
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label
+                                htmlFor="insp-radio-active-color"
+                                className="block font-semibold text-slate-700 dark:text-slate-300"
+                              >
+                                Active Segment Color
+                              </label>
+                              {selectedWidget.props.radioActiveColor && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, radioActiveColor: '' },
+                                    }))
+                                  }
+                                  className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                >
+                                  Use Theme Accent
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                id="insp-radio-active-color"
+                                type="color"
+                                value={
+                                  selectedWidget.props.radioActiveColor ||
+                                  project.theme?.accentColor ||
+                                  '#3b82f6'
+                                }
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, radioActiveColor: e.target.value },
+                                  }))
+                                }
+                                className="h-7 w-9 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
+                              />
+                              <input
+                                type="text"
+                                data-testid="insp-radio-active-color-hex"
+                                value={selectedWidget.props.radioActiveColor ?? ''}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, radioActiveColor: e.target.value },
+                                  }))
+                                }
+                                placeholder="Theme Accent (Auto)"
+                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <div>
+                          <label
+                            htmlFor="insp-radio-direction"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                          >
+                            Radio Layout Direction
+                          </label>
+                          <select
+                            id="insp-radio-direction"
+                            value={selectedWidget.props.radioDirection ?? 'horizontal'}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  radioDirection: e.target.value as 'horizontal' | 'vertical',
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="horizontal">Horizontal (Row)</option>
+                            <option value="vertical">Vertical (Stacked)</option>
+                          </select>
+                        </div>
                       </div>
                     )}
 

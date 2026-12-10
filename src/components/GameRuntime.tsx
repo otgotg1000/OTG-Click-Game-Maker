@@ -85,6 +85,7 @@ import {
   resolveGameStageConfig,
   resolveListItemRawImage,
   resolvePathValue,
+  resolveRadioSegmentedColors,
   resolveSelectWidgetOptions,
   resolveTemplateString,
   sortArrayRecords,
@@ -2363,10 +2364,101 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         ? String(resolvePathValue(normPath, state, project) ?? '')
         : (localInputValues[widget.id] ?? '');
       const isHorizontal = p.radioDirection !== 'vertical';
+      const isSegmented = p.radioStyle === 'segmented';
       const opts = p.options ?? [];
       const hasAnyPhoto = opts.some((opt) => Boolean(opt.imageUrl?.trim()));
+      if (isSegmented) {
+        const segColors = resolveRadioSegmentedColors(
+          theme.accentColor,
+          theme.surfaceColor,
+          p.radioActiveColor,
+          isDarkTheme,
+        );
+        return (
+          <fieldset
+            className={`w-full space-y-2 ${animClass}`}
+            style={customStyle}
+            data-testid="runtime-radio-group"
+            data-radio-style="segmented"
+          >
+            {p.fieldLabel && (
+              <legend className="text-xs font-semibold opacity-80">{p.fieldLabel}</legend>
+            )}
+            <div
+              data-testid="runtime-radio-segmented-track"
+              className="w-full rounded-xl border p-1 grid gap-1"
+              style={{
+                backgroundColor: segColors.trackBg,
+                borderColor: segColors.trackBorder,
+                ...themeGlassSurface,
+                gridTemplateColumns: isHorizontal
+                  ? `repeat(${Math.max(1, opts.length)}, minmax(0, 1fr))`
+                  : 'minmax(0, 1fr)',
+              }}
+            >
+              {opts.map((opt, optIdx) => {
+                const selected = currentVal === opt.value;
+                const resolvedPhoto = opt.imageUrl
+                  ? resolveTemplateString(opt.imageUrl, state, project)
+                  : '';
+                return (
+                  <label
+                    key={`${opt.value}-${optIdx}`}
+                    data-testid="runtime-radio-segment"
+                    data-active={selected ? 'true' : 'false'}
+                    style={
+                      selected
+                        ? {
+                            backgroundColor: segColors.activeBg,
+                            color: segColors.activeText,
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                          }
+                        : {
+                            backgroundColor: 'transparent',
+                            color: theme.textColor,
+                          }
+                    }
+                    className={`relative flex flex-col items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-center cursor-pointer transition-all select-none focus-within:ring-2 focus-within:ring-blue-500/60 ${
+                      selected
+                        ? 'opacity-100'
+                        : isDarkTheme
+                          ? 'opacity-75 hover:opacity-100 hover:bg-white/5'
+                          : 'opacity-75 hover:opacity-100 hover:bg-slate-900/5'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`rt-radio-${widget.id}`}
+                      value={opt.value}
+                      checked={selected}
+                      onChange={() => handleInputChange(widget, opt.value)}
+                      className="sr-only"
+                    />
+                    {hasAnyPhoto && resolvedPhoto && (
+                      <div className="w-full h-16 overflow-hidden rounded-md">
+                        <SafeImage
+                          src={resolvedPhoto}
+                          alt={opt.label}
+                          data-testid="runtime-radio-photo"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    )}
+                    <span className="truncate max-w-full">{opt.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        );
+      }
       return (
-        <fieldset className={`w-full space-y-2 ${animClass}`} style={customStyle}>
+        <fieldset
+          className={`w-full space-y-2 ${animClass}`}
+          style={customStyle}
+          data-testid="runtime-radio-group"
+          data-radio-style="classic"
+        >
           {p.fieldLabel && (
             <legend className="text-xs font-semibold opacity-80">{p.fieldLabel}</legend>
           )}

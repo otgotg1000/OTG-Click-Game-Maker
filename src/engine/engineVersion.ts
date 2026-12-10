@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.24.0';
-export const ENGINE_SHORT_VERSION = 'v2.24';
-export const ENGINE_RELEASE_SUMMARY = 'Custom Quick Recipes, Stock Button Icons, Full-Screen Image Underlay/Fades, Data List Align & Center Modal Backdrop';
+export const ENGINE_VERSION = '2.26.0';
+export const ENGINE_SHORT_VERSION = 'v2.26';
+export const ENGINE_RELEASE_SUMMARY = 'Roomier Variables Layout, Segmented Bar Radio Style, Custom Quick Recipes & Stock Button Icons';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

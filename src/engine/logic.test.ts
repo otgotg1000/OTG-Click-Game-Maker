@@ -101,6 +101,7 @@ import {
   toggleItemDetailField,
   buildImageDirectionalFadeCss,
   getDataListAlignLayout,
+  resolveRadioSegmentedColors,
   triggerAllEvents,
   triggerSceneEvents,
 } from './logic';
@@ -3566,6 +3567,56 @@ test('v2.24: Custom Quick Recipes, Stock Button Icons + Icon-Only, Full-Screen I
   const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
   assert.doesNotThrow(() => new Function(runtimeScript));
 });
+
+test('v2.25: Segmented Bar Radio Button style helper and HTML5 export parity', () => {
+  // 1. Auto-contrast ink on bright Twilight Amber accent (#f6b272 -> dark ink) vs deep blue (#2563eb -> white ink)
+  const amberSeg = resolveRadioSegmentedColors('#f6b272', '#262b40', undefined, true);
+  assert.equal(amberSeg.activeBg, '#f6b272');
+  assert.equal(amberSeg.activeText, '#0f172a');
+  assert.equal(amberSeg.trackBg, '#262b40');
+
+  const blueSeg = resolveRadioSegmentedColors('#2563eb', '#f8fafc', undefined, false);
+  assert.equal(blueSeg.activeBg, '#2563eb');
+  assert.equal(blueSeg.activeText, '#ffffff');
+
+  // Custom active color override takes precedence over theme accent
+  const customSeg = resolveRadioSegmentedColors('#2563eb', '#1e293b', '#fde047', true);
+  assert.equal(customSeg.activeBg, '#fde047');
+  assert.equal(customSeg.activeText, '#0f172a');
+
+  // 2. Standalone HTML5 exporter emits segmented radio CSS, runtime branch, and parses cleanly
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push({
+    id: 'w_v225_radio',
+    type: 'radio_group',
+    name: 'Difficulty Selector',
+    props: {
+      fieldLabel: 'Difficulty',
+      bindPath: 'variables.difficulty',
+      radioStyle: 'segmented',
+      radioDirection: 'horizontal',
+      radioActiveColor: '#f6b272',
+      options: [
+        { label: 'Easy', value: 'easy' },
+        { label: 'Normal', value: 'normal' },
+        { label: 'Hard', value: 'hard' },
+      ],
+    },
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('.sc-radio-seg-track'));
+  assert.ok(html.includes('.field label.sc-radio-seg-item'));
+  assert.ok(html.includes("p.radioStyle === 'segmented'"));
+  assert.ok(html.includes('data-radio-style="segmented"'));
+  assert.ok(html.includes('class="sc-sr-only"'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
 
 
 

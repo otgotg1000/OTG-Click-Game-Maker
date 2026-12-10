@@ -3851,9 +3851,9 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           isDragOver ? 'bg-blue-50/50 dark:bg-blue-950/40 ring-2 ring-inset ring-blue-500/60' : ''
                         } ${draggingVarKey === key ? 'opacity-50' : ''}`}
                       >
-                        <div className="sm:w-64 shrink-0 min-w-0 space-y-1">
+                        <div className="flex-1 min-w-0 space-y-1">
                           {isRenaming ? (
-                            <div className="space-y-1.5">
+                            <div className="space-y-1.5 max-w-md">
                               <div className="flex items-center gap-1">
                                 <span className="font-mono text-xs text-slate-400 shrink-0">variables.</span>
                                 <input
@@ -3967,177 +3967,182 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                             )}
                           </div>
                         </div>
-                        <div className="flex-1 min-w-0 flex items-center gap-3">
-                          {typeof val === 'boolean' ? (
-                            <label className="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
+                        <div
+                          data-testid={`var-controls-group-${key}`}
+                          className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2 shrink-0 w-full sm:w-auto"
+                        >
+                          <div className="flex items-center justify-end gap-2 min-w-0">
+                            {key === 'money' && typeof val === 'number' && (
+                              <span className="text-xs font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                                Displays as {formatMoney(val, project.monetaryConfig)}
+                              </span>
+                            )}
+                            {typeof val === 'boolean' ? (
+                              <label className="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer px-2 py-1.5">
+                                <input
+                                  type="checkbox"
+                                  checked={val}
+                                  onChange={(e) => handleUpdateVariable(key, e.target.checked)}
+                                  className="accent-blue-600 h-4 w-4"
+                                />
+                                {val ? 'true' : 'false'}
+                              </label>
+                            ) : typeof val === 'number' ? (
                               <input
-                                type="checkbox"
-                                checked={val}
-                                onChange={(e) => handleUpdateVariable(key, e.target.checked)}
-                                className="accent-blue-600 h-4 w-4"
+                                type="number"
+                                aria-label={`Variable ${key}`}
+                                value={val}
+                                onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
+                                className="w-full sm:w-56 md:w-64 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
                               />
-                              {val ? 'true' : 'false'}
-                            </label>
-                          ) : typeof val === 'number' ? (
-                            <input
-                              type="number"
-                              aria-label={`Variable ${key}`}
-                              value={val}
-                              onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
-                              className="w-full max-w-md rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
-                            />
-                          ) : showAsImage ? (
-                            <div className="flex flex-wrap items-center gap-2 flex-1" data-testid={`var-photo-editor-${key}`}>
-                              <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                                {previewUrl ? (
-                                  <SafeImage
-                                    src={previewUrl}
-                                    alt={key}
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="h-full w-full flex items-center justify-center text-slate-400">
-                                    <ImageIcon className="h-4 w-4" aria-hidden="true" />
-                                  </div>
-                                )}
-                              </div>
-                              <select
-                                aria-label={`Pick photo asset for variable ${key}`}
-                                value={
-                                  imageAssets.some((a) => `asset:${a.id}` === val) ||
-                                  ARTWORK_GALLERY.some((g) => g.url === val)
-                                    ? String(val)
-                                    : '__custom__'
-                                }
-                                onChange={(e) => {
-                                  if (e.target.value !== '__custom__') {
-                                    handleUpdateVariable(key, e.target.value);
+                            ) : showAsImage ? (
+                              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto" data-testid={`var-photo-editor-${key}`}>
+                                <div className="h-9 w-9 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                                  {previewUrl ? (
+                                    <SafeImage
+                                      src={previewUrl}
+                                      alt={key}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="h-full w-full flex items-center justify-center text-slate-400">
+                                      <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                                    </div>
+                                  )}
+                                </div>
+                                <select
+                                  aria-label={`Pick photo asset for variable ${key}`}
+                                  value={
+                                    imageAssets.some((a) => `asset:${a.id}` === val) ||
+                                    ARTWORK_GALLERY.some((g) => g.url === val)
+                                      ? String(val)
+                                      : '__custom__'
                                   }
-                                }}
-                                className="flex-1 min-w-[180px] max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-                              >
-                                <option value="__custom__">Custom / Uploaded Photo</option>
-                                {imageAssets.length > 0 && (
-                                  <optgroup label="Project Media Assets">
-                                    {imageAssets.map((a) => (
-                                      <option key={a.id} value={`asset:${a.id}`}>
-                                        {a.name} ({a.category})
+                                  onChange={(e) => {
+                                    if (e.target.value !== '__custom__') {
+                                      handleUpdateVariable(key, e.target.value);
+                                    }
+                                  }}
+                                  className="flex-1 sm:w-48 md:w-56 min-w-[140px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                >
+                                  <option value="__custom__">Custom / Uploaded Photo</option>
+                                  {imageAssets.length > 0 && (
+                                    <optgroup label="Project Media Assets">
+                                      {imageAssets.map((a) => (
+                                        <option key={a.id} value={`asset:${a.id}`}>
+                                          {a.name} ({a.category})
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  )}
+                                  <optgroup label="Built-in Artwork">
+                                    {ARTWORK_GALLERY.map((art) => (
+                                      <option key={art.url} value={art.url}>
+                                        {art.label}
                                       </option>
                                     ))}
                                   </optgroup>
-                                )}
-                                <optgroup label="Built-in Artwork">
-                                  {ARTWORK_GALLERY.map((art) => (
-                                    <option key={art.url} value={art.url}>
-                                      {art.label}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              </select>
-                              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
-                                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                                Upload
+                                </select>
+                                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
+                                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Upload
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="sr-only"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) {
+                                        readImageFileAsDataUrl(f, (dataUrl) =>
+                                          handleUpdateVariable(key, dataUrl),
+                                        );
+                                      }
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2 w-full sm:w-auto">
                                 <input
-                                  type="file"
-                                  accept="image/*"
-                                  className="sr-only"
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    if (f) {
-                                      readImageFileAsDataUrl(f, (dataUrl) =>
-                                        handleUpdateVariable(key, dataUrl),
-                                      );
-                                    }
-                                    e.target.value = '';
-                                  }}
+                                  type="text"
+                                  aria-label={`Variable ${key}`}
+                                  value={String(val)}
+                                  onChange={(e) => handleUpdateVariable(key, e.target.value)}
+                                  className="flex-1 sm:w-56 md:w-64 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm"
                                 />
-                              </label>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-2 flex-1 max-w-lg">
-                              <input
-                                type="text"
-                                aria-label={`Variable ${key}`}
-                                value={String(val)}
-                                onChange={(e) => handleUpdateVariable(key, e.target.value)}
-                                className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm"
-                              />
-                              <label
-                                title={`Upload photo for ${key}`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
-                              >
-                                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                                Photo
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  className="sr-only"
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    if (f) {
-                                      readImageFileAsDataUrl(f, (dataUrl) =>
-                                        handleUpdateVariable(key, dataUrl),
-                                      );
-                                    }
-                                    e.target.value = '';
-                                  }}
-                                />
-                              </label>
-                            </div>
-                          )}
-
-                          {key === 'money' && typeof val === 'number' && (
-                            <span className="text-xs font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
-                              Displays as {formatMoney(val, project.monetaryConfig)}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
-                          {varEntries.length > 1 && (
-                            <>
-                              <button
-                                type="button"
-                                aria-label={`Move variable ${key} up`}
-                                title="Move up"
-                                data-testid={`move-var-up-${key}`}
-                                disabled={varIdx === 0}
-                                onClick={() => handleMoveVariableByDelta(key, -1)}
-                                className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Move variable ${key} down`}
-                                title="Move down"
-                                data-testid={`move-var-down-${key}`}
-                                disabled={varIdx === varEntries.length - 1}
-                                onClick={() => handleMoveVariableByDelta(key, 1)}
-                                className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            aria-label={`Rename variable ${key}`}
-                            title={`Rename variable ${key}`}
-                            data-testid={`rename-var-btn-${key}`}
-                            onClick={() => handleStartRenameVar(key)}
-                            className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded cursor-pointer"
-                          >
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete variable ${key}`}
-                            title={`Delete variable ${key}`}
-                            onClick={() => handleDeleteVariable(key)}
-                            className="text-slate-400 hover:text-red-600 p-1.5 rounded cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
+                                <label
+                                  title={`Upload photo for ${key}`}
+                                  data-testid={`var-photo-upload-${key}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
+                                >
+                                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Photo
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="sr-only"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) {
+                                        readImageFileAsDataUrl(f, (dataUrl) =>
+                                          handleUpdateVariable(key, dataUrl),
+                                        );
+                                      }
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
+                            {varEntries.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label={`Move variable ${key} up`}
+                                  title="Move up"
+                                  data-testid={`move-var-up-${key}`}
+                                  disabled={varIdx === 0}
+                                  onClick={() => handleMoveVariableByDelta(key, -1)}
+                                  className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Move variable ${key} down`}
+                                  title="Move down"
+                                  data-testid={`move-var-down-${key}`}
+                                  disabled={varIdx === varEntries.length - 1}
+                                  onClick={() => handleMoveVariableByDelta(key, 1)}
+                                  className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Rename variable ${key}`}
+                              title={`Rename variable ${key}`}
+                              data-testid={`rename-var-btn-${key}`}
+                              onClick={() => handleStartRenameVar(key)}
+                              className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded cursor-pointer"
+                            >
+                              <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete variable ${key}`}
+                              title={`Delete variable ${key}`}
+                              onClick={() => handleDeleteVariable(key)}
+                              className="text-slate-400 hover:text-red-600 p-1.5 rounded cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
