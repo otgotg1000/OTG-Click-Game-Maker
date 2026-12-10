@@ -1,4 +1,4 @@
-import type { GameEvent, GameProject, GameScene } from './types';
+import type { CustomEventRecipe, GameEvent, GameProject, GameScene } from './types';
 import { flattenWidgets } from './treeUtils';
 
 export type EventRecipeId =
@@ -339,3 +339,69 @@ export function createEventFromRecipe(
       };
   }
 }
+
+export function createCustomRecipeFromEvent(
+  event: GameEvent,
+  options?: { label?: string; description?: string; group?: string },
+): CustomEventRecipe {
+  const cleanLabel = (options?.label ?? event.name ?? '').trim() || 'Custom Recipe';
+  const cleanGroup = (options?.group ?? event.group ?? '').trim() || 'Custom';
+  const actionCount = event.actions?.length ?? 0;
+  const condCount = event.conditions?.length ?? 0;
+  const fallbackDesc = `${condCount > 0 ? `${condCount} condition${condCount === 1 ? '' : 's'} · ` : ''}${actionCount} action${actionCount === 1 ? '' : 's'}`;
+  const cleanDescription = (options?.description ?? '').trim() || fallbackDesc;
+
+  const cloned: GameEvent = JSON.parse(JSON.stringify(event));
+  return {
+    id: recipeUid('crecipe'),
+    label: cleanLabel,
+    description: cleanDescription,
+    group: cleanGroup,
+    trigger: cloned.trigger,
+    conditionLogic: cloned.conditionLogic,
+    conditions: cloned.conditions ?? [],
+    actions: cloned.actions ?? [],
+    elseActions: cloned.elseActions ?? [],
+  };
+}
+
+export function createEventFromCustomRecipe(
+  recipe: CustomEventRecipe,
+  scene?: GameScene,
+): GameEvent {
+  const flat = scene ? flattenWidgets(scene.widgets) : [];
+  const firstButtonId = flat.find((w) => w.type === 'button')?.id ?? flat[0]?.id ?? '';
+  const clonedTrigger = JSON.parse(JSON.stringify(recipe.trigger));
+  if (
+    clonedTrigger &&
+    (clonedTrigger.type === 'on_widget_click' || clonedTrigger.type === 'on_widget_hover') &&
+    clonedTrigger.widgetId &&
+    scene &&
+    !flat.some((w) => w.id === clonedTrigger.widgetId)
+  ) {
+    // Keep recipe usable immediately in a different scene if original widget isn't present
+    clonedTrigger.widgetId = firstButtonId;
+  }
+
+  return {
+    id: recipeUid('ev'),
+    name: recipe.label || 'Custom Event',
+    group: recipe.group || undefined,
+    enabled: true,
+    conditionLogic: recipe.conditionLogic,
+    trigger: clonedTrigger,
+    conditions: (recipe.conditions ?? []).map((c) => ({
+      ...JSON.parse(JSON.stringify(c)),
+      id: recipeUid('cond'),
+    })),
+    actions: (recipe.actions ?? []).map((a) => ({
+      ...JSON.parse(JSON.stringify(a)),
+      id: recipeUid('act'),
+    })),
+    elseActions: (recipe.elseActions ?? []).map((a) => ({
+      ...JSON.parse(JSON.stringify(a)),
+      id: recipeUid('act'),
+    })),
+  };
+}
+

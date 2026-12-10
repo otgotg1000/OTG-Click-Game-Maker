@@ -5302,3 +5302,88 @@ export function groupIndexedArrayRows(
 
   return [];
 }
+
+export interface DirectionalImageFadeOptions {
+  bottom?: boolean;
+  left?: boolean;
+  right?: boolean;
+  color?: string;
+  strength?: number;
+}
+
+/**
+ * Builds a layered CSS background string for directional gradient fades
+ * (Bottom, Left, Right) over an Image / Photo widget or full-screen underlay.
+ */
+export function buildImageDirectionalFadeCss(opts: DirectionalImageFadeOptions): string {
+  const layers: string[] = [];
+  const color = (opts.color && opts.color.trim()) || '#0f172a';
+  const strength = Math.max(15, Math.min(85, Math.round(opts.strength ?? 45)));
+
+  if (opts.bottom) {
+    layers.push(`linear-gradient(to top, ${color} 0%, transparent ${strength}%)`);
+  }
+  if (opts.left) {
+    layers.push(`linear-gradient(to right, ${color} 0%, transparent ${strength}%)`);
+  }
+  if (opts.right) {
+    layers.push(`linear-gradient(to left, ${color} 0%, transparent ${strength}%)`);
+  }
+
+  return layers.join(', ');
+}
+
+export interface DataListAlignLayoutResult {
+  isFlexAligned: boolean;
+  align: 'left' | 'center' | 'right';
+  containerStyle: Record<string, string | number>;
+  itemStyle: Record<string, string | number>;
+}
+
+/**
+ * Computes container + item styles for multi-column Data List / Item Grid layouts
+ * so cards preserve exact column widths while aligning Left, Center, or Right.
+ */
+export function getDataListAlignLayout(
+  cols: number,
+  gapPx: number,
+  align?: 'left' | 'center' | 'right',
+): DataListAlignLayoutResult {
+  const resolvedAlign: 'left' | 'center' | 'right' =
+    align === 'center' || align === 'right' ? align : 'left';
+  const safeCols = Math.max(1, Math.min(6, Math.round(cols || 1)));
+  const safeGap = Math.max(0, Math.round(gapPx || 16));
+
+  if (resolvedAlign === 'left' || safeCols <= 1) {
+    return {
+      isFlexAligned: false,
+      align: resolvedAlign,
+      containerStyle: {
+        display: 'grid',
+        gridTemplateColumns: `repeat(${safeCols}, minmax(0, 1fr))`,
+        gap: `${safeGap}px`,
+      },
+      itemStyle: {},
+    };
+  }
+
+  const totalGapPx = (safeCols - 1) * safeGap;
+  const basisExpr = `calc((100% - ${totalGapPx}px) / ${safeCols})`;
+  return {
+    isFlexAligned: true,
+    align: resolvedAlign,
+    containerStyle: {
+      display: 'flex',
+      flexWrap: 'wrap',
+      justifyContent: resolvedAlign === 'right' ? 'flex-end' : 'center',
+      alignItems: 'stretch',
+      gap: `${safeGap}px`,
+    },
+    itemStyle: {
+      flex: `0 0 ${basisExpr}`,
+      maxWidth: basisExpr,
+      minWidth: 0,
+    },
+  };
+}
+

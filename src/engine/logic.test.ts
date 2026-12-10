@@ -99,9 +99,16 @@ import {
   sortArrayRecords,
   THEME_PRESET_LABELS,
   toggleItemDetailField,
+  buildImageDirectionalFadeCss,
+  getDataListAlignLayout,
   triggerAllEvents,
   triggerSceneEvents,
 } from './logic';
+import {
+  STOCK_BUTTON_ICONS,
+  getStockButtonIcon,
+  renderStockButtonIconSvg,
+} from './buttonIcons';
 import {
   arrayToCsv,
   csvToArrayRecords,
@@ -109,7 +116,12 @@ import {
   localizationToCsv,
   parseCsv,
 } from './csvUtils';
-import { EVENT_RECIPES, createEventFromRecipe } from './eventRecipes';
+import {
+  EVENT_RECIPES,
+  createCustomRecipeFromEvent,
+  createEventFromCustomRecipe,
+  createEventFromRecipe,
+} from './eventRecipes';
 import { generateStandaloneHtml } from './itchExporter';
 import { validateGameProject } from './projectHealth';
 import { createProjectFromTemplate } from './projectTemplates';
@@ -3392,6 +3404,169 @@ test('v2.23: Scene Back/Forward history, Fill/Stretch runtime resolution, Border
   const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
   assert.doesNotThrow(() => new Function(runtimeScript));
 });
+
+test('v2.24: Custom Quick Recipes, Stock Button Icons + Icon-Only, Full-Screen Image + Directional Fades, Data List Card Alignment, and Full-Viewport Modal Underlay export parity', () => {
+  const project = createDefaultProject();
+  const scene0 = project.scenes[0];
+  const scene1 = project.scenes[1];
+
+  // 1. Custom Quick Recipes: save an existing event as a recipe and instantiate it into another scene with fresh IDs
+  const sourceEvent: GameEvent = {
+    id: 'ev_orig_1',
+    name: 'Back Sound & Return',
+    group: 'Navigation',
+    enabled: true,
+    trigger: { type: 'on_widget_click', widgetId: 'missing_widget_id_999' },
+    conditionLogic: 'all',
+    conditions: [
+      { id: 'cond_orig_1', leftPath: 'variables.money', operator: 'gte', rightValue: '0' },
+    ],
+    actions: [
+      { id: 'act_orig_1', type: 'play_sfx', sfxPreset: 'sfx_click' },
+      { id: 'act_orig_2', type: 'go_to_scene', targetSceneId: SCENE_NAV_PREV },
+    ],
+    elseActions: [
+      { id: 'act_else_1', type: 'show_toast', toastTitle: 'Blocked' },
+    ],
+  };
+
+  const customRecipe = createCustomRecipeFromEvent(sourceEvent, {
+    label: 'Quick Back Recipe',
+    description: 'Plays click and navigates back',
+    group: 'UI Nav',
+  });
+  assert.ok(customRecipe.id.startsWith('crecipe_'));
+  assert.equal(customRecipe.label, 'Quick Back Recipe');
+  assert.equal(customRecipe.description, 'Plays click and navigates back');
+  assert.equal(customRecipe.group, 'UI Nav');
+  assert.equal(customRecipe.actions.length, 2);
+  assert.equal(customRecipe.conditions.length, 1);
+
+  // Mutating original event does not mutate saved custom recipe
+  sourceEvent.actions[0].sfxPreset = 'sfx_alert';
+  assert.equal(customRecipe.actions[0].sfxPreset, 'sfx_click');
+
+  const instantiated = createEventFromCustomRecipe(customRecipe, scene1);
+  assert.notEqual(instantiated.id, sourceEvent.id);
+  assert.equal(instantiated.name, 'Quick Back Recipe');
+  assert.equal(instantiated.group, 'UI Nav');
+  assert.equal(instantiated.actions.length, 2);
+  assert.notEqual(instantiated.actions[0].id, 'act_orig_1');
+  assert.notEqual(instantiated.conditions[0].id, 'cond_orig_1');
+  assert.notEqual(instantiated.elseActions?.[0].id, 'act_else_1');
+  // Since 'missing_widget_id_999' does not exist in scene1, trigger rebinds cleanly
+  assert.notEqual(instantiated.trigger.widgetId, 'missing_widget_id_999');
+
+  // 2. Built-in Stock Button Icons + color/size rendering
+  assert.ok(STOCK_BUTTON_ICONS.length >= 30, 'Expected at least 30 stock icons');
+  for (const requiredId of ['back', 'forward', 'menu', 'more_horiz', 'more_vert', 'home', 'close', 'settings']) {
+    assert.ok(getStockButtonIcon(requiredId), `Expected stock icon "${requiredId}"`);
+  }
+  const svgHtml = renderStockButtonIconSvg('back', 28, '#f59e0b');
+  assert.ok(svgHtml.includes('<svg'));
+  assert.ok(svgHtml.includes('width="28"'));
+  assert.ok(svgHtml.includes('stroke="#f59e0b"'));
+  // Size clamps safely between 10 and 72
+  assert.ok(renderStockButtonIconSvg('menu', 4, '#ffffff').includes('width="10"'));
+  assert.ok(renderStockButtonIconSvg('menu', 180, '#ffffff').includes('width="72"'));
+  // Unknown icon returns empty string
+  assert.equal(renderStockButtonIconSvg('nonexistent_icon'), '');
+
+  // 3. Directional Image Gradient Fade CSS
+  assert.equal(buildImageDirectionalFadeCss({}), '');
+  const bottomOnly = buildImageDirectionalFadeCss({ bottom: true, color: '#0b1020', strength: 55 });
+  assert.equal(bottomOnly, 'linear-gradient(to top, #0b1020 0%, transparent 55%)');
+  const allThree = buildImageDirectionalFadeCss({
+    bottom: true,
+    left: true,
+    right: true,
+    color: '#111827',
+    strength: 40,
+  });
+  assert.ok(allThree.includes('linear-gradient(to top, #111827 0%, transparent 40%)'));
+  assert.ok(allThree.includes('linear-gradient(to right, #111827 0%, transparent 40%)'));
+  assert.ok(allThree.includes('linear-gradient(to left, #111827 0%, transparent 40%)'));
+  assert.equal(allThree.split(', linear-gradient').length, 3);
+
+  // 4. Data List Card Alignment Layout
+  const leftLayout = getDataListAlignLayout(3, 16, 'left');
+  assert.equal(leftLayout.isFlexAligned, false);
+  assert.equal(leftLayout.containerStyle.display, 'grid');
+  assert.equal(leftLayout.containerStyle.gridTemplateColumns, 'repeat(3, minmax(0, 1fr))');
+
+  const centerLayout = getDataListAlignLayout(3, 16, 'center');
+  assert.equal(centerLayout.isFlexAligned, true);
+  assert.equal(centerLayout.containerStyle.display, 'flex');
+  assert.equal(centerLayout.containerStyle.justifyContent, 'center');
+  assert.equal(centerLayout.itemStyle.flex, '0 0 calc((100% - 32px) / 3)');
+
+  const rightLayout = getDataListAlignLayout(4, 12, 'right');
+  assert.equal(rightLayout.isFlexAligned, true);
+  assert.equal(rightLayout.containerStyle.justifyContent, 'flex-end');
+  assert.equal(rightLayout.itemStyle.maxWidth, 'calc((100% - 36px) / 4)');
+
+  // 5. Standalone HTML5 exporter parity & JS syntax check
+  project.customEventRecipes = [customRecipe];
+  // Inject a v2.24 showcase widget set onto scene0 to exercise serialization too
+  scene0.widgets.push(
+    {
+      id: 'w_v224_img',
+      type: 'image',
+      name: 'Title Underlay',
+      props: {
+        imageUrl: 'https://example.com/bg.png',
+        imageScreenMode: 'fill',
+        imageAsUnderlay: true,
+        imageFadeBottom: true,
+        imageFadeLeft: true,
+        imageFadeRight: true,
+        imageFadeColor: '#090d16',
+        imageFadeStrength: 50,
+      },
+    },
+    {
+      id: 'w_v224_btn',
+      type: 'button',
+      name: 'Icon Only Back',
+      props: {
+        label: 'Back',
+        buttonStockIcon: 'back',
+        buttonIconColor: '#38bdf8',
+        buttonIconSize: 22,
+        buttonIconOnly: true,
+      },
+    },
+    {
+      id: 'w_v224_modal',
+      type: 'modal',
+      name: 'Center Popup',
+      props: {
+        modalTitle: 'Confirm Action',
+        modalAlign: 'center',
+        openByDefault: true,
+      },
+      children: [],
+    },
+  );
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('const STOCK_ICONS ='));
+  assert.ok(html.includes('data-stock-icon'));
+  assert.ok(html.includes('data-icon-only'));
+  assert.ok(html.includes('function buildImageFadeCss(p, fallbackColor)'));
+  assert.ok(html.includes('data-image-underlay="true"'));
+  assert.ok(html.includes('function listAlignCss(cols, gapPx, align)'));
+  assert.ok(html.includes('data-card-align='));
+  assert.ok(html.includes('<div id="sc-modal-layer"></div>'));
+  assert.ok(html.includes('data-modal-align='));
+  assert.ok(html.includes('const qAll = (sel) =>'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
 
 
 

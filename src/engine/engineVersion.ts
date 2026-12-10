@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.23.0';
-export const ENGINE_SHORT_VERSION = 'v2.23';
-export const ENGINE_RELEASE_SUMMARY = 'Scene Back/Forward, Button Icons, Banner Fade/Underlay, Border Off & Playtest Fullscreen';
+export const ENGINE_VERSION = '2.24.0';
+export const ENGINE_SHORT_VERSION = 'v2.24';
+export const ENGINE_RELEASE_SUMMARY = 'Custom Quick Recipes, Stock Button Icons, Full-Screen Image Underlay/Fades, Data List Align & Center Modal Backdrop';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

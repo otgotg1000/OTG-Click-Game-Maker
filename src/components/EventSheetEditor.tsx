@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BookmarkPlus,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -14,9 +15,16 @@ import {
   Search,
   Sparkles,
   Trash2,
+  X,
   Zap,
 } from 'lucide-react';
-import { EVENT_RECIPES, createEventFromRecipe, type EventRecipeId } from '../engine/eventRecipes';
+import {
+  EVENT_RECIPES,
+  createCustomRecipeFromEvent,
+  createEventFromCustomRecipe,
+  createEventFromRecipe,
+  type EventRecipeId,
+} from '../engine/eventRecipes';
 import {
   CARD_LAYOUT_STYLE_OPTIONS,
   duplicateEventWithNewIds,
@@ -26,6 +34,7 @@ import {
 import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
 import type {
   ConditionOperator,
+  CustomEventRecipe,
   EventAction,
   EventActionType,
   EventCondition,
@@ -44,6 +53,8 @@ interface EventSheetEditorProps {
   events: GameEvent[];
   onUpdateEvents: (updater: (events: GameEvent[]) => GameEvent[]) => void;
   onCopyEventToTarget?: (event: GameEvent, targetSceneId: string) => void;
+  onSaveCustomRecipe?: (recipe: CustomEventRecipe) => void;
+  onDeleteCustomRecipe?: (recipeId: string) => void;
 }
 
 const TRIGGER_LABELS: Record<EventTriggerType, string> = {
@@ -144,6 +155,8 @@ export function EventSheetEditor({
   events,
   onUpdateEvents,
   onCopyEventToTarget,
+  onSaveCustomRecipe,
+  onDeleteCustomRecipe,
 }: EventSheetEditorProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [folderFilter, setFolderFilter] = useState<string>('__all__');
@@ -152,6 +165,91 @@ export function EventSheetEditor({
   const [collapsedEvents, setCollapsedEvents] = useState<Record<string, boolean>>({});
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
   const [recipesOpen, setRecipesOpen] = useState(false);
+  const [savingRecipeEventId, setSavingRecipeEventId] = useState<string | null>(null);
+  const [recipeFormLabel, setRecipeFormLabel] = useState('');
+  const [recipeFormGroup, setRecipeFormGroup] = useState('');
+  const [recipeFormDesc, setRecipeFormDesc] = useState('');
+  const [recipeSavedFlash, setRecipeSavedFlash] = useState<string | null>(null);
+  const [creatingCustomRecipe, setCreatingCustomRecipe] = useState(false);
+  const [newRecipeLabel, setNewRecipeLabel] = useState('');
+  const [newRecipeGroup, setNewRecipeGroup] = useState('Custom');
+  const [newRecipeDesc, setNewRecipeDesc] = useState('');
+  const [newRecipeTrigger, setNewRecipeTrigger] = useState<EventTriggerType>('on_widget_click');
+  const [newRecipeSourceEventId, setNewRecipeSourceEventId] = useState<string>('');
+
+  const customRecipes = project.customEventRecipes ?? [];
+
+  const openSaveRecipeForEvent = (ev: GameEvent) => {
+    setSavingRecipeEventId(ev.id);
+    setRecipeFormLabel(ev.name || 'Custom Recipe');
+    setRecipeFormGroup(ev.group || 'Custom');
+    setRecipeFormDesc(
+      `${ev.conditions.length > 0 ? `${ev.conditions.length} condition${ev.conditions.length === 1 ? '' : 's'} · ` : ''}${ev.actions.length} action${ev.actions.length === 1 ? '' : 's'}`,
+    );
+  };
+
+  const handleConfirmSaveEventRecipe = (ev: GameEvent) => {
+    if (!onSaveCustomRecipe) return;
+    const recipe = createCustomRecipeFromEvent(ev, {
+      label: recipeFormLabel,
+      group: recipeFormGroup,
+      description: recipeFormDesc,
+    });
+    onSaveCustomRecipe(recipe);
+    setSavingRecipeEventId(null);
+    setRecipeSavedFlash(recipe.label);
+    window.setTimeout(() => {
+      setRecipeSavedFlash((cur) => (cur === recipe.label ? null : cur));
+    }, 2600);
+  };
+
+  const handleCreateCustomRecipeFromMenu = () => {
+    if (!onSaveCustomRecipe) return;
+    const trimmedLabel = newRecipeLabel.trim();
+    if (!trimmedLabel) return;
+    const sourceEv = newRecipeSourceEventId
+      ? events.find((e) => e.id === newRecipeSourceEventId)
+      : undefined;
+    const baseEvent: GameEvent = sourceEv
+      ? sourceEv
+      : {
+          id: uid('ev'),
+          name: trimmedLabel,
+          group: newRecipeGroup.trim() || 'Custom',
+          enabled: true,
+          trigger:
+            newRecipeTrigger === 'on_timer'
+              ? { type: 'on_timer', intervalSec: 5 }
+              : newRecipeTrigger === 'on_key_press'
+                ? { type: 'on_key_press', key: 'Space' }
+                : newRecipeTrigger === 'on_custom_event'
+                  ? { type: 'on_custom_event', eventName: trimmedLabel.replace(/\s+/g, '') || 'CustomEvent' }
+                  : { type: newRecipeTrigger },
+          conditions: [],
+          actions: [
+            {
+              id: uid('act'),
+              type: 'show_notice',
+              messageExpr: `${trimmedLabel} triggered!`,
+            },
+          ],
+          elseActions: [],
+        };
+    const recipe = createCustomRecipeFromEvent(baseEvent, {
+      label: trimmedLabel,
+      group: newRecipeGroup.trim() || 'Custom',
+      description: newRecipeDesc.trim() || undefined,
+    });
+    onSaveCustomRecipe(recipe);
+    setNewRecipeLabel('');
+    setNewRecipeDesc('');
+    setNewRecipeSourceEventId('');
+    setCreatingCustomRecipe(false);
+    setRecipeSavedFlash(recipe.label);
+    window.setTimeout(() => {
+      setRecipeSavedFlash((cur) => (cur === recipe.label ? null : cur));
+    }, 2600);
+  };
 
   const allWidgets = scene
     ? flattenWidgets(resolveSceneWidgetsWithPrefabs(scene.widgets, project.prefabs))
@@ -1818,14 +1916,162 @@ export function EventSheetEditor({
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 Quick Recipes
+                {customRecipes.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded bg-blue-600/15 text-[10px] font-bold tabular-nums">
+                    +{customRecipes.length}
+                  </span>
+                )}
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
               {recipesOpen && (
                 <div
                   data-testid="event-recipes-menu"
-                  className="absolute right-0 mt-1.5 w-80 z-30 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 space-y-1"
+                  className="absolute right-0 mt-1.5 w-88 max-h-[75vh] overflow-y-auto z-30 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2 space-y-1.5"
                 >
-                  <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {/* Custom User Recipes */}
+                  <div className="flex items-center justify-between gap-2 px-2 py-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      My Custom Recipes ({customRecipes.length})
+                    </span>
+                    {onSaveCustomRecipe && (
+                      <button
+                        type="button"
+                        data-testid="event-recipes-new-custom-btn"
+                        onClick={() => setCreatingCustomRecipe((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-semibold hover:bg-blue-700 cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        {creatingCustomRecipe ? 'Cancel' : 'New Recipe'}
+                      </button>
+                    )}
+                  </div>
+
+                  {creatingCustomRecipe && onSaveCustomRecipe && (
+                    <div
+                      data-testid="event-recipes-create-form"
+                      className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 p-2.5 space-y-2"
+                    >
+                      <input
+                        type="text"
+                        data-testid="custom-recipe-name-input"
+                        placeholder="Recipe name (e.g. Open Profile + SFX)"
+                        value={newRecipeLabel}
+                        onChange={(e) => setNewRecipeLabel(e.target.value)}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          data-testid="custom-recipe-group-input"
+                          placeholder="Category (Custom)"
+                          value={newRecipeGroup}
+                          onChange={(e) => setNewRecipeGroup(e.target.value)}
+                          className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                        />
+                        {events.length > 0 ? (
+                          <select
+                            data-testid="custom-recipe-source-select"
+                            aria-label="Copy logic from existing event or start blank"
+                            value={newRecipeSourceEventId}
+                            onChange={(e) => setNewRecipeSourceEventId(e.target.value)}
+                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          >
+                            <option value="">Blank template</option>
+                            {events.map((e) => (
+                              <option key={e.id} value={e.id}>
+                                From: {e.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <select
+                            data-testid="custom-recipe-trigger-select"
+                            aria-label="Default trigger"
+                            value={newRecipeTrigger}
+                            onChange={(e) => setNewRecipeTrigger(e.target.value as EventTriggerType)}
+                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          >
+                            <option value="on_widget_click">On Widget Click</option>
+                            <option value="on_scene_start">On Scene Start</option>
+                            <option value="on_timer">Periodic Timer</option>
+                            <option value="on_key_press">On Key Press</option>
+                            <option value="on_custom_event">Linked Event</option>
+                          </select>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        data-testid="custom-recipe-desc-input"
+                        placeholder="Short description (optional)"
+                        value={newRecipeDesc}
+                        onChange={(e) => setNewRecipeDesc(e.target.value)}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px]"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          data-testid="custom-recipe-save-submit"
+                          disabled={!newRecipeLabel.trim()}
+                          onClick={handleCreateCustomRecipeFromMenu}
+                          className="px-3 py-1 rounded-md bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
+                        >
+                          Save Custom Recipe
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {customRecipes.length === 0 && !creatingCustomRecipe ? (
+                    <div className="px-2.5 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      No custom recipes yet. Click <strong>New Recipe</strong> above or click the bookmark icon on any event card to save it here.
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {customRecipes.map((recipe) => (
+                        <div
+                          key={recipe.id}
+                          data-testid={`custom-recipe-item-${recipe.id}`}
+                          className="flex items-start gap-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors pr-1"
+                        >
+                          <button
+                            type="button"
+                            data-testid={`apply-custom-recipe-${recipe.id}`}
+                            onClick={() => {
+                              const created = createEventFromCustomRecipe(recipe, scene);
+                              onUpdateEvents((prev) => [...prev, created]);
+                              setRecipesOpen(false);
+                            }}
+                            className="flex-1 min-w-0 text-left px-2.5 py-2 cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              <span className="truncate">{recipe.label}</span>
+                              <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                                {recipe.group}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                              {recipe.description}
+                            </p>
+                          </button>
+                          {onDeleteCustomRecipe && (
+                            <button
+                              type="button"
+                              data-testid={`delete-custom-recipe-${recipe.id}`}
+                              aria-label={`Delete custom recipe ${recipe.label}`}
+                              title="Delete custom recipe"
+                              onClick={() => onDeleteCustomRecipe(recipe.id)}
+                              className="mt-2 p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="border-t border-slate-200 dark:border-slate-800 my-1" />
+                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     One-Click Starter Event Recipes
                   </div>
                   {EVENT_RECIPES.map((recipe) => (
@@ -1851,6 +2097,15 @@ export function EventSheetEditor({
                       </p>
                     </button>
                   ))}
+                </div>
+              )}
+              {recipeSavedFlash && (
+                <div
+                  role="status"
+                  data-testid="custom-recipe-saved-toast"
+                  className="fixed bottom-5 right-5 z-50 rounded-lg border border-emerald-500/40 bg-emerald-950/95 text-emerald-100 px-3.5 py-2 text-xs font-semibold shadow-lg"
+                >
+                  Saved “{recipeSavedFlash}” to Quick Recipes!
                 </div>
               )}
             </div>
@@ -2122,6 +2377,26 @@ export function EventSheetEditor({
                         >
                           <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
+                        {onSaveCustomRecipe && (
+                          <button
+                            type="button"
+                            data-testid={`event-save-recipe-btn-${index + 1}`}
+                            aria-label={`Save ${ev.name} as Quick Recipe`}
+                            title="Save this event as a reusable Quick Recipe"
+                            onClick={() =>
+                              savingRecipeEventId === ev.id
+                                ? setSavingRecipeEventId(null)
+                                : openSaveRecipeForEvent(ev)
+                            }
+                            className={`p-1 cursor-pointer ${
+                              savingRecipeEventId === ev.id
+                                ? 'text-blue-600 dark:text-blue-400'
+                                : 'text-slate-400 hover:text-blue-600'
+                            }`}
+                          >
+                            <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                         {onCopyEventToTarget && (
                           <select
                             data-testid={`event-copy-target-${index + 1}`}
@@ -2162,6 +2437,58 @@ export function EventSheetEditor({
                       </div>
                     </div>
                   </div>
+
+                  {savingRecipeEventId === ev.id && onSaveCustomRecipe && (
+                    <div
+                      data-testid={`event-save-recipe-form-${index + 1}`}
+                      className="px-4 py-2.5 bg-blue-50/70 dark:bg-blue-950/40 border-b border-blue-200 dark:border-blue-800 flex flex-wrap items-center gap-2"
+                    >
+                      <span className="text-[11px] font-bold text-blue-800 dark:text-blue-200 shrink-0">
+                        Save as Quick Recipe:
+                      </span>
+                      <input
+                        type="text"
+                        data-testid="save-event-recipe-label"
+                        value={recipeFormLabel}
+                        onChange={(e) => setRecipeFormLabel(e.target.value)}
+                        placeholder="Recipe title..."
+                        className="flex-1 min-w-[150px] rounded-md border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
+                      />
+                      <input
+                        type="text"
+                        data-testid="save-event-recipe-group"
+                        value={recipeFormGroup}
+                        onChange={(e) => setRecipeFormGroup(e.target.value)}
+                        placeholder="Category"
+                        className="w-28 rounded-md border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                      />
+                      <input
+                        type="text"
+                        data-testid="save-event-recipe-desc"
+                        value={recipeFormDesc}
+                        onChange={(e) => setRecipeFormDesc(e.target.value)}
+                        placeholder="Short description..."
+                        className="flex-1 min-w-[160px] rounded-md border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        data-testid="save-event-recipe-confirm"
+                        disabled={!recipeFormLabel.trim()}
+                        onClick={() => handleConfirmSaveEventRecipe(ev)}
+                        className="px-3 py-1 rounded-md bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
+                      >
+                        Save Recipe
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Cancel saving recipe"
+                        onClick={() => setSavingRecipeEventId(null)}
+                        className="p-1 rounded text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
 
                   {confirmDeleteEventId === ev.id && (
                     <div

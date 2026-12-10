@@ -388,6 +388,7 @@ export interface WidgetProps {
   tabLabels?: string[];
   defaultTabIndex?: number;
   modalTitle?: string;
+  modalAlign?: 'center' | 'top' | 'bottom';
   openByDefault?: boolean;
   spacerHeight?: number;
   showDivider?: boolean;
@@ -416,7 +417,10 @@ export interface WidgetProps {
   hoverButtonSize?: '' | 'sm' | 'md' | 'lg' | 'xl';
   hoverButtonShape?: '' | 'square' | 'rounded' | 'pill';
   buttonAlign?: 'left' | 'center' | 'right';
+  buttonStockIcon?: string;
   buttonIconUrl?: string;
+  buttonIconColor?: string;
+  buttonIconOnly?: boolean;
   buttonIconPosition?: 'left' | 'right' | 'top';
   buttonIconSize?: number;
   fullWidth?: boolean;
@@ -438,6 +442,13 @@ export interface WidgetProps {
   imageFit?: 'cover' | 'contain';
   imagePosition?: 'center' | 'top' | 'bottom';
   imageAlign?: 'left' | 'center' | 'right';
+  imageScreenMode?: 'default' | 'fill' | 'fit' | 'stretch';
+  imageAsUnderlay?: boolean;
+  imageFadeBottom?: boolean;
+  imageFadeLeft?: boolean;
+  imageFadeRight?: boolean;
+  imageFadeColor?: string;
+  imageFadeStrength?: number; // 15..85% edge fade depth
   rounded?: 'none' | 'md' | 'xl' | 'full';
   clickableHint?: boolean;
   hotspots?: ImageHotspot[];
@@ -483,6 +494,7 @@ export interface WidgetProps {
   itemCardBgColor?: string;
   itemRowShape?: 'default' | 'rounded' | 'pill' | 'square';
   itemColumns?: number;
+  dataListAlign?: 'left' | 'center' | 'right';
   itemTitleKey?: string;
   itemSubtitleKey?: string;
   itemBadgeKey?: string;
@@ -744,6 +756,18 @@ export interface GameEvent {
   elseActions?: EventAction[];
 }
 
+export interface CustomEventRecipe {
+  id: string;
+  label: string;
+  description: string;
+  group: string;
+  trigger: EventTrigger;
+  conditionLogic?: 'all' | 'any';
+  conditions: EventCondition[];
+  actions: EventAction[];
+  elseActions?: EventAction[];
+}
+
 export interface GameScene {
   id: string;
   name: string;
@@ -872,6 +896,7 @@ export interface GameProject {
   itchHeight: number;
   scenes: GameScene[];
   globalEvents: GameEvent[];
+  customEventRecipes?: CustomEventRecipe[];
   prefabs: WidgetPrefab[];
   imageAssets: ImageAsset[];
   customFonts?: CustomFontAsset[];

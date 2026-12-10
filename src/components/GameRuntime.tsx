@@ -34,11 +34,13 @@ import {
   X,
 } from 'lucide-react';
 import { audioEngine } from '../engine/audioEngine';
+import { getStockButtonIcon } from '../engine/buttonIcons';
 import { AutoFitCardText } from './AutoFitCardText';
 import {
   advanceCalendarDay,
   applyBackgroundOpacity,
   applyOfflineProgressToState,
+  buildImageDirectionalFadeCss,
   calculateOfflineProgress,
   createInitialRuntimeState,
   DEFAULT_LOCALIZATION,
@@ -57,6 +59,7 @@ import {
   getButtonSizeClasses,
   getCardTextAlignStyles,
   getContrastTextColor,
+  getDataListAlignLayout,
   getFontSizeScale,
   getGlassStageBackdrop,
   getGlassSurfaceCssProps,
@@ -1362,6 +1365,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     const isHorizontalScroll = widget.type === 'scroll_box' && p.scrollDirection === 'horizontal';
     const childrenNodes = (widget.children ?? []).map((child) => {
+      const renderedChild = renderWidget(child);
+      if (renderedChild === null) return null;
       if (isHorizontalScroll) {
         const isContainerChild =
           child.type === 'vbox' ||
@@ -1373,7 +1378,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             key={child.id}
             className={`shrink-0${isContainerChild ? ' min-w-[260px]' : ''}`}
           >
-            {renderWidget(child)}
+            {renderedChild}
           </div>
         );
       }
@@ -1405,7 +1410,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           key={child.id}
           className={`${widget.type === 'hbox' ? 'min-w-0' : 'w-full min-w-0'}${hboxAlignMargin}`}
         >
-          {renderWidget(child)}
+          {renderedChild}
         </div>
       );
     });
@@ -1636,54 +1641,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'modal') {
-      const isOpen =
-        widget.id in state.openModals ? state.openModals[widget.id] : Boolean(p.openByDefault);
-      if (!isOpen) return null;
-
-      return (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={p.modalTitle || widget.name}
-          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4"
-        >
-          <div
-            className="sc-anim-pop w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden"
-            style={{
-              backgroundColor: theme.surfaceColor,
-              color: theme.textColor,
-              borderColor: themeBorder,
-              borderRadius: themeRadius,
-            }}
-          >
-            <div
-              className="px-5 py-3.5 border-b flex items-center justify-between gap-3"
-              style={{ borderColor: themeBorder }}
-            >
-              <h3 className="text-sm font-bold">{p.modalTitle || widget.name}</h3>
-              <button
-                type="button"
-                aria-label="Close popup"
-                onClick={() =>
-                  setState((prev) => ({
-                    ...prev,
-                    openModals: { ...prev.openModals, [widget.id]: false },
-                  }))
-                }
-                className="p-1 rounded-md opacity-70 hover:opacity-100 cursor-pointer"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-            <div
-              className="flex flex-col max-h-[75vh] overflow-y-auto"
-              style={{ gap: `${p.gap ?? 12}px`, padding: `${p.padding ?? 20}px` }}
-            >
-              {childrenNodes}
-            </div>
-          </div>
-        </div>
-      );
+      // Rendered in the top-level full-viewport overlay portal below stageContainerRef so the
+      // dark backdrop spans the entire screen instead of being clipped by scene transforms/scroll.
+      return null;
     }
 
     if (widget.type === 'banner') {
@@ -2049,12 +2009,29 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ? 'w-fit mx-auto self-center'
             : 'w-fit self-start';
 
+      const stockIconDef = getStockButtonIcon(p.buttonStockIcon);
       const resolvedIconUrl = p.buttonIconUrl
         ? resolveTemplateString(p.buttonIconUrl, state, project)
         : '';
       const iconPos = p.buttonIconPosition ?? 'left';
       const iconSize = Math.max(12, Math.min(64, p.buttonIconSize ?? 18));
-      const btnIconEl = resolvedIconUrl ? (
+      const iconColor = p.buttonIconColor?.trim() || 'currentColor';
+      const btnIconEl = stockIconDef ? (
+        <svg
+          width={iconSize}
+          height={iconSize}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke={iconColor}
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          style={{ color: iconColor }}
+          className="relative z-10 shrink-0"
+          aria-hidden="true"
+          dangerouslySetInnerHTML={{ __html: stockIconDef.svgInner }}
+        />
+      ) : resolvedIconUrl ? (
         <SafeImage
           src={resolvedIconUrl}
           alt=""
@@ -2062,19 +2039,32 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           className="relative z-10 shrink-0 object-contain rounded-sm"
         />
       ) : null;
+      const hasAnyIcon = Boolean(btnIconEl);
+      const iconOnly = Boolean(p.buttonIconOnly && hasAnyIcon);
+      const iconOnlyPadClass =
+        p.buttonSize === 'sm' ? 'p-1.5' : p.buttonSize === 'lg' ? 'p-3.5' : 'p-2.5';
 
       return (
         <button
           type="button"
           data-testid="runtime-button"
           data-button-align={btnAlign}
-          data-has-icon={resolvedIconUrl ? 'true' : undefined}
+          data-has-icon={hasAnyIcon ? 'true' : undefined}
+          data-stock-icon={stockIconDef?.id}
+          data-icon-only={iconOnly ? 'true' : undefined}
           data-has-hover-bg={p.hoverBgColor ? 'true' : undefined}
           data-has-hover-text={p.hoverTextColor ? 'true' : undefined}
           data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
           data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
+          aria-label={iconOnly ? label : undefined}
           disabled={isDisabled}
-          title={condDisabled && p.disabledHint ? resolveTemplateString(p.disabledHint, state, project) : undefined}
+          title={
+            condDisabled && p.disabledHint
+              ? resolveTemplateString(p.disabledHint, state, project)
+              : iconOnly
+                ? label
+                : undefined
+          }
           onClick={handleBtnClick}
           onMouseEnter={hoverHandler}
           style={{
@@ -2084,10 +2074,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...(hoverCfg.vars as React.CSSProperties),
           }}
           className={`relative overflow-hidden flex ${
-            resolvedIconUrl && iconPos === 'top' ? 'flex-col' : 'flex-row'
-          } items-center justify-center gap-2 ${getButtonSizeClasses(
-            p.buttonSize,
-          )} font-semibold transition-all ${btnAlignClass} ${variantClass} ${
+            hasAnyIcon && !iconOnly && iconPos === 'top' ? 'flex-col' : 'flex-row'
+          } items-center justify-center ${iconOnly ? 'gap-0' : 'gap-2'} ${
+            iconOnly ? iconOnlyPadClass : getButtonSizeClasses(p.buttonSize)
+          } font-semibold transition-all ${btnAlignClass} ${variantClass} ${
             hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''
           } ${animClass} ${
             isDisabled ? 'opacity-50 cursor-not-allowed pointer-events-auto' : 'cursor-pointer'
@@ -2100,9 +2090,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               style={{ width: `${cdPct}%` }}
             />
           )}
-          {btnIconEl && iconPos !== 'right' && btnIconEl}
-          <span className="relative z-10">{label}</span>
-          {btnIconEl && iconPos === 'right' && btnIconEl}
+          {btnIconEl && (iconOnly || iconPos !== 'right') && btnIconEl}
+          {!iconOnly && <span className="relative z-10">{label}</span>}
+          {btnIconEl && !iconOnly && iconPos === 'right' && btnIconEl}
           {isCoolingDown && (
             <span className="relative z-10 font-mono text-xs tabular-nums opacity-90">
               ({(remainingMs / 1000).toFixed(1)}s)
@@ -2113,6 +2103,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'image') {
+      const screenMode = p.imageScreenMode ?? 'default';
+      const isFullScreen = screenMode !== 'default';
+      if (isFullScreen && p.imageAsUnderlay !== false) {
+        // Rendered in the full-stage underlay layer inside sc-stage-root behind foreground widgets.
+        return null;
+      }
+
       const resolvedSrc = resolveTemplateString(p.imageUrl, state, project);
       const clickable = Boolean(p.clickableHint || hasWidgetClickEvent(widget.id, pfInstId));
       const dims = getImageDisplayDimensions(
@@ -2123,26 +2120,44 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         p.imageWidth,
         p.imageHeight,
       );
-      const aspectStyle =
-        !p.imageWidth && dims.orientation === 'landscape'
+      const aspectStyle: React.CSSProperties = isFullScreen
+        ? { width: '100%', height: 'min(70vh, 540px)' }
+        : !p.imageWidth && dims.orientation === 'landscape'
           ? { width: '100%', maxWidth: `${dims.widthPx}px`, height: `${dims.heightPx}px` }
           : { width: `${dims.widthPx}px`, maxWidth: '100%', height: `${dims.heightPx}px` };
-      const radiusCss = getImageRadiusCss(p.rounded, 'xl');
-      const fitCss = getImageObjectFitCss(p.imageFit, 'cover');
+      const radiusCss = isFullScreen && !p.rounded ? '0px' : getImageRadiusCss(p.rounded, 'xl');
+      const fitCss: React.CSSProperties['objectFit'] = isFullScreen
+        ? screenMode === 'stretch'
+          ? 'fill'
+          : screenMode === 'fit'
+            ? 'contain'
+            : 'cover'
+        : getImageObjectFitCss(p.imageFit, 'cover');
       const posCss = getImageObjectPositionCss(p.imagePosition, 'center');
       const hoverClass = getHoverEffectClass(p.hoverEffect);
+      const fadeCss = buildImageDirectionalFadeCss({
+        bottom: Boolean(p.imageFadeBottom),
+        left: Boolean(p.imageFadeLeft),
+        right: Boolean(p.imageFadeRight),
+        color: p.imageFadeColor || theme.backgroundColor,
+        strength: p.imageFadeStrength,
+      });
 
       const imgAlign = p.imageAlign ?? p.textAlign ?? 'left';
       const imgEl = (
         <div
           data-testid="runtime-image"
           data-image-align={imgAlign}
+          data-image-screen-mode={screenMode}
           data-image-orientation={dims.orientation}
           data-image-rounded={p.rounded ?? 'xl'}
           data-image-fit={fitCss}
           data-image-position={p.imagePosition ?? 'center'}
           data-hover-effect={p.hoverEffect ?? 'none'}
-          className={`overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0 ${hoverClass}`}
+          data-image-fade={fadeCss ? 'true' : 'false'}
+          className={`relative overflow-hidden ${
+            fadeCss || isFullScreen ? '' : 'border border-slate-200 dark:border-slate-700'
+          } bg-slate-100 dark:bg-slate-800 shrink-0 ${hoverClass}`}
           style={
             {
               ...aspectStyle,
@@ -2158,6 +2173,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             style={{ objectFit: fitCss, objectPosition: posCss }}
             className={`h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
           />
+          {fadeCss && (
+            <div
+              aria-hidden="true"
+              data-testid="runtime-image-fade"
+              className="absolute inset-0 pointer-events-none"
+              style={{ background: fadeCss }}
+            />
+          )}
         </div>
       );
 
@@ -2169,7 +2192,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             onClick={() => handleWidgetClick(widget)}
             onMouseEnter={hoverHandler}
             className={`group relative block text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${getRoundedClass(p.rounded)} cursor-pointer ${
-              imgAlign === 'right' ? 'ml-auto' : imgAlign === 'center' ? 'mx-auto' : ''
+              isFullScreen
+                ? 'w-full'
+                : imgAlign === 'right'
+                  ? 'ml-auto'
+                  : imgAlign === 'center'
+                    ? 'mx-auto'
+                    : ''
             } ${animClass}`}
           >
             {imgEl}
@@ -2180,11 +2209,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         <div
           onMouseEnter={hoverHandler}
           className={`w-full flex ${
-            imgAlign === 'right'
-              ? 'justify-end'
-              : imgAlign === 'center'
-                ? 'justify-center'
-                : 'justify-start'
+            isFullScreen
+              ? 'justify-stretch'
+              : imgAlign === 'right'
+                ? 'justify-end'
+                : imgAlign === 'center'
+                  ? 'justify-center'
+                  : 'justify-start'
           } ${animClass}`}
         >
           {imgEl}
@@ -2529,15 +2560,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         );
       }
       const cols = Math.max(1, Math.min(6, p.itemColumns ?? p.columns ?? 4));
-      const itemGridStyle: React.CSSProperties = {
-        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-        ...customStyle,
-      };
-
       const isPortraitCard = p.itemLayout === 'portrait_card';
       const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
       const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
       const isPhotoBars = isWidePhotoBars || isTallPosterBars;
+      const itemGapPx = isPhotoBars ? 18 : isPortraitCard ? 16 : 10;
+      const itemAlignLayout = getDataListAlignLayout(cols, itemGapPx, p.dataListAlign);
+      const itemGridStyle: React.CSSProperties = {
+        ...itemAlignLayout.containerStyle,
+        ...customStyle,
+      };
       const effectiveHover = p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none');
       const hoverClass = getHoverEffectClass(effectiveHover);
       const gridCardColors = resolveCardSurfaceColors(
@@ -2560,7 +2592,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-item-grid"
             data-item-layout={p.itemLayout}
-            className={`grid w-full gap-4 sm:gap-5 ${animClass}`}
+            data-card-align={itemAlignLayout.align}
+            className={`w-full ${animClass}`}
             style={itemGridStyle}
           >
             {items.map((item, idx) => {
@@ -2582,7 +2615,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   data-hover-effect={effectiveHover}
                   data-card-bg={gridCardColors.cardBgColor}
                   onClick={() => handleItemClick(widget, item, idx)}
-                  style={{ '--sc-hover-accent': theme.accentColor } as React.CSSProperties}
+                  style={{ ...itemAlignLayout.itemStyle, '--sc-hover-accent': theme.accentColor } as React.CSSProperties}
                   className={`group flex flex-col gap-2 bg-transparent border-0 p-0 text-center cursor-pointer transition-transform ${hoverClass}`}
                 >
                   <div
@@ -2667,7 +2700,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ? getGlassSurfaceCssProps(isDarkTheme, gridCardColors.cardBgColor, glassBlurPx)
             : {};
         return (
-          <div className={`grid w-full gap-4 ${animClass}`} style={itemGridStyle}>
+          <div
+            data-testid="runtime-item-grid"
+            data-item-layout="portrait_card"
+            data-card-align={itemAlignLayout.align}
+            className={`w-full ${animClass}`}
+            style={itemGridStyle}
+          >
             {items.map((item, idx) => {
               const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
               const subtitle = p.itemSubtitleKey ? String(item[p.itemSubtitleKey] ?? '') : '';
@@ -2689,6 +2728,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
+                      ...itemAlignLayout.itemStyle,
                       backgroundColor: gridCardColors.cardBgColor,
                       color: gridCardColors.cardTextColor,
                       ...itemGlass,
@@ -2775,7 +2815,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       }
 
       return (
-        <div className={`grid w-full gap-2.5 ${animClass}`} style={itemGridStyle}>
+        <div
+          data-testid="runtime-item-grid"
+          data-card-align={itemAlignLayout.align}
+          className={`w-full ${animClass}`}
+          style={itemGridStyle}
+        >
           {items.map((item, idx) => {
             const title = p.itemTitleKey ? String(item[p.itemTitleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
             const imgRaw = resolveListItemRawImage(item, p.itemImageKey, false);
@@ -2788,6 +2833,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 onClick={() => handleItemClick(widget, item, idx)}
                 style={
                   {
+                    ...itemAlignLayout.itemStyle,
                     backgroundColor: gridCardColors.cardBgColor,
                     color: gridCardColors.cardTextColor,
                     borderRadius: themeRadius,
@@ -2913,8 +2959,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         override.itemColumns,
         6,
       );
+      const listGapPx = isPhotoBars
+        ? 18
+        : isPortraitCard || isProfileGrid
+          ? 16
+          : isCardGrid
+            ? 14
+            : isGradientRow
+              ? 12
+              : isCompact
+                ? 6
+                : 10;
+      const listAlignLayout = getDataListAlignLayout(cols, listGapPx, p.dataListAlign);
       const listGridStyle: React.CSSProperties = {
-        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+        ...listAlignLayout.containerStyle,
         ...customStyle,
       };
       const effectiveHover = p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none');
@@ -2941,7 +2999,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout={p.itemLayout}
-            className={`grid w-full gap-4 sm:gap-5 ${animClass}`}
+            data-card-align={listAlignLayout.align}
+            className={`w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -2983,7 +3042,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   data-hover-effect={effectiveHover}
                   data-card-bg={activeBarBg}
                   onClick={() => handleItemClick(widget, item, idx)}
-                  style={{ '--sc-hover-accent': theme.accentColor } as React.CSSProperties}
+                  style={{ ...listAlignLayout.itemStyle, '--sc-hover-accent': theme.accentColor } as React.CSSProperties}
                   className={`group flex flex-col gap-2 bg-transparent border-0 p-0 text-center cursor-pointer transition-transform ${hoverClass}`}
                 >
                   <div
@@ -3098,7 +3157,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="portrait_card"
-            className={`grid w-full gap-4 ${animClass}`}
+            data-card-align={listAlignLayout.align}
+            className={`w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3135,6 +3195,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
+                      ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
@@ -3223,7 +3284,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="profile_grid"
-            className={`grid w-full gap-4 ${animClass}`}
+            data-card-align={listAlignLayout.align}
+            className={`w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3272,6 +3334,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
+                      ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
@@ -3390,7 +3453,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="gradient_row"
-            className={`grid w-full gap-3 ${animClass}`}
+            data-card-align={listAlignLayout.align}
+            className={`w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3435,6 +3499,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   onClick={() => handleItemClick(widget, item, idx)}
                   style={
                     {
+                      ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
@@ -3444,7 +3509,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`group relative overflow-hidden border flex items-stretch min-h-[100px] w-full text-left transition-all shadow-xs cursor-pointer ${hoverClass}`}
+                  className={`group relative overflow-hidden border flex items-stretch min-h-[100px] ${
+                    listAlignLayout.isFlexAligned ? '' : 'w-full'
+                  } text-left transition-all shadow-xs cursor-pointer ${hoverClass}`}
                 >
                   {imgSrc && (
                     <div
@@ -3539,7 +3606,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="card"
-            className={`grid w-full gap-3.5 ${animClass}`}
+            data-card-align={listAlignLayout.align}
+            className={`w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3588,6 +3656,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   data-card-bg={listCardColors.cardBgColor}
                   style={
                     {
+                      ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
@@ -3712,7 +3781,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           <div
             data-testid="runtime-data-list"
             data-item-layout="compact"
-            className={`grid w-full gap-1.5 ${animClass}`}
+            data-card-align={listAlignLayout.align}
+            className={`w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3753,6 +3823,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   data-card-bg={listCardColors.cardBgColor}
                   style={
                     {
+                      ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
                       borderColor: isHighlighted ? theme.accentColor : themeBorder,
@@ -3874,7 +3945,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         <div
           data-testid="runtime-data-list"
           data-item-layout="row"
-          className={`grid w-full gap-2.5 ${animClass}`}
+          data-card-align={listAlignLayout.align}
+          className={`w-full ${animClass}`}
           style={listGridStyle}
         >
           {items.map((item, idx) => {
@@ -3915,6 +3987,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 data-card-bg={listCardColors.cardBgColor}
                 style={
                   {
+                    ...listAlignLayout.itemStyle,
                     backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                     color: listCardColors.cardTextColor,
                     borderColor: isHighlighted ? theme.accentColor : themeBorder,
@@ -5968,13 +6041,37 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   ? 'shrink-0'
                   : 'rounded-xl border border-slate-700 shadow-2xl shrink-0';
 
+            const underlayImages: SceneWidget[] = [];
+            const collectUnderlayImages = (list: SceneWidget[]) => {
+              for (const w of list) {
+                const ov = state.widgetOverrides[w.id] ?? {};
+                const wp = { ...w.props, ...ov };
+                if (wp.visible === false) continue;
+                if (wp.visibleCondition?.leftPath && !evaluateSingleCondition(wp.visibleCondition, state, project)) {
+                  continue;
+                }
+                if (
+                  w.type === 'image' &&
+                  wp.imageScreenMode &&
+                  wp.imageScreenMode !== 'default' &&
+                  wp.imageAsUnderlay !== false
+                ) {
+                  underlayImages.push({ ...w, props: wp });
+                }
+                if (w.type !== 'modal' && w.children?.length) {
+                  collectUnderlayImages(w.children);
+                }
+              }
+            };
+            collectUnderlayImages(resolvedWidgets);
+
             return (
               <div
                 data-testid="game-runtime-stage"
                 data-preview-frame={previewFrame}
                 data-scale-mode={stageCfg.scaleMode}
                 data-glass-theme={glassActive ? 'true' : 'false'}
-                className={`sc-stage-root min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
+                className={`sc-stage-root relative min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
                   state.settings.highContrast ? 'sc-high-contrast' : ''
                 } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${stageFrameClass}`}
                 style={
@@ -5997,10 +6094,52 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   } as React.CSSProperties
                 }
               >
+                {underlayImages.map((uw) => {
+                  const up = uw.props;
+                  const uSrc = resolveTemplateString(up.imageUrl, state, project);
+                  const uMode = up.imageScreenMode ?? 'fill';
+                  const uFit: React.CSSProperties['objectFit'] =
+                    uMode === 'stretch' ? 'fill' : uMode === 'fit' ? 'contain' : 'cover';
+                  const uPos = getImageObjectPositionCss(up.imagePosition, 'center');
+                  const uFade = buildImageDirectionalFadeCss({
+                    bottom: Boolean(up.imageFadeBottom),
+                    left: Boolean(up.imageFadeLeft),
+                    right: Boolean(up.imageFadeRight),
+                    color: up.imageFadeColor || theme.backgroundColor,
+                    strength: up.imageFadeStrength,
+                  });
+                  return (
+                    <div
+                      key={`underlay-${uw.id}`}
+                      data-testid="runtime-image-underlay"
+                      data-image-screen-mode={uMode}
+                      data-image-fade={uFade ? 'true' : 'false'}
+                      className="absolute inset-0 z-0 overflow-hidden pointer-events-none"
+                    >
+                      {uSrc && (
+                        <SafeImage
+                          src={uSrc}
+                          alt={up.alt || uw.name}
+                          style={{ objectFit: uFit, objectPosition: uPos }}
+                          className="h-full w-full"
+                        />
+                      )}
+                      {uFade && (
+                        <div
+                          aria-hidden="true"
+                          data-testid="runtime-image-fade"
+                          className="absolute inset-0 pointer-events-none"
+                          style={{ background: uFade }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+
                 {notice && (
                   <div
                     role="status"
-                    className="mb-4 mx-auto rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3"
+                    className="relative z-10 mb-4 mx-auto rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3"
                     style={{
                       maxWidth: innerMaxWidth,
                       borderColor: theme.accentColor,
@@ -6022,21 +6161,120 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
                 <div
                   key={currentScene?.id ?? 'scene'}
-                  className={`mx-auto w-full space-y-4 pb-8 ${
+                  className={`relative z-10 mx-auto w-full space-y-4 pb-8 ${
                     state.settings.reducedMotion ? '' : getSceneTransitionClass(currentScene?.transition)
                   }`}
                   style={{ maxWidth: innerMaxWidth }}
                 >
-                  {resolvedWidgets.map((w) => (
-                    <div key={w.id} className="w-full">
-                      {renderWidget(w)}
-                    </div>
-                  ))}
+                  {resolvedWidgets.map((w) => {
+                    const rendered = renderWidget(w);
+                    if (rendered === null) return null;
+                    return (
+                      <div key={w.id} className="w-full">
+                        {rendered}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );
           })()}
         </div>
+
+        {/* Full-Viewport Modal / Popup Box Overlay Portal (outside transformed/scrolling stage) */}
+        {(() => {
+          const openModalWidgets: SceneWidget[] = [];
+          const collectOpenModals = (list: SceneWidget[]) => {
+            for (const w of list) {
+              const ov = state.widgetOverrides[w.id] ?? {};
+              const wp = { ...w.props, ...ov };
+              if (wp.visible === false) continue;
+              if (wp.visibleCondition?.leftPath && !evaluateSingleCondition(wp.visibleCondition, state, project)) {
+                continue;
+              }
+              if (w.type === 'modal') {
+                const isOpen =
+                  w.id in state.openModals ? state.openModals[w.id] : Boolean(wp.openByDefault);
+                if (isOpen) {
+                  openModalWidgets.push({ ...w, props: wp });
+                }
+              }
+              if (w.children?.length) {
+                collectOpenModals(w.children);
+              }
+            }
+          };
+          collectOpenModals(resolvedWidgets);
+
+          return openModalWidgets.map((mw) => {
+            const mp = mw.props;
+            const mAlign = mp.modalAlign ?? 'center';
+            const alignClass =
+              mAlign === 'top'
+                ? 'items-start pt-10'
+                : mAlign === 'bottom'
+                  ? 'items-end pb-10'
+                  : 'items-center';
+            const modalCustomStyle = getCustomWidgetStyle(mp, { isDark: isDarkTheme, blurPx: glassBlurPx });
+            return (
+              <div
+                key={`modal-portal-${mw.id}`}
+                role="dialog"
+                aria-modal="true"
+                aria-label={mp.modalTitle || mw.name}
+                data-testid="runtime-modal-backdrop"
+                data-modal-align={mAlign}
+                className={`fixed inset-0 z-50 bg-slate-950/70 flex justify-center p-4 ${alignClass}`}
+              >
+                <div
+                  data-testid="runtime-modal-card"
+                  className="sc-anim-pop w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden"
+                  style={{
+                    backgroundColor: theme.surfaceColor,
+                    color: theme.textColor,
+                    borderColor: themeBorder,
+                    borderRadius: themeRadius,
+                    ...modalCustomStyle,
+                  }}
+                >
+                  <div
+                    className="px-5 py-3.5 border-b flex items-center justify-between gap-3"
+                    style={{ borderColor: themeBorder }}
+                  >
+                    <h3 className="text-sm font-bold">{mp.modalTitle || mw.name}</h3>
+                    <button
+                      type="button"
+                      aria-label="Close popup"
+                      onClick={() =>
+                        setState((prev) => ({
+                          ...prev,
+                          openModals: { ...prev.openModals, [mw.id]: false },
+                        }))
+                      }
+                      className="p-1 rounded-md opacity-70 hover:opacity-100 cursor-pointer"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div
+                    className="flex flex-col max-h-[75vh] overflow-y-auto"
+                    style={{ gap: `${mp.gap ?? 12}px`, padding: `${mp.padding ?? 20}px` }}
+                  >
+                    {(mw.children ?? []).map((child) => {
+                      const renderedChild = renderWidget(child);
+                      if (renderedChild === null) return null;
+                      return (
+                        <div key={child.id} className="w-full min-w-0">
+                          {renderedChild}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          });
+        })()}
 
         {/* CG Gallery Full-Screen Lightbox */}
         {lightboxCg && (
