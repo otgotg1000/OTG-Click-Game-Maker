@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.18.0';
-export const ENGINE_SHORT_VERSION = 'v2.18';
-export const ENGINE_RELEASE_SUMMARY = 'Data Store Sorting (Arrays, Dictionaries, Variables), Variable Rename & Dictionary Booleans';
+export const ENGINE_VERSION = '2.19.0';
+export const ENGINE_SHORT_VERSION = 'v2.19';
+export const ENGINE_RELEASE_SUMMARY = 'DD-MM-YYYY DOB Support, Row Folders Confirm Lock & itch.io HTML5 Export Fix';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

@@ -2170,9 +2170,10 @@ ${
   }
 
   function render() {
-    syncActiveTheme();
     const root = document.getElementById('stage-frame');
-    root.style.background = THEME.backgroundColor;
+    try {
+      syncActiveTheme();
+      root.style.background = THEME.backgroundColor;
     root.style.color = THEME.textColor;
     root.classList.toggle('sc-dark-theme', IS_DARK_THEME);
     root.classList.toggle('sc-high-contrast', !!state.settings.highContrast);
@@ -2479,6 +2480,12 @@ ${
       }
     }));
     fitAllCardText();
+    } catch (renderErr) {
+      console.error('StageCraft render error:', renderErr);
+      if (root && !root.innerHTML) {
+        root.innerHTML = '<div style="padding:18px;border-radius:12px;background:#1e293b;color:#f8fafc;font-family:monospace;font-size:13px;">Render error: ' + esc(renderErr && renderErr.message ? renderErr.message : String(renderErr)) + '</div>';
+      }
+    }
   }
 
   function fitAllCardText() {
