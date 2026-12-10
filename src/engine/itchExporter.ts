@@ -2341,14 +2341,52 @@ ${
         }).join('')+'</div>';
     }
     if (w.type === 'data_table') {
+      const resolveTableCell = (r, colKey, sortKey) => {
+        if (!r || typeof r !== 'object') return undefined;
+        const k = String(colKey || '').trim();
+        if (!k) return undefined;
+        const findOnRow = (tk) => {
+          if (tk in r && r[tk] !== undefined && r[tk] !== null && r[tk] !== '') return r[tk];
+          const lk = tk.toLowerCase();
+          const mk = Object.keys(r).find(x => x.toLowerCase() === lk);
+          return (mk && r[mk] !== undefined && r[mk] !== null && r[mk] !== '') ? r[mk] : undefined;
+        };
+        const direct = findOnRow(k);
+        if (direct !== undefined) return direct;
+        if (k.toLowerCase() === 'score' && sortKey && String(sortKey).trim()) {
+          const sv = findOnRow(String(sortKey).trim());
+          if (sv !== undefined) return sv;
+        }
+        if (k.toLowerCase() === 'name') {
+          const fbs = ['namaPanggung','stageName','nama','namaLengkap','fullName','title','label'];
+          for (let fi = 0; fi < fbs.length; fi++) {
+            const fv = findOnRow(fbs[fi]);
+            if (fv !== undefined) return fv;
+          }
+        }
+        return r[k];
+      };
+      const formatTableCell = (rawVal, fmt) => {
+        if (rawVal === undefined || rawVal === null || rawVal === '') return '—';
+        const pNum = (v) => (typeof v === 'number' ? v : Number(String(v).replace(/,/g, '').trim()));
+        if (fmt === 'money') { const n = pNum(rawVal); return Number.isFinite(n) ? formatMoney(n) : String(rawVal); }
+        if (fmt === 'number') { const n = pNum(rawVal); return Number.isFinite(n) ? n.toLocaleString('en-US') : String(rawVal); }
+        if (fmt === 'date') return formatDate(String(rawVal));
+        return String(rawVal);
+      };
       let rows = (Array.isArray(p.extraDataSources) && p.extraDataSources.length > 0)
         ? resolveMultiArray(p.dataSource, p.extraDataSources, false)
         : (resolvePath(p.dataSource) || []).slice();
+      rows = filterListItems(rows, Object.assign({}, p, { sortByKey: undefined, maxItems: undefined }));
       if (p.sortByKey) rows = sortRecordsList(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
       if (p.maxItems && Number(p.maxItems) > 0) rows = rows.slice(0, Math.floor(Number(p.maxItems)));
       const cols = p.tableColumns || [];
-      return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th>'+esc(c.label)+'</th>').join('')+'</tr></thead><tbody>'+
-        rows.map((r,i) => '<tr>'+(p.showRankColumn?'<td>#'+(i+1)+'</td>':'')+cols.map(c=>'<td>'+esc(c.format==='money'?formatMoney(r[c.key]):r[c.key])+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+      return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th style="text-align:'+(c.align==='right'?'right':'left')+';">'+esc(c.label)+'</th>').join('')+'</tr></thead><tbody>'+
+        rows.map((r,i) => '<tr>'+(p.showRankColumn?'<td>#'+(i+1)+'</td>':'')+cols.map(c=>{
+          const cellVal = resolveTableCell(r, c.key, p.sortByKey);
+          const disp = formatTableCell(cellVal, c.format);
+          return '<td style="text-align:'+(c.align==='right'?'right':'left')+';'+(c.format==='money'?'color:'+THEME.accentColor+';font-weight:600;':'')+'">'+esc(disp)+'</td>';
+        }).join('')+'</tr>').join('')+'</tbody></table>';
     }
     if (w.type === 'stat_chart') {
       const pts = extractChart(p);

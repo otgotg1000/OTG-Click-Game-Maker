@@ -52,6 +52,7 @@ import {
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
   extractRowDetailItems,
+  formatDataTableCellValue,
   getArrayFieldKeys,
   getButtonHoverStyleVars,
   getButtonShapeRadius,
@@ -72,9 +73,11 @@ import {
   getProfileCardDetailItems,
   getRowCornerRadiusCss,
   HOVER_ANIMATION_OPTIONS,
+  humanizeFieldKey,
   isDarkGameTheme,
   isGlassTheme,
   moveItemInList,
+  resolveDataTableCellValue,
   resolveMultiArrayRecords,
   parseItemDetailFields,
   resolveCardSurfaceColors,
@@ -2331,16 +2334,94 @@ export function SceneEditor({
 
       if (w.type === 'data_table') {
         const tableSources = getCombinedArraySources(p.dataSource, p.extraDataSources);
+        const rawTableRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
+        const sortedTableRows = p.sortByKey
+          ? sortArrayRecords(rawTableRows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc')
+          : rawTableRows;
+        const limitedTableRows =
+          p.maxItems && p.maxItems > 0 ? sortedTableRows.slice(0, p.maxItems) : sortedTableRows;
+        const previewTableRows = limitedTableRows.slice(0, 3);
+        const previewCols = p.tableColumns ?? [];
         return (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400" style={customStyle}>
-            <div className="font-semibold">
-              Data Table →{' '}
-              {tableSources.length > 0
-                ? tableSources.map((s) => `arrays.${s}`).join(' + ')
-                : p.dataSource || 'arrays.leaderboard'}
-              {p.maxItems && p.maxItems > 0 ? ` · Top ${p.maxItems}` : ''}
+          <div
+            data-testid="canvas-data-table-preview"
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
+            style={customStyle}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold">
+                Data Table →{' '}
+                {tableSources.length > 0
+                  ? tableSources.map((s) => `arrays.${s}`).join(' + ')
+                  : p.dataSource || 'arrays.leaderboard'}
+                {p.maxItems && p.maxItems > 0 ? ` · Top ${p.maxItems}` : ''}
+              </div>
+              {p.sortByKey && (
+                <span className="text-[10px] font-mono opacity-75">
+                  Sort: {p.sortByKey} ({p.sortDirection === 'asc' ? '↑' : '↓'})
+                </span>
+              )}
             </div>
-            <div className="mt-0.5 opacity-80">{(p.tableColumns ?? []).map((c) => c.label).join(' · ') || 'Configurable columns'}</div>
+            {previewCols.length > 0 ? (
+              <div className="overflow-x-auto rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase opacity-75">
+                      {p.showRankColumn && <th className="py-1.5 px-2 w-10">Rank</th>}
+                      {previewCols.map((col, ci) => (
+                        <th
+                          key={`${col.key}-${ci}`}
+                          className={`py-1.5 px-2 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                        >
+                          {col.label || col.key}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewTableRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={previewCols.length + (p.showRankColumn ? 1 : 0)}
+                          className="py-2 px-2 text-center opacity-60"
+                        >
+                          No rows yet in selected array(s)
+                        </td>
+                      </tr>
+                    ) : (
+                      previewTableRows.map((row, rIdx) => (
+                        <tr
+                          key={String(row.id ?? rIdx)}
+                          className="border-t border-slate-100 dark:border-slate-800/80"
+                        >
+                          {p.showRankColumn && (
+                            <td className="py-1 px-2 font-mono text-[10px] font-bold opacity-70">
+                              #{rIdx + 1}
+                            </td>
+                          )}
+                          {previewCols.map((col, ci) => {
+                            const rawCell = resolveDataTableCellValue(row, col.key, p.sortByKey);
+                            const formatted = formatDataTableCellValue(rawCell, col.format, project);
+                            return (
+                              <td
+                                key={`${col.key}-${ci}`}
+                                className={`py-1 px-2 truncate max-w-[160px] ${
+                                  col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
+                                }`}
+                              >
+                                {formatted}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="mt-0.5 opacity-80">Add columns in the Widget Inspector</div>
+            )}
           </div>
         );
       }
@@ -7417,86 +7498,361 @@ export function SceneEditor({
                         </div>
                       )}
 
-                      {selectedWidget.type === 'data_table' && (
-                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-2.5">
-                          <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                            Leaderboard Sort &amp; Top-N Limit
-                          </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label
-                                htmlFor="insp-table-sort-key"
-                                className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                              >
-                                Sort By Field
-                              </label>
-                              <input
-                                id="insp-table-sort-key"
-                                type="text"
-                                placeholder="e.g. fans, score"
-                                value={selectedWidget.props.sortByKey ?? ''}
-                                onChange={(e) =>
-                                  updateSelectedWidget((w) => ({
-                                    ...w,
-                                    props: {
-                                      ...w.props,
-                                      sortByKey: e.target.value,
-                                      sortDirection: w.props.sortDirection ?? 'desc',
-                                    },
-                                  }))
-                                }
-                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
-                              />
-                            </div>
-                            <div>
-                              <label
-                                htmlFor="insp-table-sort-dir"
-                                className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                              >
-                                Direction
-                              </label>
-                              <select
-                                id="insp-table-sort-dir"
-                                value={selectedWidget.props.sortDirection ?? 'desc'}
-                                onChange={(e) =>
-                                  updateSelectedWidget((w) => ({
-                                    ...w,
-                                    props: { ...w.props, sortDirection: e.target.value as 'asc' | 'desc' },
-                                  }))
-                                }
-                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                              >
-                                <option value="desc">High → Low / Z → A</option>
-                                <option value="asc">Low → High / A → Z</option>
-                              </select>
-                            </div>
-                          </div>
-                          <div>
-                            <label
-                              htmlFor="insp-table-max-items"
-                              className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                      {selectedWidget.type === 'data_table' && (() => {
+                        const tableCols = selectedWidget.props.tableColumns ?? [
+                          { key: 'name', label: 'Name', format: 'text' as const, align: 'left' as const },
+                          { key: 'score', label: 'Score', format: 'number' as const, align: 'right' as const },
+                        ];
+                        const availableTableFields = Array.from(
+                          new Set([...nonIdFieldKeys, ...boundFieldKeys]),
+                        );
+                        const updateCols = (nextCols: typeof tableCols) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, tableColumns: nextCols },
+                          }));
+
+                        return (
+                          <div className="space-y-3">
+                            {availableTableFields.length > 0 && (
+                              <datalist id="insp-table-array-fields">
+                                {availableTableFields.map((fk) => (
+                                  <option key={fk} value={fk} />
+                                ))}
+                              </datalist>
+                            )}
+
+                            {/* Table Columns & Field Picker */}
+                            <div
+                              data-testid="insp-table-columns"
+                              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-2.5"
                             >
-                              Max Rows / Top N Limit (Optional)
-                            </label>
-                            <input
-                              id="insp-table-max-items"
-                              data-testid="insp-list-max-items"
-                              type="number"
-                              min={0}
-                              placeholder="All rows (leave blank or 0)"
-                              value={selectedWidget.props.maxItems ?? ''}
-                              onChange={(e) => {
-                                const n = Number(e.target.value);
-                                updateSelectedWidget((w) => ({
-                                  ...w,
-                                  props: { ...w.props, maxItems: n > 0 ? Math.floor(n) : undefined },
-                                }));
-                              }}
-                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs tabular-nums"
-                            />
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                  Table Columns (Choose Array Fields)
+                                </span>
+                                <button
+                                  type="button"
+                                  data-testid="insp-table-add-col"
+                                  onClick={() => {
+                                    const usedKeys = new Set(tableCols.map((c) => c.key));
+                                    const nextField =
+                                      nonIdFieldKeys.find((k) => !usedKeys.has(k)) ||
+                                      availableTableFields.find((k) => !usedKeys.has(k)) ||
+                                      'field';
+                                    const sampleRow = resolveMultiArrayRecords(
+                                      project.data.arrays,
+                                      effectivePrimaryValue,
+                                      extraListSources,
+                                    ).find((r) => r && r[nextField] !== undefined);
+                                    const isNumeric = typeof sampleRow?.[nextField] === 'number';
+                                    updateCols([
+                                      ...tableCols,
+                                      {
+                                        key: nextField,
+                                        label: humanizeFieldKey(nextField),
+                                        format: isNumeric ? 'number' : 'text',
+                                        align: isNumeric ? 'right' : 'left',
+                                      },
+                                    ]);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 text-[10px] font-semibold cursor-pointer"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  Add Column
+                                </button>
+                              </div>
+
+                              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  data-testid="insp-table-show-rank"
+                                  checked={Boolean(selectedWidget.props.showRankColumn)}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, showRankColumn: e.target.checked },
+                                    }))
+                                  }
+                                  className="h-3.5 w-3.5 accent-blue-600"
+                                />
+                                <span>Show Rank Column (#1, #2, #3...)</span>
+                              </label>
+
+                              <div className="space-y-2">
+                                {tableCols.map((col, colIdx) => {
+                                  const fieldOptions = Array.from(
+                                    new Set([
+                                      ...(col.key ? [col.key] : []),
+                                      ...availableTableFields,
+                                    ]),
+                                  );
+                                  return (
+                                    <div
+                                      key={`tbl-col-${colIdx}`}
+                                      className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-950 p-2 space-y-2"
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                          Column #{colIdx + 1}
+                                        </span>
+                                        <div className="flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            aria-label={`Move column ${colIdx + 1} up`}
+                                            disabled={colIdx === 0}
+                                            onClick={() => updateCols(moveItemInList(tableCols, colIdx, 'up'))}
+                                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                                          >
+                                            <ArrowUp className="h-3 w-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            aria-label={`Move column ${colIdx + 1} down`}
+                                            disabled={colIdx === tableCols.length - 1}
+                                            onClick={() => updateCols(moveItemInList(tableCols, colIdx, 'down'))}
+                                            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                                          >
+                                            <ArrowDown className="h-3 w-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            aria-label={`Remove column ${colIdx + 1}`}
+                                            disabled={tableCols.length <= 1}
+                                            onClick={() =>
+                                              updateCols(tableCols.filter((_, i) => i !== colIdx))
+                                            }
+                                            className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 cursor-pointer"
+                                          >
+                                            <Trash2 className="h-3 w-3" />
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      <div className="grid grid-cols-2 gap-1.5">
+                                        <div>
+                                          <label
+                                            htmlFor={`insp-table-col-key-${colIdx}`}
+                                            className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5"
+                                          >
+                                            Array Field
+                                          </label>
+                                          <select
+                                            id={`insp-table-col-key-${colIdx}`}
+                                            data-testid={`insp-table-col-key-${colIdx}`}
+                                            value={col.key}
+                                            onChange={(e) => {
+                                              const nextKey = e.target.value;
+                                              const prevAutoLabel = humanizeFieldKey(col.key);
+                                              const shouldUpdateLabel =
+                                                !col.label ||
+                                                col.label === col.key ||
+                                                col.label.toLowerCase() === prevAutoLabel.toLowerCase();
+                                              const nextCols = tableCols.map((c, i) =>
+                                                i === colIdx
+                                                  ? {
+                                                      ...c,
+                                                      key: nextKey,
+                                                      label: shouldUpdateLabel
+                                                        ? humanizeFieldKey(nextKey)
+                                                        : c.label,
+                                                    }
+                                                  : c,
+                                              );
+                                              updateCols(nextCols);
+                                            }}
+                                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                                          >
+                                            {fieldOptions.map((fk) => (
+                                              <option key={fk} value={fk}>
+                                                {fk === '_sourceArray' ? '_sourceArray (Array Name)' : fk}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+
+                                        <div>
+                                          <label
+                                            htmlFor={`insp-table-col-label-${colIdx}`}
+                                            className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5"
+                                          >
+                                            Column Header
+                                          </label>
+                                          <input
+                                            id={`insp-table-col-label-${colIdx}`}
+                                            data-testid={`insp-table-col-label-${colIdx}`}
+                                            type="text"
+                                            value={col.label}
+                                            onChange={(e) => {
+                                              const nextCols = tableCols.map((c, i) =>
+                                                i === colIdx ? { ...c, label: e.target.value } : c,
+                                              );
+                                              updateCols(nextCols);
+                                            }}
+                                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                                          />
+                                        </div>
+                                      </div>
+
+                                      <div className="grid grid-cols-2 gap-1.5">
+                                        <div>
+                                          <label
+                                            htmlFor={`insp-table-col-fmt-${colIdx}`}
+                                            className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5"
+                                          >
+                                            Format
+                                          </label>
+                                          <select
+                                            id={`insp-table-col-fmt-${colIdx}`}
+                                            data-testid={`insp-table-col-fmt-${colIdx}`}
+                                            value={col.format ?? 'text'}
+                                            onChange={(e) => {
+                                              const nextFmt = e.target.value as 'text' | 'number' | 'money' | 'date';
+                                              const nextCols = tableCols.map((c, i) =>
+                                                i === colIdx ? { ...c, format: nextFmt } : c,
+                                              );
+                                              updateCols(nextCols);
+                                            }}
+                                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                                          >
+                                            <option value="text">Text</option>
+                                            <option value="number">Number (1,234)</option>
+                                            <option value="money">Money ($ / Rp)</option>
+                                            <option value="date">Date</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label
+                                            htmlFor={`insp-table-col-align-${colIdx}`}
+                                            className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5"
+                                          >
+                                            Align
+                                          </label>
+                                          <select
+                                            id={`insp-table-col-align-${colIdx}`}
+                                            value={col.align ?? 'left'}
+                                            onChange={(e) => {
+                                              const nextAlign = e.target.value as 'left' | 'right';
+                                              const nextCols = tableCols.map((c, i) =>
+                                                i === colIdx ? { ...c, align: nextAlign } : c,
+                                              );
+                                              updateCols(nextCols);
+                                            }}
+                                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                                          >
+                                            <option value="left">Left</option>
+                                            <option value="right">Right</option>
+                                          </select>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Leaderboard Sort & Top-N Limit */}
+                            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-2.5">
+                              <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                Leaderboard Sort &amp; Top-N Limit
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label
+                                    htmlFor="insp-table-sort-key"
+                                    className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                  >
+                                    Sort By Field
+                                  </label>
+                                  <input
+                                    id="insp-table-sort-key"
+                                    data-testid="insp-table-sort-key"
+                                    type="text"
+                                    list={availableTableFields.length > 0 ? 'insp-table-array-fields' : undefined}
+                                    placeholder="e.g. fans, score"
+                                    value={selectedWidget.props.sortByKey ?? ''}
+                                    onChange={(e) => {
+                                      const nextSort = e.target.value;
+                                      const trimmedSort = nextSort.trim();
+                                      updateSelectedWidget((w) => {
+                                        const curCols = w.props.tableColumns ?? [];
+                                        const hasScoreField = availableTableFields.includes('score');
+                                        const shouldSyncScoreCol =
+                                          Boolean(trimmedSort) &&
+                                          availableTableFields.includes(trimmedSort) &&
+                                          !hasScoreField &&
+                                          curCols.some((c) => c.key === 'score');
+                                        return {
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            sortByKey: nextSort,
+                                            sortDirection: w.props.sortDirection ?? 'desc',
+                                            ...(shouldSyncScoreCol
+                                              ? {
+                                                  tableColumns: curCols.map((c) =>
+                                                    c.key === 'score' ? { ...c, key: trimmedSort } : c,
+                                                  ),
+                                                }
+                                              : {}),
+                                          },
+                                        };
+                                      });
+                                    }}
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-table-sort-dir"
+                                    className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                  >
+                                    Direction
+                                  </label>
+                                  <select
+                                    id="insp-table-sort-dir"
+                                    value={selectedWidget.props.sortDirection ?? 'desc'}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, sortDirection: e.target.value as 'asc' | 'desc' },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                                  >
+                                    <option value="desc">High → Low / Z → A</option>
+                                    <option value="asc">Low → High / A → Z</option>
+                                  </select>
+                                </div>
+                              </div>
+                              <div>
+                                <label
+                                  htmlFor="insp-table-max-items"
+                                  className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                >
+                                  Max Rows / Top N Limit (Optional)
+                                </label>
+                                <input
+                                  id="insp-table-max-items"
+                                  data-testid="insp-list-max-items"
+                                  type="number"
+                                  min={0}
+                                  placeholder="All rows (leave blank or 0)"
+                                  value={selectedWidget.props.maxItems ?? ''}
+                                  onChange={(e) => {
+                                    const n = Number(e.target.value);
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, maxItems: n > 0 ? Math.floor(n) : undefined },
+                                    }));
+                                  }}
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs tabular-nums"
+                                />
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {(selectedWidget.type === 'data_list' || selectedWidget.type === 'item_grid') && (
                         <>

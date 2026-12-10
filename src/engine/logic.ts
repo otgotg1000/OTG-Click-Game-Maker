@@ -26,6 +26,7 @@ import type {
   SceneWidget,
   ScreenOrientation,
   SfxPresetId,
+  TableColumnDef,
   ThemePresetId,
   ToastNotification,
   WeightedChoiceDef,
@@ -5798,6 +5799,81 @@ export function resolveDynamicSelectOptions(
   });
 
   return result;
+}
+
+/**
+ * Resolves a Data Table cell value from a row record.
+ * - Prefers exact `columnKey` match, then case-insensitive match.
+ * - If the column is still the default `score` key and the row has no `score` field,
+ *   automatically falls back to the table's `sortByKey` so leaderboard scores always show.
+ * - If the column is still the default `name` key and the row has no `name` field,
+ *   falls back to common stage/full name fields (`namaPanggung`, `stageName`, `nama`, `namaLengkap`, `title`).
+ */
+export function resolveDataTableCellValue(
+  row: DataRecord,
+  columnKey: string,
+  sortByKey?: string,
+): unknown {
+  if (!row || typeof row !== 'object') return undefined;
+  const key = (columnKey ?? '').trim();
+  if (!key) return undefined;
+
+  const findOnRow = (targetKey: string): unknown => {
+    if (targetKey in row && row[targetKey] !== undefined && row[targetKey] !== null && row[targetKey] !== '') {
+      return row[targetKey];
+    }
+    const lower = targetKey.toLowerCase();
+    const matched = Object.keys(row).find((k) => k.toLowerCase() === lower);
+    if (matched && row[matched] !== undefined && row[matched] !== null && row[matched] !== '') {
+      return row[matched];
+    }
+    return undefined;
+  };
+
+  const direct = findOnRow(key);
+  if (direct !== undefined) return direct;
+
+  if (key.toLowerCase() === 'score' && sortByKey && sortByKey.trim()) {
+    const sortVal = findOnRow(sortByKey.trim());
+    if (sortVal !== undefined) return sortVal;
+  }
+
+  if (key.toLowerCase() === 'name') {
+    const nameFallbacks = ['namaPanggung', 'stageName', 'nama', 'namaLengkap', 'fullName', 'title', 'label'];
+    for (const fb of nameFallbacks) {
+      const fbVal = findOnRow(fb);
+      if (fbVal !== undefined) return fbVal;
+    }
+  }
+
+  return row[key];
+}
+
+/** Formats a resolved Data Table cell value cleanly for text, number, money, or date columns. */
+export function formatDataTableCellValue(
+  rawVal: unknown,
+  format: TableColumnDef['format'] | undefined,
+  project: Pick<GameProject, 'monetaryConfig' | 'dateConfig'>,
+): string {
+  if (rawVal === undefined || rawVal === null || rawVal === '') return '—';
+  const parseNum = (v: unknown): number => {
+    if (typeof v === 'number') return v;
+    const cleaned = String(v).replace(/,/g, '').trim();
+    if (!cleaned) return Number.NaN;
+    return Number(cleaned);
+  };
+  if (format === 'money') {
+    const num = parseNum(rawVal);
+    return Number.isFinite(num) ? formatMoney(num, project.monetaryConfig) : String(rawVal);
+  }
+  if (format === 'number') {
+    const num = parseNum(rawVal);
+    return Number.isFinite(num) ? num.toLocaleString('en-US') : String(rawVal);
+  }
+  if (format === 'date') {
+    return formatRealLifeDate(String(rawVal), project.dateConfig);
+  }
+  return String(rawVal);
 }
 
 

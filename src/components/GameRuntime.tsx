@@ -52,6 +52,7 @@ import {
   extractRowDetailItems,
   filterDataListItems,
   formatDateAsDdMmYyyy,
+  formatDataTableCellValue,
   formatMoney,
   formatRealLifeDate,
   getButtonHoverStyleVars,
@@ -81,6 +82,7 @@ import {
   normalizeBindPath,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
+  resolveDataTableCellValue,
   resolveDynamicSelectOptions,
   resolveEffectiveListColumns,
   resolveMultiArrayRecords,
@@ -4248,6 +4250,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               return Array.isArray(rawArr) ? [...(rawArr as DataRecord[])] : [];
             })();
 
+      rows = filterDataListItems(rows, p.filterKey, p.filterEqualsExpr, state, project);
       if (p.sortByKey) {
         rows = sortArrayRecords(rows, p.sortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
       }
@@ -4259,6 +4262,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       return (
         <div
+          data-testid="runtime-data-table"
           className={`w-full overflow-x-auto rounded-xl border ${animClass}`}
           style={{
             backgroundColor: p.bgColor || theme.surfaceColor,
@@ -4318,19 +4322,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           #{idx + 1}
                         </td>
                       )}
-                      {cols.map((col) => {
-                        const val = row[col.key];
-                        let display = val == null ? '—' : String(val);
-                        if (col.format === 'money') {
-                          display = formatMoney(Number(val ?? 0), project.monetaryConfig);
-                        } else if (col.format === 'number') {
-                          display = Number(val ?? 0).toLocaleString('en-US');
-                        } else if (col.format === 'date') {
-                          display = formatRealLifeDate(String(val ?? ''), project.dateConfig);
-                        }
+                      {cols.map((col, colIdx) => {
+                        const val = resolveDataTableCellValue(row, col.key, p.sortByKey);
+                        const display = formatDataTableCellValue(val, col.format, project);
                         return (
                           <td
-                            key={col.key}
+                            key={`${col.key}-${colIdx}`}
                             style={col.format === 'money' ? { color: theme.accentColor } : undefined}
                             className={`py-2.5 px-4 ${
                               col.align === 'right' ? 'text-right tabular-nums' : 'text-left'

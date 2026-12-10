@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.28.0';
-export const ENGINE_SHORT_VERSION = 'v2.28';
-export const ENGINE_RELEASE_SUMMARY = 'Multi-Array Lists, Tables & Dropdowns, Merge Arrays Action & Array Dropdowns';
+export const ENGINE_VERSION = '2.29.0';
+export const ENGINE_SHORT_VERSION = 'v2.29';
+export const ENGINE_RELEASE_SUMMARY = 'Data Table Column Field Picker, Leaderboard Score Sync & Multi-Array Support';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

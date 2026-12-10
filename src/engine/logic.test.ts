@@ -101,9 +101,11 @@ import {
   toggleItemDetailField,
   buildImageDirectionalFadeCss,
   getDataListAlignLayout,
+  formatDataTableCellValue,
   formatSelectArrayItemLabel,
   getCombinedArraySources,
   getMultiArrayFieldKeys,
+  resolveDataTableCellValue,
   resolveDynamicSelectOptions,
   resolveMultiArrayRecords,
   resolveRadioSegmentedColors,
@@ -3935,6 +3937,65 @@ test('v2.28: Multi-Array combining (girlgroups + boygroups leaderboard), multi-a
   assert.ok(html.includes('p.extraDataSources'));
   assert.ok(html.includes('p.optionsExtraDataSources'));
   assert.ok(html.includes('p.maxItems'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
+
+test('v2.29: Data Table custom field picker (namaPanggung vs namaLengkap), score fallback to sortByKey, number formatting, and HTML5 export parity', () => {
+  const project = createDefaultProject();
+  const rowKarina = {
+    id: 'idol_karina',
+    namaPanggung: 'Karina',
+    namaLengkap: 'Yoo Ji-min',
+    popularitas: 985000,
+    zeroStat: 0,
+  };
+
+  // 1. Explicit column selection chooses exact field (namaPanggung vs namaLengkap)
+  assert.equal(resolveDataTableCellValue(rowKarina, 'namaPanggung', 'popularitas'), 'Karina');
+  assert.equal(resolveDataTableCellValue(rowKarina, 'namaLengkap', 'popularitas'), 'Yoo Ji-min');
+  assert.equal(resolveDataTableCellValue(rowKarina, 'popularitas', 'popularitas'), 985000);
+
+  // 2. Legacy default 'score' column falls back to sortByKey ('popularitas') instead of 0
+  assert.equal(resolveDataTableCellValue(rowKarina, 'score', 'popularitas'), 985000);
+  // Legacy default 'name' column falls back to namaPanggung
+  assert.equal(resolveDataTableCellValue(rowKarina, 'name', 'popularitas'), 'Karina');
+  // Actual 0 value is preserved
+  assert.equal(resolveDataTableCellValue(rowKarina, 'zeroStat', 'popularitas'), 0);
+
+  // 3. Formatting: missing value renders '—' (not misleading 0), actual 0 renders '0', numbers format cleanly
+  assert.equal(formatDataTableCellValue(undefined, 'number', project), '—');
+  assert.equal(formatDataTableCellValue(0, 'number', project), '0');
+  assert.equal(formatDataTableCellValue(985000, 'number', project), '985,000');
+  assert.equal(formatDataTableCellValue('1250000', 'number', project), '1,250,000');
+  assert.equal(formatDataTableCellValue('Karina', 'text', project), 'Karina');
+
+  // 4. Standalone HTML5 export parity & script syntax check
+  project.data.arrays.girlgroups = [rowKarina];
+  project.scenes[0].widgets.push({
+    id: 'w_v229_table',
+    type: 'data_table',
+    name: 'Idol Leaderboard',
+    props: {
+      dataSource: 'arrays.girlgroups',
+      showRankColumn: true,
+      sortByKey: 'popularitas',
+      sortDirection: 'desc',
+      tableColumns: [
+        { key: 'namaPanggung', label: 'Nama Panggung', format: 'text', align: 'left' },
+        { key: 'namaLengkap', label: 'Nama Lengkap', format: 'text', align: 'left' },
+        { key: 'popularitas', label: 'Popularitas', format: 'number', align: 'right' },
+      ],
+    },
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('const resolveTableCell ='));
+  assert.ok(html.includes('const formatTableCell ='));
+  assert.ok(html.includes('namaPanggung'));
 
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(scriptMatches.length >= 1, 'Expected inline script tag in exported HTML');
