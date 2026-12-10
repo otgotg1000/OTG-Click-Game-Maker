@@ -4434,6 +4434,158 @@ export function renameProjectDictionary(
   };
 }
 
+/**
+ * Pure immutable helper to move a single key to another key's position inside
+ * a plain Record map (used for Project Arrays, Project Dictionaries, and Variables).
+ */
+export function reorderObjectKeys<T>(
+  record: Record<string, T>,
+  fromKey: string,
+  toKey: string,
+): Record<string, T> {
+  const keys = Object.keys(record);
+  const fromIdx = keys.indexOf(fromKey);
+  const toIdx = keys.indexOf(toKey);
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return record;
+  const nextKeys = [...keys];
+  const [moved] = nextKeys.splice(fromIdx, 1);
+  nextKeys.splice(toIdx, 0, moved);
+  const nextRecord: Record<string, T> = {};
+  for (const k of nextKeys) {
+    nextRecord[k] = record[k];
+  }
+  return nextRecord;
+}
+
+/**
+ * Pure immutable helper to auto-sort a Record map's keys A–Z or Z–A
+ * using natural numeric-aware alphabetical order.
+ */
+export function sortObjectKeys<T>(
+  record: Record<string, T>,
+  direction: 'asc' | 'desc',
+): Record<string, T> {
+  const keys = Object.keys(record);
+  if (keys.length <= 1) return record;
+  const sorted = [...keys].sort((a, b) => {
+    const cmp = a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+    return direction === 'asc' ? cmp : -cmp;
+  });
+  const nextRecord: Record<string, T> = {};
+  for (const k of sorted) {
+    nextRecord[k] = record[k];
+  }
+  return nextRecord;
+}
+
+const RESERVED_TEMPLATE_TOKENS = new Set([
+  'date',
+  'formattedDate',
+  'isoDate',
+  'monthDay',
+  'currentMonth',
+  'currentDay',
+  'currentYear',
+  'time',
+  'money',
+  'formattedMoney',
+  'playerAge',
+]);
+
+/**
+ * Renames a variable key in `project.data.variables` while preserving key order
+ * and automatically updating references across scenes, widgets, prefabs, events,
+ * achievements, dialogue scripts, and offline progress settings.
+ */
+export function renameProjectVariable(
+  project: GameProject,
+  oldName: string,
+  rawNewName: string,
+): RenameDataContainerResult {
+  if (!(oldName in project.data.variables)) {
+    return { ok: false, project, updatedRefs: 0, error: `Variable "${oldName}" was not found.` };
+  }
+  const clean = sanitizeDataIdentifier(rawNewName);
+  if (!clean) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: 'Enter a valid name using letters, numbers, or underscores.',
+    };
+  }
+  if (clean === oldName) {
+    return { ok: true, project, newName: oldName, updatedRefs: 0 };
+  }
+  if (clean in project.data.variables) {
+    return {
+      ok: false,
+      project,
+      updatedRefs: 0,
+      error: `A variable named "${clean}" already exists.`,
+    };
+  }
+
+  // Rebuild variables map in original key order
+  const nextVariables: Record<string, PrimitiveValue> = {};
+  for (const [k, v] of Object.entries(project.data.variables)) {
+    nextVariables[k === oldName ? clean : k] = v;
+  }
+
+  const escaped = escapeRegExpLiteral(oldName);
+  const varPathPattern = new RegExp(`(?<![A-Za-z0-9_])variables\\.${escaped}(?![A-Za-z0-9_])`, 'g');
+  const bareTemplatePattern = RESERVED_TEMPLATE_TOKENS.has(oldName)
+    ? null
+    : new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}`, 'g');
+
+  let updatedRefs = 0;
+  const rewrite = (value: string, key?: string): string => {
+    if (key === 'targetVariable' && (value === oldName || value === `variables.${oldName}`)) {
+      updatedRefs += 1;
+      return value.startsWith('variables.') ? `variables.${clean}` : clean;
+    }
+    let next = value;
+    next = next.replace(varPathPattern, () => {
+      updatedRefs += 1;
+      return `variables.${clean}`;
+    });
+    if (bareTemplatePattern) {
+      next = next.replace(bareTemplatePattern, () => {
+        updatedRefs += 1;
+        return `{{${clean}}}`;
+      });
+    }
+    return next;
+  };
+
+  const nextProject: GameProject = {
+    ...project,
+    data: {
+      ...project.data,
+      variables: nextVariables,
+    },
+    scenes: deepRewriteProjectStrings(project.scenes, rewrite),
+    globalEvents: deepRewriteProjectStrings(project.globalEvents ?? [], rewrite),
+    prefabs: deepRewriteProjectStrings(project.prefabs ?? [], rewrite),
+    achievements: project.achievements
+      ? deepRewriteProjectStrings(project.achievements, rewrite)
+      : project.achievements,
+    dialogueScripts: project.dialogueScripts
+      ? deepRewriteProjectStrings(project.dialogueScripts, rewrite)
+      : project.dialogueScripts,
+    offlineProgress: project.offlineProgress
+      ? deepRewriteProjectStrings(project.offlineProgress, rewrite)
+      : project.offlineProgress,
+  };
+
+  return {
+    ok: true,
+    project: nextProject,
+    newName: clean,
+    updatedRefs,
+  };
+}
+
 export interface UpdateMatchingArrayRecordsParams {
   matchField?: string;
   matchValue?: string;
@@ -4698,13 +4850,60 @@ export function assignArrayRowToFolder(
 }
 
 /**
+ * Captures each row's current trimmed value for a given fieldKey, keyed by its
+ * stable row key. Used by the editor in `Group by Field` mode so editing the
+ * grouped field does not immediately move/re-sort the row and steal input focus
+ * until the user explicitly clicks Confirm.
+ */
+export function captureArrayFieldGroupSnapshot(
+  rows: DataRecord[],
+  fieldKey: string,
+): Record<string, string> {
+  const cleanField = fieldKey.trim();
+  const snapshot: Record<string, string> = {};
+  if (!cleanField) return snapshot;
+  rows.forEach((row, idx) => {
+    const stableKey = getArrayRowStableKey(row, idx);
+    const raw = row?.[cleanField];
+    snapshot[stableKey] = raw === undefined || raw === null ? '' : String(raw).trim();
+  });
+  return snapshot;
+}
+
+/**
+ * Counts how many rows currently have a live field value that differs from the
+ * locked folder snapshot (meaning the user edited the grouped field and can
+ * click Confirm to re-sort folders).
+ */
+export function countStaleFieldGroupRows(
+  rows: DataRecord[],
+  fieldKey: string,
+  snapshot: Record<string, string> | undefined,
+): number {
+  const cleanField = fieldKey.trim();
+  if (!cleanField || !snapshot) return 0;
+  let stale = 0;
+  rows.forEach((row, idx) => {
+    const stableKey = getArrayRowStableKey(row, idx);
+    if (!Object.prototype.hasOwnProperty.call(snapshot, stableKey)) return;
+    const raw = row?.[cleanField];
+    const liveVal = raw === undefined || raw === null ? '' : String(raw).trim();
+    if (liveVal !== snapshot[stableKey]) stale += 1;
+  });
+  return stale;
+}
+
+/**
  * Groups indexed array rows into collapsible folder sections for either
  * Manual Folders (`mode === 'manual'`) or Auto-Group by Field (`mode === 'field'`).
  */
 export function groupIndexedArrayRows(
   indexedRows: IndexedArrayRow[],
   config: ArrayRowGroupingConfig | undefined,
-  options?: { includeEmptyManualFolders?: boolean },
+  options?: {
+    includeEmptyManualFolders?: boolean;
+    fieldValueOverrides?: Record<string, string>;
+  },
 ): ArrayRowFolderSection[] {
   if (!config || config.mode === 'none') return [];
 
@@ -4754,11 +4953,16 @@ export function groupIndexedArrayRows(
   if (config.mode === 'field') {
     const fieldKey = (config.groupByField ?? '').trim();
     if (!fieldKey) return [];
+    const overrides = options?.fieldValueOverrides;
     const buckets = new Map<string, IndexedArrayRow[]>();
     const ungrouped: IndexedArrayRow[] = [];
 
     for (const item of indexedRows) {
-      const raw = item.row?.[fieldKey];
+      const stableKey = getArrayRowStableKey(item.row, item.rowIdx);
+      const raw =
+        overrides && Object.prototype.hasOwnProperty.call(overrides, stableKey)
+          ? overrides[stableKey]
+          : item.row?.[fieldKey];
       const str = raw === undefined || raw === null ? '' : String(raw).trim();
       if (!str) {
         ungrouped.push(item);

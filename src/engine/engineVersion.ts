@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.17.0';
-export const ENGINE_SHORT_VERSION = 'v2.17';
-export const ENGINE_RELEASE_SUMMARY = 'Calendar Birthday Events (MM-DD Matching, Date Trigger & Tokens)';
+export const ENGINE_VERSION = '2.18.0';
+export const ENGINE_SHORT_VERSION = 'v2.18';
+export const ENGINE_RELEASE_SUMMARY = 'Data Store Sorting (Arrays, Dictionaries, Variables), Variable Rename & Dictionary Booleans';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export interface EngineVersionManifest {

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   ArrowUpDown,
   Braces,
   Check,
@@ -29,6 +31,8 @@ import { ARTWORK_GALLERY } from '../engine/assets';
 import { arrayToCsv, csvToArrayRecords } from '../engine/csvUtils';
 import {
   assignArrayRowToFolder,
+  captureArrayFieldGroupSnapshot,
+  countStaleFieldGroupRows,
   createArrayRowFolder,
   deleteArrayRowFolder,
   duplicateArrayRecordWithNewId,
@@ -43,9 +47,12 @@ import {
   renameProjectArray,
   renameProjectArrayField,
   renameProjectDictionary,
+  renameProjectVariable,
   reorderArrayRecordFields,
+  reorderObjectKeys,
   sanitizeDataIdentifier,
   sortArrayRecordFields,
+  sortObjectKeys,
   UNGROUPED_ROW_FOLDER_ID,
 } from '../engine/logic';
 import type {
@@ -137,25 +144,33 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const [rowFolderRenameError, setRowFolderRenameError] = useState('');
   const [draggingRowKey, setDraggingRowKey] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [pendingRowGroupByArray, setPendingRowGroupByArray] = useState<
+    Record<string, { mode: ArrayRowGroupMode; groupByField: string }>
+  >({});
+  const [fieldGroupSnapshotByArray, setFieldGroupSnapshotByArray] = useState<
+    Record<string, { fieldKey: string; values: Record<string, string> }>
+  >({});
 
   // Dictionaries state
   const dictNames = Object.keys(project.data.dictionaries);
   const [selectedDict, setSelectedDict] = useState<string>(dictNames[0] ?? '');
   const [newDictName, setNewDictName] = useState('');
   const [newEntryKey, setNewEntryKey] = useState('');
-  const [newEntryKind, setNewEntryKind] = useState<'string' | 'number' | 'image' | 'object'>('string');
+  const [newEntryKind, setNewEntryKind] = useState<'string' | 'number' | 'boolean' | 'image' | 'object'>('string');
   const [newEntryValue, setNewEntryValue] = useState('');
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [confirmDeleteArrayName, setConfirmDeleteArrayName] = useState<string | null>(null);
   const [confirmDeleteDictName, setConfirmDeleteDictName] = useState<string | null>(null);
 
-  // Inline rename state for Arrays & Dictionaries
+  // Inline rename & drag-reorder state for Arrays, Fields, Dictionaries, and Variables
   const [editingArrayTarget, setEditingArrayTarget] = useState<{
     name: string;
     source: 'sidebar' | 'header';
   } | null>(null);
   const [arrayRenameDraft, setArrayRenameDraft] = useState('');
   const [arrayRenameError, setArrayRenameError] = useState('');
+  const [draggingArrayName, setDraggingArrayName] = useState<string | null>(null);
+  const [dragOverArrayName, setDragOverArrayName] = useState<string | null>(null);
 
   const [editingFieldTarget, setEditingFieldTarget] = useState<{
     arrayName: string;
@@ -173,6 +188,15 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const [dictRenameDraft, setDictRenameDraft] = useState('');
   const [dictRenameError, setDictRenameError] = useState('');
   const [dictNotice, setDictNotice] = useState('');
+  const [draggingDictName, setDraggingDictName] = useState<string | null>(null);
+  const [dragOverDictName, setDragOverDictName] = useState<string | null>(null);
+
+  const [editingVarKey, setEditingVarKey] = useState<string | null>(null);
+  const [varRenameDraft, setVarRenameDraft] = useState('');
+  const [varRenameError, setVarRenameError] = useState('');
+  const [varNotice, setVarNotice] = useState('');
+  const [draggingVarKey, setDraggingVarKey] = useState<string | null>(null);
+  const [dragOverVarKey, setDragOverVarKey] = useState<string | null>(null);
 
   const handleCopySyntax = (token: string) => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -192,6 +216,59 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const activeArrayGrouping: ArrayRowGroupingConfig =
     (activeArrayName ? project.arrayRowGroups?.[activeArrayName] : undefined) ??
     getDefaultArrayRowGrouping();
+
+  const pendingRowGroupDraft = activeArrayName
+    ? pendingRowGroupByArray[activeArrayName]
+    : undefined;
+  const draftRowGroupMode: ArrayRowGroupMode =
+    pendingRowGroupDraft?.mode ?? activeArrayGrouping.mode;
+  const draftGroupByField: string =
+    pendingRowGroupDraft?.groupByField ??
+    (activeArrayGrouping.groupByField || pickDefaultGroupByField(activeArrayItems));
+  const hasPendingFolderModeChange = Boolean(
+    pendingRowGroupDraft &&
+      (pendingRowGroupDraft.mode !== activeArrayGrouping.mode ||
+        (pendingRowGroupDraft.mode === 'field' &&
+          pendingRowGroupDraft.groupByField !== (activeArrayGrouping.groupByField ?? ''))),
+  );
+
+  const activeFieldSnapshotEntry =
+    activeArrayName &&
+    activeArrayGrouping.mode === 'field' &&
+    activeArrayGrouping.groupByField &&
+    fieldGroupSnapshotByArray[activeArrayName]?.fieldKey === activeArrayGrouping.groupByField
+      ? fieldGroupSnapshotByArray[activeArrayName]
+      : undefined;
+  const activeFieldSnapshot = activeFieldSnapshotEntry?.values;
+  const staleFieldGroupCount =
+    activeArrayGrouping.mode === 'field' && activeArrayGrouping.groupByField
+      ? countStaleFieldGroupRows(
+          activeArrayItems,
+          activeArrayGrouping.groupByField,
+          activeFieldSnapshot,
+        )
+      : 0;
+
+  useEffect(() => {
+    if (
+      !activeArrayName ||
+      activeArrayGrouping.mode !== 'field' ||
+      !activeArrayGrouping.groupByField
+    ) {
+      return;
+    }
+    const targetField = activeArrayGrouping.groupByField;
+    setFieldGroupSnapshotByArray((prev) => {
+      if (prev[activeArrayName]?.fieldKey === targetField) return prev;
+      return {
+        ...prev,
+        [activeArrayName]: {
+          fieldKey: targetField,
+          values: captureArrayFieldGroupSnapshot(activeArrayItems, targetField),
+        },
+      };
+    });
+  }, [activeArrayName, activeArrayGrouping.mode, activeArrayGrouping.groupByField, activeArrayItems]);
 
   const activeDictName =
     selectedDict && selectedDict in project.data.dictionaries ? selectedDict : dictNames[0] ?? '';
@@ -237,6 +314,11 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   };
 
   const handleDeleteVariable = (key: string) => {
+    if (editingVarKey === key) {
+      setEditingVarKey(null);
+      setVarRenameDraft('');
+      setVarRenameError('');
+    }
     onUpdateProject((prev) => {
       const nextVars = { ...prev.data.variables };
       delete nextVars[key];
@@ -245,6 +327,128 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
         data: { ...prev.data, variables: nextVars },
       };
     });
+  };
+
+  const handleStartRenameVar = (key: string) => {
+    setEditingVarKey(key);
+    setVarRenameDraft(key);
+    setVarRenameError('');
+  };
+
+  const handleCancelRenameVar = () => {
+    setEditingVarKey(null);
+    setVarRenameDraft('');
+    setVarRenameError('');
+  };
+
+  const handleCommitRenameVar = (oldKey: string) => {
+    const res = renameProjectVariable(project, oldKey, varRenameDraft);
+    if (!res.ok) {
+      setVarRenameError(res.error || 'Could not rename variable.');
+      return;
+    }
+    const nextKey = res.newName ?? oldKey;
+    if (nextKey !== oldKey) {
+      onUpdateProject((prev) => {
+        const applied = renameProjectVariable(prev, oldKey, varRenameDraft);
+        return applied.ok ? applied.project : prev;
+      });
+      setVarNotice(
+        `Renamed variable "${oldKey}" to "${nextKey}"${
+          res.updatedRefs > 0
+            ? ` and updated ${res.updatedRefs} project ${res.updatedRefs === 1 ? 'reference' : 'references'}`
+            : ''
+        }.`,
+      );
+    }
+    handleCancelRenameVar();
+  };
+
+  const handleReorderVariables = (fromKey: string, toKey: string) => {
+    if (fromKey === toKey) return;
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        variables: reorderObjectKeys(prev.data.variables, fromKey, toKey),
+      },
+    }));
+  };
+
+  const handleMoveVariableByDelta = (key: string, delta: -1 | 1) => {
+    const keys = Object.keys(project.data.variables);
+    const idx = keys.indexOf(key);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= keys.length) return;
+    handleReorderVariables(key, keys[targetIdx]);
+  };
+
+  const handleSortVariables = (direction: 'asc' | 'desc') => {
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        variables: sortObjectKeys(prev.data.variables, direction),
+      },
+    }));
+  };
+
+  const handleReorderArrays = (fromName: string, toName: string) => {
+    if (fromName === toName) return;
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        arrays: reorderObjectKeys(prev.data.arrays, fromName, toName),
+      },
+    }));
+  };
+
+  const handleMoveArrayByDelta = (name: string, delta: -1 | 1) => {
+    const keys = Object.keys(project.data.arrays);
+    const idx = keys.indexOf(name);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= keys.length) return;
+    handleReorderArrays(name, keys[targetIdx]);
+  };
+
+  const handleSortArrays = (direction: 'asc' | 'desc') => {
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        arrays: sortObjectKeys(prev.data.arrays, direction),
+      },
+    }));
+  };
+
+  const handleReorderDicts = (fromName: string, toName: string) => {
+    if (fromName === toName) return;
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        dictionaries: reorderObjectKeys(prev.data.dictionaries, fromName, toName),
+      },
+    }));
+  };
+
+  const handleMoveDictByDelta = (name: string, delta: -1 | 1) => {
+    const keys = Object.keys(project.data.dictionaries);
+    const idx = keys.indexOf(name);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= keys.length) return;
+    handleReorderDicts(name, keys[targetIdx]);
+  };
+
+  const handleSortDicts = (direction: 'asc' | 'desc') => {
+    onUpdateProject((prev) => ({
+      ...prev,
+      data: {
+        ...prev.data,
+        dictionaries: sortObjectKeys(prev.data.dictionaries, direction),
+      },
+    }));
   };
 
   // ---- Array Operations ----
@@ -337,6 +541,20 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
         delete next[oldName];
         return next;
       });
+      setPendingRowGroupByArray((prev) => {
+        if (!(oldName in prev)) return prev;
+        const next = { ...prev };
+        next[nextName] = next[oldName];
+        delete next[oldName];
+        return next;
+      });
+      setFieldGroupSnapshotByArray((prev) => {
+        if (!(oldName in prev)) return prev;
+        const next = { ...prev };
+        next[nextName] = next[oldName];
+        delete next[oldName];
+        return next;
+      });
       setCsvNotice(
         `Renamed array "${oldName}" to "${nextName}"${
           res.updatedRefs > 0
@@ -366,36 +584,121 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
     });
   };
 
-  const handleSetRowGroupMode = (mode: ArrayRowGroupMode) => {
+  const handleSelectDraftRowGroupMode = (mode: ArrayRowGroupMode) => {
+    if (!activeArrayName) return;
     setRowFolderError('');
     setEditingRowFolderId(null);
     setRowFolderRenameError('');
-    updateActiveArrayGrouping((cur, rows) => {
-      if (mode === 'field') {
-        const existingFields = new Set(rows.flatMap((r) => Object.keys(r)));
-        const nextField =
-          cur.groupByField && existingFields.has(cur.groupByField)
-            ? cur.groupByField
-            : pickDefaultGroupByField(rows);
-        return {
-          ...cur,
-          mode: 'field',
-          groupByField: nextField,
-        };
-      }
-      return {
-        ...cur,
+    const existingFields = new Set(activeArrayItems.flatMap((r) => Object.keys(r)));
+    const nextField =
+      draftGroupByField && existingFields.has(draftGroupByField)
+        ? draftGroupByField
+        : activeArrayGrouping.groupByField && existingFields.has(activeArrayGrouping.groupByField)
+          ? activeArrayGrouping.groupByField
+          : pickDefaultGroupByField(activeArrayItems);
+
+    if (
+      mode === activeArrayGrouping.mode &&
+      (mode !== 'field' || nextField === (activeArrayGrouping.groupByField ?? ''))
+    ) {
+      setPendingRowGroupByArray((prev) => {
+        if (!(activeArrayName in prev)) return prev;
+        const next = { ...prev };
+        delete next[activeArrayName];
+        return next;
+      });
+      return;
+    }
+
+    setPendingRowGroupByArray((prev) => ({
+      ...prev,
+      [activeArrayName]: {
         mode,
-      };
-    });
+        groupByField: nextField,
+      },
+    }));
   };
 
-  const handleSetGroupByField = (fieldKey: string) => {
-    updateActiveArrayGrouping((cur) => ({
-      ...cur,
-      mode: 'field',
-      groupByField: fieldKey,
+  const handleSelectDraftGroupByField = (fieldKey: string) => {
+    if (!activeArrayName) return;
+    if (
+      activeArrayGrouping.mode === 'field' &&
+      fieldKey === (activeArrayGrouping.groupByField ?? '')
+    ) {
+      setPendingRowGroupByArray((prev) => {
+        if (!(activeArrayName in prev)) return prev;
+        const next = { ...prev };
+        delete next[activeArrayName];
+        return next;
+      });
+      return;
+    }
+    setPendingRowGroupByArray((prev) => ({
+      ...prev,
+      [activeArrayName]: {
+        mode: 'field',
+        groupByField: fieldKey,
+      },
     }));
+  };
+
+  const handleConfirmRowFolders = () => {
+    if (!activeArrayName) return;
+    const targetArray = activeArrayName;
+    const targetMode = draftRowGroupMode;
+    const existingFields = new Set(activeArrayItems.flatMap((r) => Object.keys(r)));
+    const targetField =
+      targetMode === 'field'
+        ? draftGroupByField && existingFields.has(draftGroupByField)
+          ? draftGroupByField
+          : pickDefaultGroupByField(activeArrayItems)
+        : activeArrayGrouping.groupByField ?? '';
+
+    setRowFolderError('');
+    setEditingRowFolderId(null);
+    setRowFolderRenameError('');
+
+    if (hasPendingFolderModeChange) {
+      updateActiveArrayGrouping((cur) => ({
+        ...cur,
+        mode: targetMode,
+        ...(targetMode === 'field' ? { groupByField: targetField } : {}),
+      }));
+    }
+
+    setPendingRowGroupByArray((prev) => {
+      if (!(targetArray in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetArray];
+      return next;
+    });
+
+    if (targetMode === 'field' && targetField) {
+      setFieldGroupSnapshotByArray((prev) => ({
+        ...prev,
+        [targetArray]: {
+          fieldKey: targetField,
+          values: captureArrayFieldGroupSnapshot(activeArrayItems, targetField),
+        },
+      }));
+    } else {
+      setFieldGroupSnapshotByArray((prev) => {
+        if (!(targetArray in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetArray];
+        return next;
+      });
+    }
+  };
+
+  const handleCancelRowFolders = () => {
+    if (!activeArrayName) return;
+    setPendingRowGroupByArray((prev) => {
+      if (!(activeArrayName in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeArrayName];
+      return next;
+    });
   };
 
   const handleCreateRowFolder = () => {
@@ -693,6 +996,43 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const handleUpdateArrayCell = (rowIndex: number, field: string, value: unknown) => {
     if (!activeArrayName) return;
     const targetArray = activeArrayName;
+    const currentRows = project.data.arrays[targetArray] ?? [];
+    const targetRow = currentRows[rowIndex];
+    if (
+      targetRow &&
+      activeArrayGrouping.mode === 'field' &&
+      activeArrayGrouping.groupByField
+    ) {
+      const groupedField = activeArrayGrouping.groupByField;
+      const oldKey = getArrayRowStableKey(targetRow, rowIndex);
+      const nextRowPreview = { ...targetRow, [field]: value };
+      const newKey = getArrayRowStableKey(nextRowPreview, rowIndex);
+      if (field === groupedField || (field === 'id' && oldKey !== newKey)) {
+        setFieldGroupSnapshotByArray((prev) => {
+          const existing =
+            prev[targetArray]?.fieldKey === groupedField
+              ? prev[targetArray].values
+              : captureArrayFieldGroupSnapshot(currentRows, groupedField);
+          const nextValues = { ...existing };
+          if (!(oldKey in nextValues)) {
+            const rawPrev = targetRow[groupedField];
+            nextValues[oldKey] = rawPrev === undefined || rawPrev === null ? '' : String(rawPrev).trim();
+          }
+          if (field === 'id' && oldKey !== newKey && oldKey in nextValues) {
+            nextValues[newKey] = nextValues[oldKey];
+            delete nextValues[oldKey];
+          }
+          return {
+            ...prev,
+            [targetArray]: {
+              fieldKey: groupedField,
+              values: nextValues,
+            },
+          };
+        });
+      }
+    }
+
     onUpdateProject((prev) => {
       const rows = [...(prev.data.arrays[targetArray] ?? [])];
       if (!rows[rowIndex]) return prev;
@@ -887,6 +1227,8 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
     if (newEntryKind === 'number') {
       const n = Number(newEntryValue);
       val = Number.isFinite(n) ? n : 0;
+    } else if (newEntryKind === 'boolean') {
+      val = newEntryValue === 'true';
     } else if (newEntryKind === 'object') {
       val = { id: key, name: newEntryValue || key };
     }
@@ -904,7 +1246,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
       },
     }));
     setNewEntryKey('');
-    setNewEntryValue('');
+    setNewEntryValue(newEntryKind === 'boolean' ? 'false' : '');
   };
 
   const handleUpdateDictEntry = (entryKey: string, nextVal: DataRecord | PrimitiveValue) => {
@@ -1004,11 +1346,35 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
               {/* Array List Sidebar */}
               <aside className="lg:col-span-3 space-y-4">
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Project Arrays
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Project Arrays
+                    </div>
+                    {arrayNames.length > 1 && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="sort-arrays-asc"
+                          onClick={() => handleSortArrays('asc')}
+                          title="Sort Project Arrays A–Z"
+                          className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                        >
+                          A–Z
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sort-arrays-desc"
+                          onClick={() => handleSortArrays('desc')}
+                          title="Sort Project Arrays Z–A"
+                          className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                        >
+                          Z–A
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1">
-                    {arrayNames.map((name) => {
+                    {arrayNames.map((name, arrIdx) => {
                       const count = project.data.arrays[name]?.length ?? 0;
                       const selected = name === activeArrayName;
                       const confirming = confirmDeleteArrayName === name;
@@ -1016,13 +1382,43 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                         editingArrayTarget?.name === name &&
                         editingArrayTarget.source === 'sidebar';
                       const sanitizedPreview = sanitizeIdentifier(arrayRenameDraft);
+                      const isDragOver = dragOverArrayName === name && draggingArrayName !== name;
                       return (
                         <div
                           key={name}
-                          className={`rounded-lg px-3 py-2 text-sm transition-colors ${
+                          data-testid={`project-array-item-${name}`}
+                          draggable={!isRenaming && arrayNames.length > 1}
+                          onDragStart={(e) => {
+                            setDraggingArrayName(name);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', name);
+                          }}
+                          onDragOver={(e) => {
+                            if (!draggingArrayName || draggingArrayName === name) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverArrayName !== name) setDragOverArrayName(name);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverArrayName === name) setDragOverArrayName(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const source = draggingArrayName || e.dataTransfer.getData('text/plain');
+                            if (source && source !== name) handleReorderArrays(source, name);
+                            setDraggingArrayName(null);
+                            setDragOverArrayName(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggingArrayName(null);
+                            setDragOverArrayName(null);
+                          }}
+                          className={`rounded-lg px-2.5 py-2 text-sm transition-colors ${
                             selected
                               ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200 dark:border-blue-800'
                               : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
+                          } ${isDragOver ? 'ring-2 ring-blue-500/70' : ''} ${
+                            draggingArrayName === name ? 'opacity-50' : ''
                           }`}
                         >
                           {isRenaming ? (
@@ -1088,6 +1484,12 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                             </div>
                           ) : (
                             <div className="flex items-center justify-between gap-1">
+                              {arrayNames.length > 1 && (
+                                <GripVertical
+                                  className="h-3.5 w-3.5 text-slate-400/70 shrink-0 cursor-grab active:cursor-grabbing"
+                                  aria-hidden="true"
+                                />
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1098,9 +1500,35 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 className="flex-1 min-w-0 text-left truncate cursor-pointer"
                               >
                                 <span className="font-mono text-xs">{name}</span>
-                                <span className="ml-2 text-xs text-slate-400 tabular-nums">({count})</span>
+                                <span className="ml-1.5 text-xs text-slate-400 tabular-nums">({count})</span>
                               </button>
                               <div className="flex items-center gap-0.5 shrink-0">
+                                {arrayNames.length > 1 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      aria-label={`Move array ${name} up`}
+                                      title="Move up"
+                                      data-testid={`move-array-up-${name}`}
+                                      disabled={arrIdx === 0}
+                                      onClick={() => handleMoveArrayByDelta(name, -1)}
+                                      className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-0.5 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                    >
+                                      <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Move array ${name} down`}
+                                      title="Move down"
+                                      data-testid={`move-array-down-${name}`}
+                                      disabled={arrIdx === arrayNames.length - 1}
+                                      onClick={() => handleMoveArrayByDelta(name, 1)}
+                                      className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-0.5 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                    >
+                                      <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                                    </button>
+                                  </>
+                                )}
                                 <button
                                   type="button"
                                   aria-label={`Rename array ${name}`}
@@ -1672,7 +2100,10 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           ? groupIndexedArrayRows(
                               activeArrayItems.map((row, rowIdx) => ({ row, rowIdx })),
                               activeArrayGrouping,
-                              { includeEmptyManualFolders: true },
+                              {
+                                includeEmptyManualFolders: true,
+                                fieldValueOverrides: activeFieldSnapshot,
+                              },
                             )
                           : [];
 
@@ -1756,18 +2187,21 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                     ['field', 'Group by Field'],
                                   ] as const
                                 ).map(([modeId, label]) => {
-                                  const active = activeArrayGrouping.mode === modeId;
+                                  const selected = draftRowGroupMode === modeId;
+                                  const isPendingSelection = selected && hasPendingFolderModeChange;
                                   return (
                                     <button
                                       key={modeId}
                                       type="button"
                                       data-testid={`array-group-mode-${modeId}`}
-                                      aria-pressed={active}
-                                      onClick={() => handleSetRowGroupMode(modeId)}
+                                      aria-pressed={selected}
+                                      onClick={() => handleSelectDraftRowGroupMode(modeId)}
                                       className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                                        active
-                                          ? 'bg-blue-600 text-white shadow-xs'
-                                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
+                                        isPendingSelection
+                                          ? 'bg-amber-500 text-slate-950 shadow-xs'
+                                          : selected
+                                            ? 'bg-blue-600 text-white shadow-xs'
+                                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
                                       }`}
                                     >
                                       {label}
@@ -1776,13 +2210,17 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 })}
                               </div>
 
-                              {activeArrayGrouping.mode === 'field' && (
+                              {draftRowGroupMode === 'field' && (
                                 <select
                                   data-testid="array-group-by-field-select"
                                   aria-label="Group rows by field"
-                                  value={activeArrayGrouping.groupByField ?? ''}
-                                  onChange={(e) => handleSetGroupByField(e.target.value)}
-                                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                                  value={draftGroupByField}
+                                  onChange={(e) => handleSelectDraftGroupByField(e.target.value)}
+                                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500 ${
+                                    hasPendingFolderModeChange
+                                      ? 'border-amber-400 dark:border-amber-500/80 bg-amber-50/50 dark:bg-amber-950/30'
+                                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950'
+                                  }`}
                                 >
                                   {groupableFields.length === 0 ? (
                                     <option value="">No fields available</option>
@@ -1796,7 +2234,42 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 </select>
                               )}
 
-                              {activeArrayGrouping.mode === 'manual' && (
+                              {(hasPendingFolderModeChange ||
+                                staleFieldGroupCount > 0 ||
+                                activeArrayGrouping.mode === 'field') && (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    data-testid="confirm-row-folders-btn"
+                                    disabled={!hasPendingFolderModeChange && staleFieldGroupCount === 0}
+                                    onClick={handleConfirmRowFolders}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                                      hasPendingFolderModeChange || staleFieldGroupCount > 0
+                                        ? 'bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shadow-xs'
+                                        : 'border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                    {hasPendingFolderModeChange
+                                      ? 'Confirm'
+                                      : staleFieldGroupCount > 0
+                                        ? `Confirm (${staleFieldGroupCount})`
+                                        : 'Confirmed'}
+                                  </button>
+                                  {hasPendingFolderModeChange && (
+                                    <button
+                                      type="button"
+                                      data-testid="cancel-row-folders-btn"
+                                      onClick={handleCancelRowFolders}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              {activeArrayGrouping.mode === 'manual' && !hasPendingFolderModeChange && (
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <input
                                     type="text"
@@ -1874,11 +2347,41 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               {rowFolderError}
                             </p>
                           )}
-                          {activeArrayGrouping.mode === 'manual' && (
+                          {hasPendingFolderModeChange ? (
+                            <p
+                              data-testid="row-folders-pending-notice"
+                              className="text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                            >
+                              Pending Row Folders change:{' '}
+                              <strong>
+                                {draftRowGroupMode === 'none'
+                                  ? 'Flat List'
+                                  : draftRowGroupMode === 'manual'
+                                    ? 'Manual Folders'
+                                    : `Group by Field (${draftGroupByField || 'none'})`}
+                              </strong>{' '}
+                              — click <strong>Confirm</strong> to apply.
+                            </p>
+                          ) : activeArrayGrouping.mode === 'field' && staleFieldGroupCount > 0 ? (
+                            <p
+                              data-testid="row-folders-stale-notice"
+                              className="text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                            >
+                              {staleFieldGroupCount}{' '}
+                              {staleFieldGroupCount === 1 ? 'row value' : 'row values'} changed for{' '}
+                              <code className="font-mono">{activeArrayGrouping.groupByField}</code> — folders stay locked while typing so your cursor keeps focus. Click{' '}
+                              <strong>Confirm ({staleFieldGroupCount})</strong> when ready to re-sort folders.
+                            </p>
+                          ) : activeArrayGrouping.mode === 'field' && activeArrayGrouping.groupByField ? (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Folders stay locked while editing{' '}
+                              <code className="font-mono">{activeArrayGrouping.groupByField}</code> so your cursor never loses focus — click <strong>Confirm</strong> after editing to re-sort folders.
+                            </p>
+                          ) : activeArrayGrouping.mode === 'manual' ? (
                             <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               Editor-only folders — drag any row onto a folder or pick its folder dropdown. Game array data and Event Sheets remain untouched.
                             </p>
-                          )}
+                          ) : null}
                         </div>
                       );
                     })()}
@@ -2178,6 +2681,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
 
                         const folderSections = groupIndexedArrayRows(indexedRows, activeArrayGrouping, {
                           includeEmptyManualFolders: !rowQ,
+                          fieldValueOverrides: activeFieldSnapshot,
                         });
 
                         if (folderSections.length === 0) {
@@ -2426,11 +2930,35 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <aside className="lg:col-span-3 space-y-4">
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Project Dictionaries
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Project Dictionaries
+                    </div>
+                    {dictNames.length > 1 && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="sort-dicts-asc"
+                          onClick={() => handleSortDicts('asc')}
+                          title="Sort Project Dictionaries A–Z"
+                          className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                        >
+                          A–Z
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sort-dicts-desc"
+                          onClick={() => handleSortDicts('desc')}
+                          title="Sort Project Dictionaries Z–A"
+                          className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                        >
+                          Z–A
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1">
-                    {dictNames.map((name) => {
+                    {dictNames.map((name, dictIdx) => {
                       const entryCount = Object.keys(project.data.dictionaries[name] ?? {}).length;
                       const selected = name === activeDictName;
                       const confirming = confirmDeleteDictName === name;
@@ -2438,13 +2966,43 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                         editingDictTarget?.name === name &&
                         editingDictTarget.source === 'sidebar';
                       const sanitizedPreview = sanitizeIdentifier(dictRenameDraft);
+                      const isDragOver = dragOverDictName === name && draggingDictName !== name;
                       return (
                         <div
                           key={name}
-                          className={`rounded-lg px-3 py-2 text-sm transition-colors ${
+                          data-testid={`project-dict-item-${name}`}
+                          draggable={!isRenaming && dictNames.length > 1}
+                          onDragStart={(e) => {
+                            setDraggingDictName(name);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', name);
+                          }}
+                          onDragOver={(e) => {
+                            if (!draggingDictName || draggingDictName === name) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverDictName !== name) setDragOverDictName(name);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverDictName === name) setDragOverDictName(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const source = draggingDictName || e.dataTransfer.getData('text/plain');
+                            if (source && source !== name) handleReorderDicts(source, name);
+                            setDraggingDictName(null);
+                            setDragOverDictName(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggingDictName(null);
+                            setDragOverDictName(null);
+                          }}
+                          className={`rounded-lg px-2.5 py-2 text-sm transition-colors ${
                             selected
                               ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200 dark:border-blue-800'
                               : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
+                          } ${isDragOver ? 'ring-2 ring-blue-500/70' : ''} ${
+                            draggingDictName === name ? 'opacity-50' : ''
                           }`}
                         >
                           {isRenaming ? (
@@ -2510,6 +3068,12 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                             </div>
                           ) : (
                             <div className="flex items-center justify-between gap-1">
+                              {dictNames.length > 1 && (
+                                <GripVertical
+                                  className="h-3.5 w-3.5 text-slate-400/70 shrink-0 cursor-grab active:cursor-grabbing"
+                                  aria-hidden="true"
+                                />
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2519,11 +3083,37 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 className="flex-1 min-w-0 text-left truncate cursor-pointer"
                               >
                                 <span className="font-mono text-xs">{name}</span>
-                                <span className="ml-2 text-xs text-slate-400 tabular-nums">
+                                <span className="ml-1.5 text-xs text-slate-400 tabular-nums">
                                   ({entryCount})
                                 </span>
                               </button>
                               <div className="flex items-center gap-0.5 shrink-0">
+                                {dictNames.length > 1 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      aria-label={`Move dictionary ${name} up`}
+                                      title="Move up"
+                                      data-testid={`move-dict-up-${name}`}
+                                      disabled={dictIdx === 0}
+                                      onClick={() => handleMoveDictByDelta(name, -1)}
+                                      className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-0.5 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                    >
+                                      <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Move dictionary ${name} down`}
+                                      title="Move down"
+                                      data-testid={`move-dict-down-${name}`}
+                                      disabled={dictIdx === dictNames.length - 1}
+                                      onClick={() => handleMoveDictByDelta(name, 1)}
+                                      className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-0.5 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                    >
+                                      <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                                    </button>
+                                  </>
+                                )}
                                 <button
                                   type="button"
                                   aria-label={`Rename dictionary ${name}`}
@@ -2729,16 +3319,21 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           id="dict-entry-kind"
                           value={newEntryKind}
                           onChange={(e) => {
-                            const nextKind = e.target.value as 'string' | 'number' | 'image' | 'object';
+                            const nextKind = e.target.value as 'string' | 'number' | 'boolean' | 'image' | 'object';
                             setNewEntryKind(nextKind);
-                            if (nextKind === 'image' && !newEntryValue && imageAssets[0]) {
+                            if (nextKind === 'boolean') {
+                              setNewEntryValue('false');
+                            } else if (nextKind === 'image' && !newEntryValue && imageAssets[0]) {
                               setNewEntryValue(`asset:${imageAssets[0].id}`);
+                            } else if (nextKind === 'number' && (newEntryValue === 'true' || newEntryValue === 'false')) {
+                              setNewEntryValue('0');
                             }
                           }}
                           className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                         >
                           <option value="string">Text</option>
                           <option value="number">Number</option>
+                          <option value="boolean">Boolean (true / false)</option>
                           <option value="image">Image / Photo</option>
                           <option value="object">Record Object</option>
                         </select>
@@ -2747,7 +3342,17 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                         <label htmlFor="dict-entry-val" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Initial Value
                         </label>
-                        {newEntryKind === 'image' ? (
+                        {newEntryKind === 'boolean' ? (
+                          <select
+                            id="dict-entry-val"
+                            value={newEntryValue === 'true' ? 'true' : 'false'}
+                            onChange={(e) => setNewEntryValue(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="true">true</option>
+                            <option value="false">false</option>
+                          </select>
+                        ) : newEntryKind === 'image' ? (
                           <div className="flex items-center gap-1.5">
                             <select
                               id="dict-entry-val"
@@ -2803,7 +3408,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           <input
                             id="dict-entry-val"
                             type="text"
-                            placeholder="Value"
+                            placeholder={newEntryKind === 'object' ? 'Display name (creates { id, name })' : 'Value'}
                             value={newEntryValue}
                             onChange={(e) => setNewEntryValue(e.target.value)}
                             className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
@@ -2869,6 +3474,17 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                   <pre className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 text-xs font-mono text-slate-700 dark:text-slate-300 overflow-x-auto">
                                     {JSON.stringify(entryVal, null, 2)}
                                   </pre>
+                                ) : typeof entryVal === 'boolean' ? (
+                                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Dictionary ${activeDictName} boolean key ${entryKey}`}
+                                      checked={entryVal}
+                                      onChange={(e) => handleUpdateDictEntry(entryKey, e.target.checked)}
+                                      className="accent-blue-600 h-4 w-4"
+                                    />
+                                    <span className="font-mono">{entryVal ? 'true' : 'false'}</span>
+                                  </label>
                                 ) : typeof entryVal === 'number' ? (
                                   <input
                                     type="number"
@@ -3135,191 +3751,400 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
-                {varEntries.map(([key, val]) => {
-                  const showAsImage =
-                    typeof val === 'string' && (isImageField(key) || isImageValue(val));
-                  const previewUrl = resolveAssetPreviewUrl(val, imageAssets);
+              {varNotice && (
+                <div
+                  data-testid="var-rename-notice"
+                  className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2"
+                >
+                  <span>{varNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setVarNotice('')}
+                    aria-label="Dismiss variable notice"
+                    className="text-emerald-600 dark:text-emerald-300 hover:underline font-semibold cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
 
-                  return (
-                    <div key={key} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-                      <div className="sm:w-60 shrink-0 space-y-1">
-                        <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          variables.{key}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            data-testid={`copy-var-${key}`}
-                            onClick={() => handleCopySyntax(`{{variables.${key}}}`)}
-                            title="Copy variable syntax"
-                            className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
-                          >
-                            {copiedToken === `{{variables.${key}}}` ? (
-                              <>
-                                <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
-                                <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3 opacity-60" aria-hidden="true" />
-                                {`{{variables.${key}}}`}
-                              </>
-                            )}
-                          </button>
-                          {key === 'money' && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopySyntax('{{money}}')}
-                              title="Copy formatted currency syntax"
-                              className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
-                            >
-                              {copiedToken === '{{money}}' ? (
-                                <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
-                              ) : (
-                                <Copy className="h-3 w-3 opacity-60" aria-hidden="true" />
-                              )}
-                              {'{{money}}'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex-1 min-w-0 flex items-center gap-3">
-                        {typeof val === 'boolean' ? (
-                          <label className="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={val}
-                              onChange={(e) => handleUpdateVariable(key, e.target.checked)}
-                              className="accent-blue-600 h-4 w-4"
-                            />
-                            {val ? 'true' : 'false'}
-                          </label>
-                        ) : typeof val === 'number' ? (
-                          <input
-                            type="number"
-                            aria-label={`Variable ${key}`}
-                            value={val}
-                            onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
-                            className="w-full max-w-md rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
-                          />
-                        ) : showAsImage ? (
-                          <div className="flex flex-wrap items-center gap-2 flex-1" data-testid={`var-photo-editor-${key}`}>
-                            <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                              {previewUrl ? (
-                                <SafeImage
-                                  src={previewUrl}
-                                  alt={key}
-                                  className="h-full w-full object-cover"
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                      Project Variables ({varEntries.length})
+                    </span>
+                    {varEntries.length > 1 && (
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                        Drag or use ↑ ↓ to reorder
+                      </span>
+                    )}
+                  </div>
+                  {varEntries.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                        Auto-Sort:
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="sort-vars-asc"
+                        onClick={() => handleSortVariables('asc')}
+                        title="Sort Variables A–Z"
+                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                      >
+                        A–Z
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="sort-vars-desc"
+                        onClick={() => handleSortVariables('desc')}
+                        title="Sort Variables Z–A"
+                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                      >
+                        Z–A
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {varEntries.map(([key, val], varIdx) => {
+                    const showAsImage =
+                      typeof val === 'string' && (isImageField(key) || isImageValue(val));
+                    const previewUrl = resolveAssetPreviewUrl(val, imageAssets);
+                    const isRenaming = editingVarKey === key;
+                    const sanitizedPreview = sanitizeIdentifier(varRenameDraft);
+                    const isDragOver = dragOverVarKey === key && draggingVarKey !== key;
+
+                    return (
+                      <div
+                        key={key}
+                        data-testid={`project-var-item-${key}`}
+                        draggable={!isRenaming && varEntries.length > 1}
+                        onDragStart={(e) => {
+                          setDraggingVarKey(key);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', key);
+                        }}
+                        onDragOver={(e) => {
+                          if (!draggingVarKey || draggingVarKey === key) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverVarKey !== key) setDragOverVarKey(key);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverVarKey === key) setDragOverVarKey(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const source = draggingVarKey || e.dataTransfer.getData('text/plain');
+                          if (source && source !== key) handleReorderVariables(source, key);
+                          setDraggingVarKey(null);
+                          setDragOverVarKey(null);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingVarKey(null);
+                          setDragOverVarKey(null);
+                        }}
+                        className={`p-4 flex flex-col sm:flex-row sm:items-center gap-3 transition-colors ${
+                          isDragOver ? 'bg-blue-50/50 dark:bg-blue-950/40 ring-2 ring-inset ring-blue-500/60' : ''
+                        } ${draggingVarKey === key ? 'opacity-50' : ''}`}
+                      >
+                        <div className="sm:w-64 shrink-0 min-w-0 space-y-1">
+                          {isRenaming ? (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-1">
+                                <span className="font-mono text-xs text-slate-400 shrink-0">variables.</span>
+                                <input
+                                  type="text"
+                                  aria-label={`Edit name for variable ${key}`}
+                                  data-testid="rename-var-input"
+                                  value={varRenameDraft}
+                                  autoFocus
+                                  onChange={(e) => {
+                                    setVarRenameDraft(e.target.value);
+                                    if (varRenameError) setVarRenameError('');
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleCommitRenameVar(key);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      handleCancelRenameVar();
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 rounded border border-blue-400 dark:border-blue-600 bg-white dark:bg-slate-950 px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
                                 />
-                              ) : (
-                                <div className="h-full w-full flex items-center justify-center text-slate-400">
-                                  <ImageIcon className="h-4 w-4" aria-hidden="true" />
-                                </div>
+                                <button
+                                  type="button"
+                                  aria-label={`Save variable name ${key}`}
+                                  data-testid="save-var-rename-btn"
+                                  onClick={() => handleCommitRenameVar(key)}
+                                  className="p-1 rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer shrink-0"
+                                  title="Save name"
+                                >
+                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Cancel renaming variable ${key}`}
+                                  onClick={handleCancelRenameVar}
+                                  className="p-1 rounded border border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                                  title="Cancel"
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                              {varRenameDraft.trim() &&
+                                sanitizedPreview &&
+                                sanitizedPreview !== varRenameDraft.trim() && (
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                    Will save as: {sanitizedPreview}
+                                  </p>
+                                )}
+                              {varRenameError && (
+                                <p
+                                  role="alert"
+                                  data-testid="rename-var-error"
+                                  className="text-[11px] text-red-600 dark:text-red-400"
+                                >
+                                  {varRenameError}
+                                </p>
                               )}
                             </div>
-                            <select
-                              aria-label={`Pick photo asset for variable ${key}`}
-                              value={
-                                imageAssets.some((a) => `asset:${a.id}` === val) ||
-                                ARTWORK_GALLERY.some((g) => g.url === val)
-                                  ? String(val)
-                                  : '__custom__'
-                              }
-                              onChange={(e) => {
-                                if (e.target.value !== '__custom__') {
-                                  handleUpdateVariable(key, e.target.value);
-                                }
-                              }}
-                              className="flex-1 min-w-[180px] max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          ) : (
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {varEntries.length > 1 && (
+                                <GripVertical
+                                  className="h-3.5 w-3.5 text-slate-400/70 shrink-0 cursor-grab active:cursor-grabbing"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <div className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                variables.{key}
+                              </div>
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-1.5 pl-5 min-w-0">
+                            <button
+                              type="button"
+                              data-testid={`copy-var-${key}`}
+                              onClick={() => handleCopySyntax(`{{variables.${key}}}`)}
+                              title={`Copy {{variables.${key}}}`}
+                              className="inline-flex items-center gap-1 max-w-full overflow-hidden font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                             >
-                              <option value="__custom__">Custom / Uploaded Photo</option>
-                              {imageAssets.length > 0 && (
-                                <optgroup label="Project Media Assets">
-                                  {imageAssets.map((a) => (
-                                    <option key={a.id} value={`asset:${a.id}`}>
-                                      {a.name} ({a.category})
+                              {copiedToken === `{{variables.${key}}}` ? (
+                                <>
+                                  <Check className="h-3 w-3 shrink-0 text-emerald-500" aria-hidden="true" />
+                                  <span className="truncate text-emerald-600 dark:text-emerald-400">Copied!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+                                  <span className="truncate">{`{{variables.${key}}}`}</span>
+                                </>
+                              )}
+                            </button>
+                            {key === 'money' && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopySyntax('{{money}}')}
+                                title="Copy formatted currency syntax"
+                                className="inline-flex items-center gap-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                              >
+                                {copiedToken === '{{money}}' ? (
+                                  <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="h-3 w-3 opacity-60" aria-hidden="true" />
+                                )}
+                                {'{{money}}'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex-1 min-w-0 flex items-center gap-3">
+                          {typeof val === 'boolean' ? (
+                            <label className="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={val}
+                                onChange={(e) => handleUpdateVariable(key, e.target.checked)}
+                                className="accent-blue-600 h-4 w-4"
+                              />
+                              {val ? 'true' : 'false'}
+                            </label>
+                          ) : typeof val === 'number' ? (
+                            <input
+                              type="number"
+                              aria-label={`Variable ${key}`}
+                              value={val}
+                              onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
+                              className="w-full max-w-md rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
+                            />
+                          ) : showAsImage ? (
+                            <div className="flex flex-wrap items-center gap-2 flex-1" data-testid={`var-photo-editor-${key}`}>
+                              <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                                {previewUrl ? (
+                                  <SafeImage
+                                    src={previewUrl}
+                                    alt={key}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="h-full w-full flex items-center justify-center text-slate-400">
+                                    <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                                  </div>
+                                )}
+                              </div>
+                              <select
+                                aria-label={`Pick photo asset for variable ${key}`}
+                                value={
+                                  imageAssets.some((a) => `asset:${a.id}` === val) ||
+                                  ARTWORK_GALLERY.some((g) => g.url === val)
+                                    ? String(val)
+                                    : '__custom__'
+                                }
+                                onChange={(e) => {
+                                  if (e.target.value !== '__custom__') {
+                                    handleUpdateVariable(key, e.target.value);
+                                  }
+                                }}
+                                className="flex-1 min-w-[180px] max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                              >
+                                <option value="__custom__">Custom / Uploaded Photo</option>
+                                {imageAssets.length > 0 && (
+                                  <optgroup label="Project Media Assets">
+                                    {imageAssets.map((a) => (
+                                      <option key={a.id} value={`asset:${a.id}`}>
+                                        {a.name} ({a.category})
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
+                                <optgroup label="Built-in Artwork">
+                                  {ARTWORK_GALLERY.map((art) => (
+                                    <option key={art.url} value={art.url}>
+                                      {art.label}
                                     </option>
                                   ))}
                                 </optgroup>
-                              )}
-                              <optgroup label="Built-in Artwork">
-                                {ARTWORK_GALLERY.map((art) => (
-                                  <option key={art.url} value={art.url}>
-                                    {art.label}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            </select>
-                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
-                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                              Upload
+                              </select>
+                              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
+                                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                Upload
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="sr-only"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      readImageFileAsDataUrl(f, (dataUrl) =>
+                                        handleUpdateVariable(key, dataUrl),
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 flex-1 max-w-lg">
                               <input
-                                type="file"
-                                accept="image/*"
-                                className="sr-only"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) {
-                                    readImageFileAsDataUrl(f, (dataUrl) =>
-                                      handleUpdateVariable(key, dataUrl),
-                                    );
-                                  }
-                                  e.target.value = '';
-                                }}
+                                type="text"
+                                aria-label={`Variable ${key}`}
+                                value={String(val)}
+                                onChange={(e) => handleUpdateVariable(key, e.target.value)}
+                                className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm"
                               />
-                            </label>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2 flex-1 max-w-lg">
-                            <input
-                              type="text"
-                              aria-label={`Variable ${key}`}
-                              value={String(val)}
-                              onChange={(e) => handleUpdateVariable(key, e.target.value)}
-                              className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm"
-                            />
-                            <label
-                              title={`Upload photo for ${key}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
-                            >
-                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                              Photo
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="sr-only"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) {
-                                    readImageFileAsDataUrl(f, (dataUrl) =>
-                                      handleUpdateVariable(key, dataUrl),
-                                    );
-                                  }
-                                  e.target.value = '';
-                                }}
-                              />
-                            </label>
-                          </div>
-                        )}
+                              <label
+                                title={`Upload photo for ${key}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
+                              >
+                                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                Photo
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="sr-only"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      readImageFileAsDataUrl(f, (dataUrl) =>
+                                        handleUpdateVariable(key, dataUrl),
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
+                          )}
 
-                        {key === 'money' && typeof val === 'number' && (
-                          <span className="text-xs font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
-                            Displays as {formatMoney(val, project.monetaryConfig)}
-                          </span>
-                        )}
+                          {key === 'money' && typeof val === 'number' && (
+                            <span className="text-xs font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+                              Displays as {formatMoney(val, project.monetaryConfig)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
+                          {varEntries.length > 1 && (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={`Move variable ${key} up`}
+                                title="Move up"
+                                data-testid={`move-var-up-${key}`}
+                                disabled={varIdx === 0}
+                                onClick={() => handleMoveVariableByDelta(key, -1)}
+                                className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Move variable ${key} down`}
+                                title="Move down"
+                                data-testid={`move-var-down-${key}`}
+                                disabled={varIdx === varEntries.length - 1}
+                                onClick={() => handleMoveVariableByDelta(key, 1)}
+                                className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1 rounded cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Rename variable ${key}`}
+                            title={`Rename variable ${key}`}
+                            data-testid={`rename-var-btn-${key}`}
+                            onClick={() => handleStartRenameVar(key)}
+                            className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded cursor-pointer"
+                          >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete variable ${key}`}
+                            title={`Delete variable ${key}`}
+                            onClick={() => handleDeleteVariable(key)}
+                            className="text-slate-400 hover:text-red-600 p-1.5 rounded cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        aria-label={`Delete variable ${key}`}
-                        onClick={() => handleDeleteVariable(key)}
-                        className="text-slate-400 hover:text-red-600 p-1.5 rounded cursor-pointer self-end sm:self-center"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                    );
+                  })}
+                  {varEntries.length === 0 && (
+                    <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                      No variables yet. Create one above.
                     </div>
-                  );
-                })}
+                  )}
+                </div>
               </div>
             </div>
           )}

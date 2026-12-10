@@ -9,6 +9,7 @@ import {
   BUILT_IN_FONTS,
   calculateAgeFromDob,
   calculateOfflineProgress,
+  captureArrayFieldGroupSnapshot,
   CARD_LAYOUT_STYLE_OPTIONS,
   clampHotspotRect,
   coerceWidgetPropOverride,
@@ -16,6 +17,7 @@ import {
   computeDialogueGraph,
   copyEventToTarget,
   countMediaAssetUsage,
+  countStaleFieldGroupRows,
   createArrayRowFolder,
   createInitialRuntimeState,
   DEFAULT_THEME_PRESETS,
@@ -73,12 +75,15 @@ import {
   renameProjectArray,
   renameProjectArrayField,
   renameProjectDictionary,
+  renameProjectVariable,
   reorderArrayRecordFields,
+  reorderObjectKeys,
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveEffectiveListColumns,
   sortArrayRecordFields,
+  sortObjectKeys,
   updateMatchingArrayRecords,
   resolveLocalizedText,
   resolveSelectWidgetOptions,
@@ -2922,4 +2927,113 @@ test('53. Calendar birthday matching (MM-DD), date tokens, on_date_change trigge
   assert.ok(html.includes("c.operator === 'array_has_birthday_today'"));
   assert.ok(html.includes("fireEvents(scene, 'on_date_change'"));
   assert.ok(html.includes("c.startsWith('birthdayNames(')"));
+});
+
+test('54. reorderObjectKeys, sortObjectKeys (A-Z / Z-A), and reference-safe renameProjectVariable work cleanly', () => {
+  const sample = { zeta: 1, alpha: 2, stage10: 3, stage2: 4 };
+  assert.deepEqual(Object.keys(sortObjectKeys(sample, 'asc')), ['alpha', 'stage2', 'stage10', 'zeta']);
+  assert.deepEqual(Object.keys(sortObjectKeys(sample, 'desc')), ['zeta', 'stage10', 'stage2', 'alpha']);
+  assert.deepEqual(Object.keys(reorderObjectKeys(sample, 'stage2', 'zeta')), ['stage2', 'zeta', 'alpha', 'stage10']);
+
+  const project = createDefaultProject();
+  project.data.variables = {
+    money: 500,
+    fanScore: 120,
+    energy: 80,
+  };
+  project.offlineProgress = {
+    enabled: true,
+    targetVariable: 'fanScore',
+    ratePerSecondExpr: 'variables.fanScore * 0.1',
+    maxOfflineHours: 8,
+    minAwaySeconds: 60,
+    welcomeTitle: 'Welcome Back',
+    currencyPrefix: '',
+  };
+  project.scenes[0].widgets.push({
+    id: 'w_score_txt',
+    type: 'text',
+    name: 'Score Label',
+    props: { text: 'Score: {{variables.fanScore}} / {{fanScore}} / {{money}}', visible: true },
+  });
+  project.scenes[0].events.push({
+    id: 'ev_score_up',
+    name: 'Add Score',
+    enabled: true,
+    trigger: { type: 'on_widget_click', widgetId: 'btn_1' },
+    conditions: [{ id: 'c1', leftPath: 'variables.fanScore', operator: 'gte', rightValue: '10' }],
+    actions: [{ id: 'a1', type: 'add_number', targetPath: 'variables.fanScore', deltaExpr: '5' }],
+  });
+
+  // Validation checks
+  assert.equal(renameProjectVariable(project, 'fanScore', '   ').ok, false);
+  assert.equal(renameProjectVariable(project, 'fanScore', 'energy').ok, false);
+  assert.equal(renameProjectVariable(project, 'missingVar', 'newName').ok, false);
+
+  // Successful rename preserves key order and rewrites all references
+  const res = renameProjectVariable(project, 'fanScore', 'fame Points');
+  assert.equal(res.ok, true);
+  assert.equal(res.newName, 'fame_Points');
+  assert.deepEqual(Object.keys(res.project.data.variables), ['money', 'fame_Points', 'energy']);
+  assert.equal(res.project.data.variables.fame_Points, 120);
+  assert.ok(res.updatedRefs >= 5);
+
+  const updatedTxt = res.project.scenes[0].widgets.find((w) => w.id === 'w_score_txt');
+  assert.equal(updatedTxt?.props.text, 'Score: {{variables.fame_Points}} / {{fame_Points}} / {{money}}');
+
+  const updatedEv = res.project.scenes[0].events.find((e) => e.id === 'ev_score_up');
+  assert.equal(updatedEv?.conditions[0].leftPath, 'variables.fame_Points');
+  assert.equal(updatedEv?.actions[0].targetPath, 'variables.fame_Points');
+  assert.equal(res.project.offlineProgress?.targetVariable, 'fame_Points');
+  assert.equal(res.project.offlineProgress?.ratePerSecondExpr, 'variables.fame_Points * 0.1');
+});
+
+test('55. Field-group snapshot locks row folder placement while editing grouped field until confirmed', () => {
+  const initialRows = [
+    { id: 'm1', name: 'Hana', role: 'Vocal' },
+    { id: 'm2', name: 'Sora', role: 'Dance' },
+    { id: 'm3', name: 'Mina', role: 'Visual' },
+  ];
+  const snapshot = captureArrayFieldGroupSnapshot(initialRows, 'name');
+  assert.deepEqual(snapshot, { m1: 'Hana', m2: 'Sora', m3: 'Mina' });
+  assert.equal(countStaleFieldGroupRows(initialRows, 'name', snapshot), 0);
+
+  // Simulate user typing into m1.name ("Hana" -> "Zoe") while grouped by "name"
+  const editedRows = [
+    { id: 'm1', name: 'Zoe', role: 'Vocal' },
+    { id: 'm2', name: 'Sora', role: 'Dance' },
+    { id: 'm3', name: 'Mina', role: 'Visual' },
+  ];
+  assert.equal(countStaleFieldGroupRows(editedRows, 'name', snapshot), 1);
+
+  const groupingCfg = {
+    mode: 'field' as const,
+    groupByField: 'name',
+    folders: [],
+    rowFolderMap: {},
+  };
+
+  // With snapshot overrides, m1 remains in folder "Hana" (no re-sort / no unmount / no focus loss)
+  const lockedSections = groupIndexedArrayRows(
+    editedRows.map((row, rowIdx) => ({ row, rowIdx })),
+    groupingCfg,
+    { fieldValueOverrides: snapshot },
+  );
+  assert.deepEqual(
+    lockedSections.map((s) => `${s.label}:${s.items.map((i) => i.row.id).join(',')}`),
+    ['Hana:m1', 'Mina:m3', 'Sora:m2'],
+  );
+
+  // After user clicks Confirm, refreshed snapshot re-sorts m1 into folder "Zoe"
+  const confirmedSnapshot = captureArrayFieldGroupSnapshot(editedRows, 'name');
+  assert.equal(countStaleFieldGroupRows(editedRows, 'name', confirmedSnapshot), 0);
+  const confirmedSections = groupIndexedArrayRows(
+    editedRows.map((row, rowIdx) => ({ row, rowIdx })),
+    groupingCfg,
+    { fieldValueOverrides: confirmedSnapshot },
+  );
+  assert.deepEqual(
+    confirmedSections.map((s) => `${s.label}:${s.items.map((i) => i.row.id).join(',')}`),
+    ['Mina:m3', 'Sora:m2', 'Zoe:m1'],
+  );
 });
