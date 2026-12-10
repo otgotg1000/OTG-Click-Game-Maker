@@ -94,6 +94,7 @@ import {
   resolveRadioSegmentedColors,
   resolveSelectWidgetOptions,
   resolveTemplateString,
+  resolveWidgetSortDirection,
   sortArrayRecords,
   setPathValue,
   toHtmlDateInputValue,
@@ -2571,6 +2572,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         : (localInputValues[widget.id] ?? '');
       const inputId = `rt-${widget.id}`;
       const resolvedOptions = resolveDynamicSelectOptions(p, state, project);
+      const strCurrentVal = String(currentVal ?? '');
+      const needsSelectPlaceholder =
+        strCurrentVal === '' &&
+        resolvedOptions.length > 0 &&
+        !resolvedOptions.some((opt) => opt.value === '');
       return (
         <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
           {p.fieldLabel && (
@@ -2582,7 +2588,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             id={inputId}
             data-testid="runtime-select"
             data-options-source={p.optionsDataSource || ''}
-            value={String(currentVal ?? '')}
+            value={strCurrentVal}
             onChange={(e) => handleInputChange(widget, e.target.value)}
             style={{
               backgroundColor: theme.surfaceColor,
@@ -2591,6 +2597,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             }}
             className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
+            {needsSelectPlaceholder && <option value="">— Select —</option>}
             {resolvedOptions.map((opt, optIdx) => (
               <option key={`${opt.value}-${optIdx}`} value={opt.value}>
                 {opt.label}
@@ -2648,7 +2655,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       );
       const resolvedGridSortKey = resolveDynamicSortField(p.sortByKey, state, project);
       const sortedGridItems: DataRecord[] = resolvedGridSortKey
-        ? sortArrayRecords(filteredItems, resolvedGridSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+        ? sortArrayRecords(
+            filteredItems,
+            resolvedGridSortKey,
+            resolveWidgetSortDirection(p.sortDirection, p.sortByKey, widget.type),
+          )
         : filteredItems;
       const items: DataRecord[] =
         p.maxItems && p.maxItems > 0 ? sortedGridItems.slice(0, p.maxItems) : sortedGridItems;
@@ -3026,7 +3037,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       );
       const resolvedListSortKey = resolveDynamicSortField(p.sortByKey, state, project);
       const sortedListItems: DataRecord[] = resolvedListSortKey
-        ? sortArrayRecords(filteredItems, resolvedListSortKey, p.sortDirection === 'desc' ? 'desc' : 'asc')
+        ? sortArrayRecords(
+            filteredItems,
+            resolvedListSortKey,
+            resolveWidgetSortDirection(p.sortDirection, p.sortByKey, widget.type),
+          )
         : filteredItems;
       const items: DataRecord[] =
         p.maxItems && p.maxItems > 0 ? sortedListItems.slice(0, p.maxItems) : sortedListItems;

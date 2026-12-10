@@ -1247,8 +1247,9 @@ ${
       }
       if (a.type === 'sort_array' && a.arrayName) {
         const arr = state.data.arrays[a.arrayName];
-        if (Array.isArray(arr) && arr.length > 1) {
-          state.data.arrays[a.arrayName] = sortRecordsList(arr, a.itemField || 'name', a.sortDirection === 'desc' ? 'desc' : 'asc');
+        const sf = resolveSortField(a.itemField || 'name');
+        if (sf && Array.isArray(arr) && arr.length > 1) {
+          state.data.arrays[a.arrayName] = sortRecordsList(arr, sf, a.sortDirection === 'desc' ? 'desc' : 'asc');
         }
       }
       if (a.type === 'merge_arrays') {
@@ -1256,7 +1257,7 @@ ${
         const srcs = (Array.isArray(a.sourceArrays) ? a.sourceArrays : []).map(s => String(s || '').trim().replace(/^arrays\\./, '')).filter(Boolean);
         if (tgt && srcs.length > 0) {
           let merged = resolveMultiArray(srcs[0], srcs.slice(1), !!a.preventDuplicates).map(x => JSON.parse(JSON.stringify(x)));
-          const sf = String(a.itemField || '').trim();
+          const sf = resolveSortField(a.itemField || '');
           if (sf && merged.length > 1) merged = sortRecordsList(merged, sf, a.sortDirection === 'desc' ? 'desc' : 'asc');
           state.data.arrays[tgt] = merged;
         }
@@ -1489,19 +1490,42 @@ ${
     const inkCss = surf === 'dark' ? 'color:#ffffff;' : 'color:'+THEME.textColor+';';
     return 'background-color:' + esc(applyBgOpacity(base, p.bgOpacity)) + ';' + inkCss + borderCss + 'border-radius:' + THEME_RADIUS + ';';
   }
+  function resolveRecordFieldVal(row, rawKey) {
+    if (!row || typeof row !== 'object') return undefined;
+    let cleaned = String(rawKey || '').trim();
+    if (!cleaned) return undefined;
+    if (cleaned.startsWith('item.')) cleaned = cleaned.slice(5).trim();
+    else if (cleaned.startsWith('arrays.')) {
+      const segs = cleaned.split('.');
+      if (segs.length >= 3) cleaned = segs.slice(2).join('.').trim();
+    }
+    if (!cleaned) return undefined;
+    if (cleaned in row && row[cleaned] !== undefined) return row[cleaned];
+    const lower = cleaned.toLowerCase();
+    const keys = Object.keys(row);
+    const ci = keys.find(k => k.toLowerCase() === lower);
+    if (ci !== undefined && row[ci] !== undefined) return row[ci];
+    const norm = lower.replace(/[^a-z0-9]/g, '');
+    if (norm) {
+      const nm = keys.find(k => k.toLowerCase().replace(/[^a-z0-9]/g, '') === norm);
+      if (nm !== undefined && row[nm] !== undefined) return row[nm];
+    }
+    return undefined;
+  }
   function sortRecordsList(arr, sortKey, dirMode) {
     const key = String(sortKey || '').trim();
     if (!key || !Array.isArray(arr) || arr.length <= 1) return arr;
     const dir = dirMode === 'desc' ? -1 : 1;
+    const pNum = (v) => (typeof v === 'number' ? v : Number(String(v).replace(/,/g, '').trim()));
     return arr.slice().sort((a, b) => {
-      const av = a && a[key], bv = b && b[key];
+      const av = resolveRecordFieldVal(a, key), bv = resolveRecordFieldVal(b, key);
       const ae = av === undefined || av === null || av === '';
       const be = bv === undefined || bv === null || bv === '';
       if (ae && be) return 0;
       if (ae) return 1;
       if (be) return -1;
-      const an = typeof av === 'number' ? av : Number(av);
-      const bn = typeof bv === 'number' ? bv : Number(bv);
+      const an = pNum(av);
+      const bn = pNum(bv);
       if (typeof av !== 'boolean' && typeof bv !== 'boolean' && String(av).trim() !== '' && String(bv).trim() !== '' && Number.isFinite(an) && Number.isFinite(bn)) {
         return (an - bn) * dir;
       }
@@ -1586,7 +1610,12 @@ ${
     }
     const sk = resolveSortField(p.sortByKey);
     if (sk) {
-      const resolvedDir = String(p.sortDirection || 'asc').includes('{{') ? tpl(p.sortDirection).trim() : (p.sortDirection || 'asc');
+      const rawSortExpr = String(p.sortByKey || '').trim();
+      const isDynSort = rawSortExpr.includes('{{') || /^(variables|dictionaries|settings)\\.|^lookup:/.test(rawSortExpr);
+      const fallbackDir = isDynSort ? 'desc' : 'asc';
+      const resolvedDir = p.sortDirection
+        ? (String(p.sortDirection).includes('{{') ? tpl(p.sortDirection).trim() : String(p.sortDirection))
+        : fallbackDir;
       out = sortRecordsList(out, sk, resolvedDir === 'desc' ? 'desc' : 'asc');
     }
     if (p.maxItems && Number(p.maxItems) > 0) {
@@ -2123,7 +2152,8 @@ ${
           opts = merged;
         }
       }
-      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><select data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" data-options-source="'+esc(srcStr)+'">'+opts.map(o=>'<option value="'+esc(o.value)+'"'+(val===o.value?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
+      const needsPlaceholder = val === '' && opts.length > 0 && !opts.some(o => String(o.value) === '');
+      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><select data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" data-options-source="'+esc(srcStr)+'">'+(needsPlaceholder?'<option value="" selected>— Select —</option>':'')+opts.map(o=>'<option value="'+esc(o.value)+'"'+(val===o.value?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
     }
     if (w.type === 'progress_bar') {
       const num = Math.max(0, Math.min(p.maxValue||100, Number(tpl(p.valueExpr||'0')) || 0));
@@ -2384,10 +2414,8 @@ ${
         const k = String(colKey || '').trim();
         if (!k) return undefined;
         const findOnRow = (tk) => {
-          if (tk in r && r[tk] !== undefined && r[tk] !== null && r[tk] !== '') return r[tk];
-          const lk = tk.toLowerCase();
-          const mk = Object.keys(r).find(x => x.toLowerCase() === lk);
-          return (mk && r[mk] !== undefined && r[mk] !== null && r[mk] !== '') ? r[mk] : undefined;
+          const v = resolveRecordFieldVal(r, tk);
+          return (v !== undefined && v !== null && v !== '') ? v : undefined;
         };
         const direct = findOnRow(k);
         if (direct !== undefined) return direct;

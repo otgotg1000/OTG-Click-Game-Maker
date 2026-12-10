@@ -75,6 +75,7 @@ import {
   HOVER_ANIMATION_OPTIONS,
   humanizeFieldKey,
   isDarkGameTheme,
+  isDynamicSortExpression,
   isGlassTheme,
   moveItemInList,
   resolveDataTableCellValue,
@@ -86,6 +87,7 @@ import {
   resolveEffectiveListColumns,
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
+  resolveWidgetSortDirection,
   sortArrayRecords,
   toggleItemDetailField,
 } from '../engine/logic';
@@ -1035,7 +1037,11 @@ export function SceneEditor({
         const rawListRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
         const resolvedGridPreviewSort = resolveDynamicSortFieldFromData(p.sortByKey, project.data);
         const sortedPreviewRows = resolvedGridPreviewSort
-          ? sortArrayRecords(rawListRows, resolvedGridPreviewSort, p.sortDirection === 'desc' ? 'desc' : 'asc')
+          ? sortArrayRecords(
+              rawListRows,
+              resolvedGridPreviewSort,
+              resolveWidgetSortDirection(p.sortDirection, p.sortByKey, w.type),
+            )
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
@@ -1636,7 +1642,11 @@ export function SceneEditor({
         const rawListRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
         const resolvedListPreviewSort = resolveDynamicSortFieldFromData(p.sortByKey, project.data);
         const sortedPreviewRows = resolvedListPreviewSort
-          ? sortArrayRecords(rawListRows, resolvedListPreviewSort, p.sortDirection === 'desc' ? 'desc' : 'asc')
+          ? sortArrayRecords(
+              rawListRows,
+              resolvedListPreviewSort,
+              resolveWidgetSortDirection(p.sortDirection, p.sortByKey, w.type),
+            )
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
@@ -7129,7 +7139,7 @@ export function SceneEditor({
                                       props: { ...w.props, options: next },
                                     }));
                                   }}
-                                  placeholder="Saved value (e.g. easy)"
+                                  placeholder="Saved value (must match array field, e.g. dance)"
                                   className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
                                 />
                                 {selectedWidget.type === 'radio_group' && (
@@ -7603,11 +7613,20 @@ export function SceneEditor({
                                 <span>Show Rank Column (#1, #2, #3...)</span>
                               </label>
 
-                              <div className="space-y-2">
+                                <div className="space-y-2">
                                 {tableCols.map((col, colIdx) => {
+                                  const dynSortToken = isDynamicSortExpression(selectedWidget.props.sortByKey)
+                                    ? (selectedWidget.props.sortByKey ?? '').trim()
+                                    : '';
+                                  const varFieldTokens = Array.from(
+                                    new Set([
+                                      ...(dynSortToken ? [dynSortToken] : []),
+                                      ...Object.keys(project.data.variables ?? {}).map((vk) => `{{variables.${vk}}}`),
+                                    ]),
+                                  );
                                   const fieldOptions = Array.from(
                                     new Set([
-                                      ...(col.key ? [col.key] : []),
+                                      ...(col.key && !varFieldTokens.includes(col.key) ? [col.key] : []),
                                       ...availableTableFields,
                                     ]),
                                   );
@@ -7692,6 +7711,15 @@ export function SceneEditor({
                                                 {fk === '_sourceArray' ? '_sourceArray (Array Name)' : fk}
                                               </option>
                                             ))}
+                                            {varFieldTokens.length > 0 && (
+                                              <optgroup label="Dynamic Variable Field">
+                                                {varFieldTokens.map((vt) => (
+                                                  <option key={vt} value={vt}>
+                                                    {vt}
+                                                  </option>
+                                                ))}
+                                              </optgroup>
+                                            )}
                                           </select>
                                         </div>
 
@@ -9166,7 +9194,7 @@ export function SceneEditor({
                                         props: {
                                           ...w.props,
                                           sortByKey: token,
-                                          sortDirection: w.props.sortDirection ?? 'asc',
+                                          sortDirection: w.props.sortDirection ?? 'desc',
                                         },
                                       }))
                                     }
@@ -9179,16 +9207,18 @@ export function SceneEditor({
                                   list={nonIdFieldKeys.length > 0 ? 'insp-bound-array-fields' : undefined}
                                   placeholder="None, field name, or {{variables.sortBy}}"
                                   value={selectedWidget.props.sortByKey ?? ''}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
+                                    const nextVal = e.target.value;
+                                    const nextDefaultDir = isDynamicSortExpression(nextVal) ? 'desc' : 'asc';
                                     updateSelectedWidget((w) => ({
                                       ...w,
                                       props: {
                                         ...w.props,
-                                        sortByKey: e.target.value,
-                                        sortDirection: w.props.sortDirection ?? 'asc',
+                                        sortByKey: nextVal,
+                                        sortDirection: w.props.sortDirection ?? nextDefaultDir,
                                       },
-                                    }))
-                                  }
+                                    }));
+                                  }}
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
                                 />
                               </div>
@@ -9202,7 +9232,11 @@ export function SceneEditor({
                                 <select
                                   id="insp-list-sort-dir"
                                   data-testid="insp-list-sort-dir"
-                                  value={selectedWidget.props.sortDirection ?? 'asc'}
+                                  value={resolveWidgetSortDirection(
+                                    selectedWidget.props.sortDirection,
+                                    selectedWidget.props.sortByKey,
+                                    selectedWidget.type,
+                                  )}
                                   onChange={(e) =>
                                     updateSelectedWidget((w) => ({
                                       ...w,
@@ -9214,8 +9248,8 @@ export function SceneEditor({
                                   }
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
                                 >
-                                  <option value="asc">A → Z / Low → High</option>
-                                  <option value="desc">Z → A / High → Low</option>
+                                  <option value="desc">High → Low / Z → A</option>
+                                  <option value="asc">Low → High / A → Z</option>
                                 </select>
                               </div>
                             </div>

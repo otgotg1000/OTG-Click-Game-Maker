@@ -2081,7 +2081,7 @@ export function executeEventActions(
 
       case 'sort_array': {
         const arrName = action.arrayName;
-        const sortField = (action.itemField ?? 'name').trim();
+        const sortField = resolveDynamicSortField(action.itemField ?? 'name', nextState, project);
         if (!arrName || !sortField) break;
         const list = nextState.data.arrays[arrName] ?? [];
         if (list.length <= 1) break;
@@ -2115,7 +2115,7 @@ export function executeEventActions(
           Boolean(action.preventDuplicates),
         ).map((item) => JSON.parse(JSON.stringify(item)) as DataRecord);
 
-        const sortField = (action.itemField ?? '').trim();
+        const sortField = resolveDynamicSortField(action.itemField ?? '', nextState, project);
         if (sortField && merged.length > 1) {
           const dir = action.sortDirection === 'desc' ? 'desc' : 'asc';
           merged = sortArrayRecords(merged, sortField, dir);
@@ -4025,11 +4025,19 @@ export function resolveListItemRawImage(
  * (e.g. "skillPoints" -> "Skill Points", "group_id" -> "Group ID").
  */
 export function humanizeFieldKey(key: string): string {
-  const cleaned = key
-    .trim()
+  let raw = key.trim();
+  if (raw.startsWith('{{') && raw.endsWith('}}')) {
+    raw = raw.slice(2, -2).trim();
+  }
+  if (/^(variables|dictionaries|settings)\./.test(raw)) {
+    const parts = raw.split('.');
+    raw = parts[parts.length - 1] || raw;
+  }
+  const cleaned = raw
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ');
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleaned) return '';
   return cleaned
     .split(' ')
@@ -5257,6 +5265,76 @@ export function updateMatchingArrayRecords(
 }
 
 /**
+ * Strips common path prefixes (`item.`, `arrays.<name>.`) and resolves a field
+ * from a DataRecord using exact match, case-insensitive match, or normalized
+ * alphanumeric fallback (so `'Dance'` / `'Dance Score'` matches `'dance'` / `'danceScore'`).
+ */
+export function resolveSortableRecordValue(
+  row: DataRecord | undefined | null,
+  rawKey: string,
+): unknown {
+  if (!row || typeof row !== 'object') return undefined;
+  let cleaned = String(rawKey ?? '').trim();
+  if (!cleaned) return undefined;
+  if (cleaned.startsWith('item.')) {
+    cleaned = cleaned.slice('item.'.length).trim();
+  } else if (cleaned.startsWith('arrays.')) {
+    const segs = cleaned.split('.');
+    if (segs.length >= 3) cleaned = segs.slice(2).join('.').trim();
+  }
+  if (!cleaned) return undefined;
+  if (cleaned in row && row[cleaned] !== undefined) {
+    return row[cleaned];
+  }
+  const lower = cleaned.toLowerCase();
+  const keys = Object.keys(row);
+  const ciMatch = keys.find((k) => k.toLowerCase() === lower);
+  if (ciMatch !== undefined && row[ciMatch] !== undefined) {
+    return row[ciMatch];
+  }
+  const norm = lower.replace(/[^a-z0-9]/g, '');
+  if (norm) {
+    const normMatch = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '') === norm);
+    if (normMatch !== undefined && row[normMatch] !== undefined) {
+      return row[normMatch];
+    }
+  }
+  return undefined;
+}
+
+/** Returns true when a sort field points to a dynamic runtime variable or dictionary. */
+export function isDynamicSortExpression(rawSortByKey?: string): boolean {
+  const raw = String(rawSortByKey ?? '').trim();
+  if (!raw) return false;
+  return (
+    raw.includes('{{') ||
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:')
+  );
+}
+
+/**
+ * Resolves effective sort direction for list/grid/table widgets.
+ * - Explicit `'asc'` / `'desc'` is always honored.
+ * - `data_table` defaults to `'desc'` (High → Low).
+ * - Dynamic variable sorts on `data_list` / `item_grid` default to `'desc'` (High → Low)
+ *   so Dropdown-driven leaderboards rank highest points first automatically.
+ */
+export function resolveWidgetSortDirection(
+  sortDirection?: 'asc' | 'desc' | string,
+  sortByKey?: string,
+  widgetType?: string,
+): 'asc' | 'desc' {
+  if (sortDirection === 'asc') return 'asc';
+  if (sortDirection === 'desc') return 'desc';
+  if (widgetType === 'data_table') return 'desc';
+  if (isDynamicSortExpression(sortByKey)) return 'desc';
+  return 'asc';
+}
+
+/**
  * Pure immutable sorter for DataRecord arrays supporting both natural
  * case-insensitive text sorting (A-Z / Z-A) and numeric sorting (Low-High / High-Low).
  */
@@ -5269,17 +5347,24 @@ export function sortArrayRecords(
   if (!key || !Array.isArray(list) || list.length <= 1) return list;
   const dir = direction === 'desc' ? -1 : 1;
 
+  const parseSortableNum = (v: unknown): number => {
+    if (typeof v === 'number') return v;
+    const cleaned = String(v).replace(/,/g, '').trim();
+    if (!cleaned) return Number.NaN;
+    return Number(cleaned);
+  };
+
   return [...list].sort((a, b) => {
-    const av = a?.[key];
-    const bv = b?.[key];
+    const av = resolveSortableRecordValue(a, key);
+    const bv = resolveSortableRecordValue(b, key);
     const aEmpty = av === undefined || av === null || av === '';
     const bEmpty = bv === undefined || bv === null || bv === '';
     if (aEmpty && bEmpty) return 0;
     if (aEmpty) return 1;
     if (bEmpty) return -1;
 
-    const aNum = typeof av === 'number' ? av : Number(av);
-    const bNum = typeof bv === 'number' ? bv : Number(bv);
+    const aNum = parseSortableNum(av);
+    const bNum = parseSortableNum(bv);
     const bothNumeric =
       typeof av !== 'boolean' &&
       typeof bv !== 'boolean' &&
@@ -6066,15 +6151,8 @@ export function resolveDataTableCellValue(
   if (!key) return undefined;
 
   const findOnRow = (targetKey: string): unknown => {
-    if (targetKey in row && row[targetKey] !== undefined && row[targetKey] !== null && row[targetKey] !== '') {
-      return row[targetKey];
-    }
-    const lower = targetKey.toLowerCase();
-    const matched = Object.keys(row).find((k) => k.toLowerCase() === lower);
-    if (matched && row[matched] !== undefined && row[matched] !== null && row[matched] !== '') {
-      return row[matched];
-    }
-    return undefined;
+    const val = resolveSortableRecordValue(row, targetKey);
+    return val !== undefined && val !== null && val !== '' ? val : undefined;
   };
 
   const direct = findOnRow(key);

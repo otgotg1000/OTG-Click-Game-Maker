@@ -113,6 +113,8 @@ import {
   resolveDynamicSortField,
   resolveDynamicSortFieldFromData,
   resolveMultiArrayRecords,
+  resolveSortableRecordValue,
+  resolveWidgetSortDirection,
   resolveRadioSegmentedColors,
   triggerAllEvents,
   triggerSceneEvents,
@@ -4312,8 +4314,77 @@ test('v2.32: built-in Min/Max point limits on Event Sheet actions (variables, di
   assert.ok(idLog[0].title.includes('Batas Min/Max Poin Built-in'));
 });
 
+test('v2.32 fix: case-insensitive/normalized Dropdown sort (Dance -> dance), comma numbers, dynamic High->Low defaults, and HTML5 export parity', () => {
+  const idols = [
+    { id: '1', nama: 'Winter', dance: 82, vocal: 98, danceScore: '950' },
+    { id: '2', nama: 'Karina', dance: 99, vocal: 85, danceScore: '1,250' },
+    { id: '3', nama: 'Ningning', dance: 88, vocal: 97, danceScore: '1,050' },
+  ];
 
+  // 1. Case-insensitive, prefix-stripped, and normalized alphanumeric field resolution
+  assert.equal(resolveSortableRecordValue(idols[1], 'Dance'), 99);
+  assert.equal(resolveSortableRecordValue(idols[1], 'DANCE'), 99);
+  assert.equal(resolveSortableRecordValue(idols[1], 'arrays.idols.dance'), 99);
+  assert.equal(resolveSortableRecordValue(idols[1], 'item.dance'), 99);
+  assert.equal(resolveSortableRecordValue(idols[1], 'Dance Score'), '1,250');
 
+  // 2. Sorting High -> Low when Dropdown saved value has different casing ("Dance" vs "dance")
+  const byDanceDesc = sortArrayRecords(idols, 'Dance', 'desc');
+  assert.deepEqual(byDanceDesc.map((r) => r.nama), ['Karina', 'Ningning', 'Winter']);
 
+  // Comma-formatted numeric strings sort numerically ("1,250" > "1,050" > "950")
+  const byCommaDesc = sortArrayRecords(idols, 'Dance Score', 'desc');
+  assert.deepEqual(byCommaDesc.map((r) => r.nama), ['Karina', 'Ningning', 'Winter']);
 
+  // 3. Default widget sort direction: dynamic variable on data_list / item_grid defaults to High -> Low ('desc')
+  assert.equal(resolveWidgetSortDirection(undefined, '{{variables.sortBy}}', 'data_list'), 'desc');
+  assert.equal(resolveWidgetSortDirection(undefined, 'variables.sortBy', 'item_grid'), 'desc');
+  assert.equal(resolveWidgetSortDirection('asc', '{{variables.sortBy}}', 'data_list'), 'asc');
+  assert.equal(resolveWidgetSortDirection(undefined, 'name', 'data_list'), 'asc');
+  assert.equal(resolveWidgetSortDirection(undefined, 'vocal', 'data_table'), 'desc');
 
+  // 4. Clean humanized header for dynamic variable columns
+  assert.equal(humanizeFieldKey('{{variables.sortBy}}'), 'Sort By');
+
+  // 5. sort_array & merge_arrays resolve dynamic itemField ({{variables.sortBy}} -> 'Dance')
+  const project = createDefaultProject();
+  project.data.variables.sortBy = 'Dance';
+  project.data.arrays.idols = idols.map((r) => ({ ...r }));
+  let state = createInitialRuntimeState(project);
+  state = executeEventActions(
+    [
+      {
+        id: 'act_dyn_sort',
+        type: 'sort_array',
+        arrayName: 'idols',
+        itemField: '{{variables.sortBy}}',
+        sortDirection: 'desc',
+      },
+    ],
+    state,
+    project,
+    project.globalEvents,
+  ).nextState;
+  assert.deepEqual(state.data.arrays.idols.map((r) => r.nama), ['Karina', 'Ningning', 'Winter']);
+
+  // 6. Standalone HTML5 export parity
+  project.scenes[0].widgets.push({
+    id: 'w_dd_sort',
+    type: 'select',
+    name: 'Sort Picker',
+    props: {
+      bindPath: 'variables.sortBy',
+      options: [
+        { label: 'Dance', value: 'Dance' },
+        { label: 'Vocal', value: 'Vocal' },
+      ],
+    },
+  });
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function resolveRecordFieldVal('));
+  assert.ok(html.includes('const sf = resolveSortField(a.itemField'));
+  assert.ok(html.includes('— Select —'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
+  assert.doesNotThrow(() => new Function(runtimeScript));
+});
