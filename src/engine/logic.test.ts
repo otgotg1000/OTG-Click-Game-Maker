@@ -4310,8 +4310,8 @@ test('v2.32: built-in Min/Max point limits on Event Sheet actions (variables, di
   const idLog = getLatestEngineChangelog(3, 'id');
   assert.equal(enLog.length, 3);
   assert.equal(idLog.length, 3);
-  assert.ok(enLog[0].title.includes('Built-in Min/Max'));
-  assert.ok(idLog[0].title.includes('Batas Min/Max Poin Built-in'));
+  assert.ok(enLog.some((e) => e.version === '2.32.0' && e.title.includes('Built-in Min/Max')));
+  assert.ok(idLog.some((e) => e.version === '2.32.0' && e.title.includes('Batas Min/Max Poin Built-in')));
 });
 
 test('v2.32 fix: case-insensitive/normalized Dropdown sort (Dance -> dance), comma numbers, dynamic High->Low defaults, and HTML5 export parity', () => {
@@ -4431,4 +4431,12 @@ test('v2.33: Exact Virtual Scale (1920x1080) and Mobile Browser Landscape Mode (
   assert.ok(promptHtml.includes('Please Rotate Your Device to Landscape'));
   const promptScriptMatches = [...promptHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(promptScriptMatches[promptScriptMatches.length - 1][1]));
+
+  // 4. Engine version bumped to 2.33.0 with localized What's New notes
+  assert.equal(ENGINE_VERSION, '2.33.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.33.0');
+  assert.ok(latestEn[0].title.includes('Exact Virtual Scale'));
+  assert.ok(latestId[0].title.includes('Exact Scale'));
 });

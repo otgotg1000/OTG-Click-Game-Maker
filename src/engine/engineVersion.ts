@@ -1,7 +1,7 @@
-export const ENGINE_VERSION = '2.32.0';
-export const ENGINE_SHORT_VERSION = 'v2.32';
+export const ENGINE_VERSION = '2.33.0';
+export const ENGINE_SHORT_VERSION = 'v2.33';
 export const ENGINE_RELEASE_SUMMARY =
-  'Built-in Action Min/Max Limits, Dynamic Variable Sort By Field & Localized Update Notes';
+  'Exact Virtual Scale (1920×1080 Mobile Fit), Auto-Rotate 90° Landscape Export & Enlarged Table Thumbnails';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -107,6 +107,22 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.33.0',
+    shortVersion: 'v2.33',
+    title: 'Exact Virtual Scale (1920×1080 Fit), Mobile Auto-Rotate Landscape & Larger Table Thumbnails',
+    titleId: 'Exact Scale (Pas 1920×1080 di HP), Auto-Rotate 90° Landscape & Thumbnail Tabel Lebih Besar',
+    highlights: [
+      'Exact Scale (Keep Ratio): new Screen Display & Scaling Mode in Projects & Export scales your full 1920×1080 desktop layout proportionally to fit any mobile or desktop screen with identical widget sizing and zero scrolling.',
+      'Mobile Browser Orientation (Direct index.html Export): added Auto-Rotate 90° (Landscape) and Rotate Device Prompt modes so standalone index.html exports open sideways in Landscape on mobile browsers without needing itch.io.',
+      'Data Table: slightly enlarged row photo thumbnails across Canvas, Playtest, and HTML5 exports (Portrait 42×56 px, Landscape 64×40 px, Square 48×48 px) for clearer character portraits.',
+    ],
+    highlightsId: [
+      'Exact Scale (Keep Ratio): mode baru di Projects & Export agar tampilan game 1920×1080 diperkecil secara proporsional pas di layar HP maupun desktop dengan tata letak persis sama dan bebas scroll.',
+      'Mobile Browser Orientation (Export index.html Langsung): tambah pilihan Auto-Rotate 90° (Landscape) dan Rotate Device Prompt supaya file index.html yang dibuka langsung di browser HP tetap tampil Landscape tanpa perlu itch.io.',
+      'Data Table: ukuran thumbnail foto pada baris tabel diperbesar sedikit di Canvas, Playtest, maupun HTML5 Export (Portrait 42×56 px, Landscape 64×40 px, Square 48×48 px) agar foto member lebih jelas.',
+    ],
+  },
   {
     version: '2.32.0',
     shortVersion: 'v2.32',
