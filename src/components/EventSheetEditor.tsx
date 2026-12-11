@@ -1558,23 +1558,75 @@ export function EventSheetEditor({
                       <option value="textColor">text color (#hex)</option>
                     </select>
                     {act.propName === 'itemLayout' ? (
-                      <select
-                        aria-label="Card layout style value"
-                        data-testid="set-prop-layout-select"
-                        value={
-                          CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === act.propValueExpr)
-                            ? act.propValueExpr
-                            : 'portrait_card'
-                        }
-                        onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
-                        className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                      >
-                        {CARD_LAYOUT_STYLE_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                      (() => {
+                        const curExpr = act.propValueExpr ?? '';
+                        const isPresetLayout = CARD_LAYOUT_STYLE_OPTIONS.some(
+                          (o) => o.value === curExpr,
+                        );
+                        return isPresetLayout ? (
+                          <div className="flex items-center gap-1 min-w-0">
+                            <select
+                              aria-label="Card layout style value"
+                              data-testid="set-prop-layout-select"
+                              value={curExpr || 'portrait_card'}
+                              onChange={(e) => {
+                                if (e.target.value === '__custom_var__') {
+                                  updateAction(act.id, { propValueExpr: '{{variables.cardStyle}}' });
+                                } else {
+                                  updateAction(act.id, { propValueExpr: e.target.value });
+                                }
+                              }}
+                              className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                            >
+                              {CARD_LAYOUT_STYLE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                              <option value="__custom_var__">Use Variable / Expression…</option>
+                            </select>
+                            <InsertVariableButton
+                              project={project}
+                              compact
+                              mode="template"
+                              includeEventSyntax
+                              label="Var"
+                              ariaLabel="Insert variable for Card Layout Style"
+                              testId="set-prop-layout-var-btn"
+                              onInsert={(tok) => updateAction(act.id, { propValueExpr: tok })}
+                            />
+                          </div>
+                        ) : (
+                          <div className="sm:col-span-3 flex items-center gap-1.5 min-w-0">
+                            <input
+                              type="text"
+                              data-testid="set-prop-layout-input"
+                              aria-label="Card layout style variable or value"
+                              value={curExpr}
+                              onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                              placeholder="e.g. {{variables.cardStyle}} or {{inputValue}}"
+                              className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                            />
+                            <InsertVariableButton
+                              project={project}
+                              compact
+                              mode="template"
+                              includeEventSyntax
+                              ariaLabel="Insert variable into Card Layout Style"
+                              testId="set-prop-layout-var-btn"
+                              onInsert={(tok) => updateAction(act.id, { propValueExpr: tok })}
+                            />
+                            <button
+                              type="button"
+                              data-testid="set-prop-layout-preset-btn"
+                              onClick={() => updateAction(act.id, { propValueExpr: 'portrait_card' })}
+                              className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              Preset
+                            </button>
+                          </div>
+                        );
+                      })()
                     ) : act.propName === 'itemColumns' ? (
                       <select
                         aria-label="Card grid columns value"
@@ -1660,7 +1712,9 @@ export function EventSheetEditor({
                   {(act.propName === 'itemLayout' || act.propName === 'itemColumns') && (
                     <p className="text-[10px] text-slate-500 dark:text-slate-400">
                       Pick your Data List or Item Grid widget above so players can switch its Card
-                      Layout Style or column count live when this event runs.
+                      Layout Style or column count live via presets or a variable like{' '}
+                      <code className="font-mono">{'{{variables.cardStyle}}'}</code> or{' '}
+                      <code className="font-mono">{'{{inputValue}}'}</code>.
                     </p>
                   )}
                   {act.propName === 'itemImageKey' && (

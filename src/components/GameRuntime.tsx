@@ -78,6 +78,7 @@ import {
   getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
   isDarkGameTheme,
+  isDynamicCardLayoutExpr,
   isGlassTheme,
   isUnlockableItemUnlocked,
   isWidgetDisabled,
@@ -86,6 +87,7 @@ import {
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveDataTableCellValue,
+  resolveDynamicCardLayout,
   resolveDynamicSelectOptions,
   resolveDynamicSortField,
   resolveEffectiveListColumns,
@@ -2710,10 +2712,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           </div>
         );
       }
+      const effectiveGridLayout = resolveDynamicCardLayout(p.itemLayout, state, project, 'card');
       const cols = Math.max(1, Math.min(6, p.itemColumns ?? p.columns ?? 4));
-      const isPortraitCard = p.itemLayout === 'portrait_card';
-      const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
-      const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+      const isPortraitCard = effectiveGridLayout === 'portrait_card';
+      const isWidePhotoBars = effectiveGridLayout === 'wide_photo_bars';
+      const isTallPosterBars = effectiveGridLayout === 'tall_poster_bars';
       const isPhotoBars = isWidePhotoBars || isTallPosterBars;
       const itemGapPx = isPhotoBars ? 18 : isPortraitCard ? 16 : 10;
       const itemAlignLayout = getDataListAlignLayout(cols, itemGapPx, p.dataListAlign);
@@ -2742,7 +2745,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         return (
           <div
             data-testid="runtime-item-grid"
-            data-item-layout={p.itemLayout}
+            data-item-layout={effectiveGridLayout}
             data-card-align={itemAlignLayout.align}
             className={`w-full ${animClass}`}
             style={itemGridStyle}
@@ -3102,20 +3105,22 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         );
       }
 
-      const isPortraitCard = p.itemLayout === 'portrait_card';
-      const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
-      const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+      const effectiveListLayout = resolveDynamicCardLayout(p.itemLayout, state, project, 'row');
+      const isPortraitCard = effectiveListLayout === 'portrait_card';
+      const isWidePhotoBars = effectiveListLayout === 'wide_photo_bars';
+      const isTallPosterBars = effectiveListLayout === 'tall_poster_bars';
       const isPhotoBars = isWidePhotoBars || isTallPosterBars;
-      const isProfileGrid = p.itemLayout === 'profile_grid';
-      const isGradientRow = p.itemLayout === 'gradient_row';
-      const isCardGrid = p.itemLayout === 'card';
-      const isCompact = p.itemLayout === 'compact';
+      const isProfileGrid = effectiveListLayout === 'profile_grid';
+      const isGradientRow = effectiveListLayout === 'gradient_row';
+      const isCardGrid = effectiveListLayout === 'card';
+      const isCompact = effectiveListLayout === 'compact';
       const cols = resolveEffectiveListColumns(
-        p.itemLayout,
+        effectiveListLayout,
         widget.props.itemColumns ?? widget.props.columns,
         override.itemLayout,
         override.itemColumns,
         6,
+        isDynamicCardLayoutExpr(widget.props.itemLayout),
       );
       const listGapPx = isPhotoBars
         ? 18
@@ -3156,7 +3161,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         return (
           <div
             data-testid="runtime-data-list"
-            data-item-layout={p.itemLayout}
+            data-item-layout={effectiveListLayout}
             data-card-align={listAlignLayout.align}
             className={`w-full ${animClass}`}
             style={listGridStyle}

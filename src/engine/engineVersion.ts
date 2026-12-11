@@ -1,7 +1,7 @@
-export const ENGINE_VERSION = '2.35.0';
-export const ENGINE_SHORT_VERSION = 'v2.35';
+export const ENGINE_VERSION = '2.36.0';
+export const ENGINE_SHORT_VERSION = 'v2.36';
 export const ENGINE_RELEASE_SUMMARY =
-  'Slim Non-Overlapping Scrollbar, HBox-Aligned Compact Dropdown & Themed Landscape Choice Popup';
+  'Mobile UI Zoom Slider & Variable-Driven Card Layout Style';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -107,6 +107,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.36.0',
+    shortVersion: 'v2.36',
+    title: 'Mobile UI & Font Zoom Slider + Variable Card Layout Style',
+    titleId: 'Slider Mobile UI & Font Zoom + Opsi Variable untuk Card Layout Style',
+    highlights: [
+      'Mobile Screen UI & Font Zoom Slider: replaced fixed preset cards in Projects & Export and in-game Reading Controls with a smooth 1.00×–2.50× slider (step 0.05×) plus Reset to Auto so you can fine-tune mobile button and text size freely.',
+      'Variable Card Layout Style: Card Layout Style on Data List, Item Grid, and Event Sheet actions now lets you write or insert a variable expression (e.g. {{variables.cardStyle}}) so Dropdowns and Buttons can switch card layouts live.',
+    ],
+    highlightsId: [
+      'Slider Mobile Screen UI & Font Zoom: mengganti pilihan preset tetap di Projects & Export serta menu Reading Controls (Aa) dalam game menjadi slider halus 1.00×–2.50× (langkah 0.05×) lengkap dengan tombol Reset ke Auto.',
+      'Card Layout Style dengan Variable: pilihan Card Layout Style pada Data List, Item Grid, dan aksi Event Sheet kini mendukung input variable (mis. {{variables.cardStyle}}) agar style kartu bisa diganti otomatis lewat Dropdown atau Tombol.',
+    ],
+  },
   {
     version: '2.35.0',
     shortVersion: 'v2.35',

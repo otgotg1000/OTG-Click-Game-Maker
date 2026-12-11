@@ -194,7 +194,7 @@ export interface DialogueScript {
 
 export type ScreenScaleMode = 'fit' | 'fill' | 'stretch' | 'scale';
 export type MobileLandscapeMode = 'responsive' | 'auto_rotate' | 'rotate_prompt';
-export type MobileUiScaleOption = 'auto' | '1' | '1.35' | '1.65' | '2';
+export type MobileUiScaleOption = 'auto' | '1' | '1.35' | '1.65' | '2' | (string & {});
 
 export interface ExportPolishConfig {
   faviconUrl?: string;
@@ -521,7 +521,8 @@ export interface WidgetProps {
     | 'profile_grid'
     | 'gradient_row'
     | 'wide_photo_bars'
-    | 'tall_poster_bars';
+    | 'tall_poster_bars'
+    | (string & {});
   itemCardBgColor?: string;
   itemRowShape?: 'default' | 'rounded' | 'pill' | 'square';
   itemColumns?: number;

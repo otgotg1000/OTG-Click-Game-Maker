@@ -44,9 +44,11 @@ import {
   getContrastTextColor,
   getGlassStageBackdrop,
   getGlassSurfaceCssProps,
+  getMobileUiScaleSliderState,
   getTodayIsoDate,
   isDarkGameTheme,
   isGlassTheme,
+  resolveGameStageConfig,
 } from '../engine/logic';
 import {
   type ProjectHealthIssue,
@@ -1116,77 +1118,85 @@ export function SystemsAndExport({
               data-testid="mobile-ui-scale-panel"
               className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-700/80 space-y-2.5"
             >
-              <div>
-                <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  Mobile Screen UI &amp; Font Zoom (Bigger Buttons &amp; Text on Phones)
-                </h4>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                  On phones, 1920×1080 shrinks down tightly. Boost mobile UI zoom so fonts, buttons, and table rows stay crisp and easy to tap without changing desktop layout.
-                </p>
-              </div>
-              <div
-                role="radiogroup"
-                aria-label="Mobile screen UI zoom"
-                className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2"
-              >
-                {(
-                  [
-                    {
-                      id: 'auto',
-                      title: 'Auto (Recommended)',
-                      desc: '1.85× on 1920×1080 phones, crisp & balanced.',
-                    },
-                    {
-                      id: '1',
-                      title: '1.0× (Exact 1:1)',
-                      desc: 'Full 1920×1080 shrink with smallest UI.',
-                    },
-                    {
-                      id: '1.35',
-                      title: '1.35× (Balanced)',
-                      desc: 'Moderately larger fonts and buttons.',
-                    },
-                    {
-                      id: '1.65',
-                      title: '1.65× (Comfort)',
-                      desc: 'Readable text and easy-to-tap buttons.',
-                    },
-                    {
-                      id: '2',
-                      title: '2.0× (Extra Large)',
-                      desc: '2× bigger text, buttons & widgets (960×540 on 16:9).',
-                    },
-                  ] as const
-                ).map((opt) => {
-                  const active = (exportPolish.mobileUiScale ?? 'auto') === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      data-testid={`systems-mobile-ui-scale-${opt.id}`}
-                      onClick={() => updateExportPolish({ mobileUiScale: opt.id })}
-                      className={`text-left rounded-lg border p-2.5 transition-colors cursor-pointer ${
-                        active
-                          ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 ring-1 ring-blue-600'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600'
-                      }`}
-                    >
-                      <div
-                        className={`text-xs font-bold ${
-                          active ? 'text-blue-700 dark:text-blue-300' : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                      >
-                        {opt.title}
+              {(() => {
+                const stageCfg = resolveGameStageConfig(project);
+                const mobState = getMobileUiScaleSliderState(
+                  exportPolish.mobileUiScale,
+                  stageCfg.width,
+                );
+                const effMobileW = Math.max(320, Math.round(stageCfg.width / mobState.value));
+                const effMobileH = Math.max(200, Math.round(stageCfg.height / mobState.value));
+                return (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          Mobile Screen UI &amp; Font Zoom (Bigger Buttons &amp; Text on Phones)
+                        </h4>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          Slide to zoom UI, buttons, and text on phones without changing your desktop{' '}
+                          {stageCfg.width}×{stageCfg.height} layout.
+                        </p>
                       </div>
-                      <p className="text-[10.5px] text-slate-600 dark:text-slate-400 mt-1 leading-snug">
-                        {opt.desc}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          data-testid="systems-mobile-ui-scale-value"
+                          className="rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 text-xs font-mono font-bold text-blue-700 dark:text-blue-300 tabular-nums"
+                        >
+                          {mobState.displayLabel}
+                        </span>
+                        {!mobState.isAuto && (
+                          <button
+                            type="button"
+                            data-testid="systems-mobile-ui-scale-auto"
+                            onClick={() => updateExportPolish({ mobileUiScale: 'auto' })}
+                            className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            Use Auto
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
+                      <input
+                        id="systems-mobile-ui-scale-slider"
+                        data-testid="systems-mobile-ui-scale-slider"
+                        type="range"
+                        min={1}
+                        max={2.5}
+                        step={0.05}
+                        value={mobState.value}
+                        aria-label="Mobile Screen UI and Font Zoom"
+                        onChange={(e) => {
+                          const nextVal = Number(e.target.value);
+                          const formatted =
+                            Number.isFinite(nextVal) && Math.abs(nextVal - 1) < 0.001
+                              ? '1'
+                              : Number.isFinite(nextVal)
+                                ? nextVal.toFixed(2)
+                                : 'auto';
+                          updateExportPolish({ mobileUiScale: formatted });
+                        }}
+                        className="w-full accent-blue-600 cursor-pointer"
+                      />
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span>1.00× (Original)</span>
+                        <span>1.50×</span>
+                        <span>2.00×</span>
+                        <span>2.50× (Extra Large)</span>
+                      </div>
+                      <p className="text-[10.5px] text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+                        Effective mobile virtual size:{' '}
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                          {effMobileW}×{effMobileH} px
+                        </span>{' '}
+                        (higher zoom = larger buttons, readable tables &amp; smooth scroll).
                       </p>
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
 

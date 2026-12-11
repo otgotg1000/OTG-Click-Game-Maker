@@ -47,6 +47,7 @@ import { HotspotVisualEditor } from './HotspotVisualEditor';
 import {
   applyBackgroundOpacity,
   buildImageDirectionalFadeCss,
+  CARD_LAYOUT_STYLE_OPTIONS,
   copyEventToTarget,
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
@@ -75,13 +76,16 @@ import {
   HOVER_ANIMATION_OPTIONS,
   humanizeFieldKey,
   isDarkGameTheme,
+  isDynamicCardLayoutExpr,
   isDynamicSortExpression,
   isGlassTheme,
+  isValidCardLayoutPreset,
   moveItemInList,
   resolveDataTableCellValue,
   resolveMultiArrayRecords,
   parseItemDetailFields,
   resolveCardSurfaceColors,
+  resolveDynamicCardLayoutFromData,
   resolveDynamicSelectOptions,
   resolveDynamicSortFieldFromData,
   resolveEffectiveListColumns,
@@ -1044,9 +1048,10 @@ export function SceneEditor({
       }
 
       if (w.type === 'item_grid') {
-        const isPortraitCard = p.itemLayout === 'portrait_card';
-        const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
-        const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+        const effectiveGridLayout = resolveDynamicCardLayoutFromData(p.itemLayout, project.data, 'card');
+        const isPortraitCard = effectiveGridLayout === 'portrait_card';
+        const isWidePhotoBars = effectiveGridLayout === 'wide_photo_bars';
+        const isTallPosterBars = effectiveGridLayout === 'tall_poster_bars';
         const isPhotoBars = isWidePhotoBars || isTallPosterBars;
         const rawListRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
         const resolvedGridPreviewSort = resolveDynamicSortFieldFromData(p.sortByKey, project.data);
@@ -1620,14 +1625,15 @@ export function SceneEditor({
       }
 
       if (w.type === 'data_list') {
-        const isPortraitCard = p.itemLayout === 'portrait_card';
-        const isProfileGrid = p.itemLayout === 'profile_grid';
-        const isGradientRow = p.itemLayout === 'gradient_row';
-        const isWidePhotoBars = p.itemLayout === 'wide_photo_bars';
-        const isTallPosterBars = p.itemLayout === 'tall_poster_bars';
+        const effectiveListLayout = resolveDynamicCardLayoutFromData(p.itemLayout, project.data, 'row');
+        const isPortraitCard = effectiveListLayout === 'portrait_card';
+        const isProfileGrid = effectiveListLayout === 'profile_grid';
+        const isGradientRow = effectiveListLayout === 'gradient_row';
+        const isWidePhotoBars = effectiveListLayout === 'wide_photo_bars';
+        const isTallPosterBars = effectiveListLayout === 'tall_poster_bars';
         const isPhotoBars = isWidePhotoBars || isTallPosterBars;
-        const isCardGrid = p.itemLayout === 'card';
-        const isCompact = p.itemLayout === 'compact';
+        const isCardGrid = effectiveListLayout === 'card';
+        const isCompact = effectiveListLayout === 'compact';
         const textAlignCfg = getCardTextAlignStyles(p.textAlign);
         const listCardColors = resolveCardSurfaceColors(
           p,
@@ -1665,11 +1671,12 @@ export function SceneEditor({
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
         const listCols = resolveEffectiveListColumns(
-          p.itemLayout,
+          effectiveListLayout,
           p.itemColumns ?? p.columns,
           undefined,
           undefined,
           6,
+          isDynamicCardLayoutExpr(p.itemLayout),
         );
         const sampleRows = limitedPreviewRows.slice(
           0,
@@ -1717,7 +1724,7 @@ export function SceneEditor({
         return (
           <div
             data-testid="canvas-data-list-preview"
-            data-item-layout={p.itemLayout || 'row'}
+            data-item-layout={effectiveListLayout}
             data-card-align={listAlignLayout.align}
             className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
             style={customStyle}
@@ -8116,54 +8123,132 @@ export function SceneEditor({
 
                           {selectedWidget.type === 'item_grid' ? (
                             <>
+                              {(() => {
+                                const rawGridLayout = selectedWidget.props.itemLayout ?? 'card';
+                                const gridPresets = ['card', 'portrait_card', 'wide_photo_bars', 'tall_poster_bars'];
+                                const isGridPreset = gridPresets.includes(rawGridLayout);
+                                return (
                               <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label
-                                    htmlFor="insp-grid-layout"
-                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
-                                  >
-                                    Card Style
-                                  </label>
-                                  <select
-                                    id="insp-grid-layout"
-                                    data-testid="insp-grid-layout"
-                                    value={selectedWidget.props.itemLayout ?? 'card'}
-                                    onChange={(e) => {
-                                      const nextLayout = e.target.value as
-                                        | 'card'
-                                        | 'portrait_card'
-                                        | 'wide_photo_bars'
-                                        | 'tall_poster_bars';
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: {
-                                          ...w.props,
-                                          itemLayout: nextLayout,
-                                          ...(nextLayout === 'portrait_card' || nextLayout === 'tall_poster_bars'
-                                            ? {
-                                                imageOrientation: 'portrait',
-                                                imagePosition: w.props.imagePosition ?? 'top',
-                                                hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
-                                              }
-                                            : nextLayout === 'wide_photo_bars'
-                                              ? {
-                                                  imageOrientation: 'landscape',
-                                                  imagePosition: w.props.imagePosition ?? 'top',
-                                                  hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
-                                                }
-                                              : {}),
-                                        },
-                                      }));
-                                    }}
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                                  >
-                                    <option value="card">Compact Icon Tile</option>
-                                    <option value="portrait_card">Portrait Photo Card</option>
-                                    <option value="wide_photo_bars">Photo Banner + Label Bars</option>
-                                    <option value="tall_poster_bars">Tall Poster + Label Bars</option>
-                                  </select>
+                                <div className={isGridPreset ? '' : 'col-span-2'}>
+                                  <div className="flex items-center justify-between gap-1 mb-1">
+                                    <label
+                                      htmlFor="insp-grid-layout"
+                                      className="block font-semibold text-slate-700 dark:text-slate-300"
+                                    >
+                                      Card Style
+                                    </label>
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      label="Use Var"
+                                      ariaLabel="Pick variable for Item Grid Card Style"
+                                      testId="insp-grid-layout-var-btn"
+                                      onInsert={(token) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemLayout: token },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                  {(() => {
+                                    if (isGridPreset) {
+                                      return (
+                                        <select
+                                          id="insp-grid-layout"
+                                          data-testid="insp-grid-layout"
+                                          value={rawGridLayout}
+                                          onChange={(e) => {
+                                            if (e.target.value === '__custom_var__') {
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemLayout: '{{variables.cardStyle}}' },
+                                              }));
+                                              return;
+                                            }
+                                            const nextLayout = e.target.value as
+                                              | 'card'
+                                              | 'portrait_card'
+                                              | 'wide_photo_bars'
+                                              | 'tall_poster_bars';
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: {
+                                                ...w.props,
+                                                itemLayout: nextLayout,
+                                                ...(nextLayout === 'portrait_card' || nextLayout === 'tall_poster_bars'
+                                                  ? {
+                                                      imageOrientation: 'portrait',
+                                                      imagePosition: w.props.imagePosition ?? 'top',
+                                                      hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
+                                                    }
+                                                  : nextLayout === 'wide_photo_bars'
+                                                    ? {
+                                                        imageOrientation: 'landscape',
+                                                        imagePosition: w.props.imagePosition ?? 'top',
+                                                        hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
+                                                      }
+                                                    : {}),
+                                              },
+                                            }));
+                                          }}
+                                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                        >
+                                          <option value="card">Compact Icon Tile</option>
+                                          <option value="portrait_card">Portrait Photo Card</option>
+                                          <option value="wide_photo_bars">Photo Banner + Label Bars</option>
+                                          <option value="tall_poster_bars">Tall Poster + Label Bars</option>
+                                          <option value="__custom_var__">Use Variable / Write Expression…</option>
+                                        </select>
+                                      );
+                                    }
+                                    const resolvedGridPreview = resolveDynamicCardLayoutFromData(
+                                      rawGridLayout,
+                                      project.data,
+                                      'card',
+                                    );
+                                    return (
+                                      <div className="space-y-1">
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            id="insp-grid-layout"
+                                            data-testid="insp-grid-layout-var-input"
+                                            type="text"
+                                            placeholder="{{variables.cardStyle}}"
+                                            value={rawGridLayout}
+                                            onChange={(e) =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemLayout: e.target.value },
+                                              }))
+                                            }
+                                            className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                          />
+                                          <button
+                                            type="button"
+                                            data-testid="insp-grid-layout-preset-btn"
+                                            onClick={() =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemLayout: 'card' },
+                                              }))
+                                            }
+                                            className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                          >
+                                            Preset
+                                          </button>
+                                        </div>
+                                        <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                          Live style:{' '}
+                                          <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                            {resolvedGridPreview}
+                                          </span>
+                                        </p>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
-                                <div>
+                                <div className={isGridPreset ? '' : 'col-span-2'}>
                                   <label
                                     htmlFor="insp-grid-cols"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
@@ -8189,6 +8274,8 @@ export function SceneEditor({
                                   </select>
                                 </div>
                               </div>
+                                );
+                              })()}
 
                               <div>
                                 <span className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -8260,58 +8347,58 @@ export function SceneEditor({
                                   <input
                                     type="color"
                                     aria-label="Pick card background color"
-                                    value={
-                                      /^#[0-9a-f]{6}$/i.test(selectedWidget.props.itemCardBgColor ?? '')
-                                        ? selectedWidget.props.itemCardBgColor
-                                        : selectedWidget.props.itemLayout === 'wide_photo_bars' ||
-                                            selectedWidget.props.itemLayout === 'tall_poster_bars'
-                                          ? '#24262b'
-                                          : '#1e293b'
-                                    }
-                                    onChange={(e) =>
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: { ...w.props, itemCardBgColor: e.target.value },
-                                      }))
-                                    }
-                                    className="h-7 w-8 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
-                                  />
-                                  <input
-                                    id="insp-grid-card-bg"
-                                    data-testid="insp-grid-card-bg"
-                                    type="text"
-                                    placeholder={
-                                      selectedWidget.props.itemLayout === 'wide_photo_bars' ||
-                                      selectedWidget.props.itemLayout === 'tall_poster_bars'
-                                        ? 'Default (#24262b bars)'
-                                        : 'Theme Default'
-                                    }
-                                    value={selectedWidget.props.itemCardBgColor ?? ''}
-                                    onChange={(e) =>
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: { ...w.props, itemCardBgColor: e.target.value },
-                                      }))
-                                    }
-                                    className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs font-mono"
-                                  />
+                                      value={
+                                        /^#[0-9a-f]{6}$/i.test(selectedWidget.props.itemCardBgColor ?? '')
+                                          ? selectedWidget.props.itemCardBgColor
+                                          : resolveDynamicCardLayoutFromData(selectedWidget.props.itemLayout, project.data, 'card') === 'wide_photo_bars' ||
+                                              resolveDynamicCardLayoutFromData(selectedWidget.props.itemLayout, project.data, 'card') === 'tall_poster_bars'
+                                            ? '#24262b'
+                                            : '#1e293b'
+                                      }
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemCardBgColor: e.target.value },
+                                        }))
+                                      }
+                                      className="h-7 w-8 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer shrink-0"
+                                    />
+                                    <input
+                                      id="insp-grid-card-bg"
+                                      data-testid="insp-grid-card-bg"
+                                      type="text"
+                                      placeholder={
+                                        resolveDynamicCardLayoutFromData(selectedWidget.props.itemLayout, project.data, 'card') === 'wide_photo_bars' ||
+                                        resolveDynamicCardLayoutFromData(selectedWidget.props.itemLayout, project.data, 'card') === 'tall_poster_bars'
+                                          ? 'Default (#24262b bars)'
+                                          : 'Theme Default'
+                                      }
+                                      value={selectedWidget.props.itemCardBgColor ?? ''}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemCardBgColor: e.target.value },
+                                        }))
+                                      }
+                                      className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs font-mono"
+                                    />
+                                  </div>
                                 </div>
-                              </div>
 
-                              <div>
-                                <label
-                                  htmlFor="insp-grid-hover-effect"
-                                  className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
-                                >
-                                  Hover Animation
-                                </label>
-                                <select
-                                  id="insp-grid-hover-effect"
-                                  data-testid="insp-grid-hover-effect"
-                                  value={
-                                    selectedWidget.props.hoverEffect ??
-                                    (selectedWidget.props.itemLayout === 'portrait_card' ? 'lift_zoom' : 'none')
-                                  }
+                                <div>
+                                  <label
+                                    htmlFor="insp-grid-hover-effect"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Hover Animation
+                                  </label>
+                                  <select
+                                    id="insp-grid-hover-effect"
+                                    data-testid="insp-grid-hover-effect"
+                                    value={
+                                      selectedWidget.props.hoverEffect ??
+                                      (resolveDynamicCardLayoutFromData(selectedWidget.props.itemLayout, project.data, 'card') === 'portrait_card' ? 'lift_zoom' : 'none')
+                                    }
                                   onChange={(e) =>
                                     updateSelectedWidget((w) => ({
                                       ...w,
@@ -8374,7 +8461,7 @@ export function SceneEditor({
                                 </div>
                               </div>
 
-                              {selectedWidget.props.itemLayout === 'portrait_card' && (
+                              {resolveDynamicCardLayoutFromData(selectedWidget.props.itemLayout, project.data, 'card') === 'portrait_card' && (
                                 <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5">
                                   <div className="grid grid-cols-2 gap-2">
                                     <div>
@@ -8634,80 +8721,158 @@ export function SceneEditor({
                                 }
                               />
 
+                              {(() => {
+                                const rawLayout = selectedWidget.props.itemLayout ?? 'row';
+                                const isPreset = isValidCardLayoutPreset(rawLayout);
+                                return (
                               <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label
-                                    htmlFor="insp-list-layout"
-                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
-                                  >
-                                    Card Layout Style
-                                  </label>
-                                  <select
-                                    id="insp-list-layout"
-                                    data-testid="insp-list-layout"
-                                    value={selectedWidget.props.itemLayout ?? 'row'}
-                                    onChange={(e) => {
-                                      const nextLayout = e.target.value as
-                                        | 'row'
-                                        | 'card'
-                                        | 'compact'
-                                        | 'portrait_card'
-                                        | 'profile_grid'
-                                        | 'gradient_row'
-                                        | 'wide_photo_bars'
-                                        | 'tall_poster_bars';
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: {
-                                          ...w.props,
-                                          itemLayout: nextLayout,
-                                          ...(nextLayout === 'portrait_card' ||
-                                          nextLayout === 'wide_photo_bars' ||
-                                          nextLayout === 'tall_poster_bars'
-                                            ? {
-                                                itemColumns:
-                                                  !w.props.itemColumns || w.props.itemColumns <= 1
-                                                    ? 4
-                                                    : w.props.itemColumns,
-                                                imageOrientation:
-                                                  nextLayout === 'wide_photo_bars' ? 'landscape' : 'portrait',
-                                                imagePosition: w.props.imagePosition ?? 'top',
-                                                hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
-                                              }
-                                            : nextLayout === 'card' || nextLayout === 'profile_grid'
-                                              ? {
-                                                  itemColumns:
-                                                    !w.props.itemColumns || w.props.itemColumns < 2
-                                                      ? 2
-                                                      : w.props.itemColumns,
-                                                  ...(nextLayout === 'profile_grid'
-                                                    ? { imagePosition: w.props.imagePosition ?? 'top' }
-                                                    : {}),
-                                                }
-                                              : nextLayout === 'gradient_row'
-                                                ? {
-                                                    itemColumns: 1,
-                                                    imagePosition: w.props.imagePosition ?? 'top',
-                                                  }
-                                                : {
-                                                    itemColumns: 1,
-                                                  }),
-                                        },
-                                      }));
-                                    }}
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                                  >
-                                    <option value="row">Horizontal Row</option>
-                                    <option value="portrait_card">Portrait Photo Card (Showcase)</option>
-                                    <option value="wide_photo_bars">Photo Banner + Label Bars</option>
-                                    <option value="tall_poster_bars">Tall Poster + Label Bars</option>
-                                    <option value="profile_grid">Square Profile Grid (Avatar + Stats)</option>
-                                    <option value="gradient_row">Gradient Fade Banner Row</option>
-                                    <option value="card">Card Grid</option>
-                                    <option value="compact">Compact</option>
-                                  </select>
+                                <div className={isPreset ? '' : 'col-span-2'}>
+                                  <div className="flex items-center justify-between gap-1 mb-1">
+                                    <label
+                                      htmlFor="insp-list-layout"
+                                      className="block font-semibold text-slate-700 dark:text-slate-300"
+                                    >
+                                      Card Layout Style
+                                    </label>
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      label="Use Var"
+                                      ariaLabel="Pick variable for Card Layout Style"
+                                      testId="insp-list-layout-var-btn"
+                                      onInsert={(token) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemLayout: token },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                  {(() => {
+                                    if (isPreset) {
+                                      return (
+                                        <select
+                                          id="insp-list-layout"
+                                          data-testid="insp-list-layout"
+                                          value={rawLayout}
+                                          onChange={(e) => {
+                                            if (e.target.value === '__custom_var__') {
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemLayout: '{{variables.cardStyle}}' },
+                                              }));
+                                              return;
+                                            }
+                                            const nextLayout = e.target.value as
+                                              | 'row'
+                                              | 'card'
+                                              | 'compact'
+                                              | 'portrait_card'
+                                              | 'profile_grid'
+                                              | 'gradient_row'
+                                              | 'wide_photo_bars'
+                                              | 'tall_poster_bars';
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: {
+                                                ...w.props,
+                                                itemLayout: nextLayout,
+                                                ...(nextLayout === 'portrait_card' ||
+                                                nextLayout === 'wide_photo_bars' ||
+                                                nextLayout === 'tall_poster_bars'
+                                                  ? {
+                                                      itemColumns:
+                                                        !w.props.itemColumns || w.props.itemColumns <= 1
+                                                          ? 4
+                                                          : w.props.itemColumns,
+                                                      imageOrientation:
+                                                        nextLayout === 'wide_photo_bars' ? 'landscape' : 'portrait',
+                                                      imagePosition: w.props.imagePosition ?? 'top',
+                                                      hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
+                                                    }
+                                                  : nextLayout === 'card' || nextLayout === 'profile_grid'
+                                                    ? {
+                                                        itemColumns:
+                                                          !w.props.itemColumns || w.props.itemColumns < 2
+                                                            ? 2
+                                                            : w.props.itemColumns,
+                                                        ...(nextLayout === 'profile_grid'
+                                                          ? { imagePosition: w.props.imagePosition ?? 'top' }
+                                                          : {}),
+                                                      }
+                                                    : nextLayout === 'gradient_row'
+                                                      ? {
+                                                          itemColumns: 1,
+                                                          imagePosition: w.props.imagePosition ?? 'top',
+                                                        }
+                                                      : {
+                                                          itemColumns: 1,
+                                                        }),
+                                              },
+                                            }));
+                                          }}
+                                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                        >
+                                          {CARD_LAYOUT_STYLE_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                              {opt.label}
+                                            </option>
+                                          ))}
+                                          <option value="__custom_var__">Use Variable / Write Expression…</option>
+                                        </select>
+                                      );
+                                    }
+                                    const resolvedLayout = resolveDynamicCardLayoutFromData(
+                                      rawLayout,
+                                      project.data,
+                                      'row',
+                                    );
+                                    return (
+                                      <div className="space-y-1">
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            id="insp-list-layout"
+                                            data-testid="insp-list-layout-var-input"
+                                            type="text"
+                                            placeholder="e.g. {{variables.cardStyle}}"
+                                            value={rawLayout}
+                                            onChange={(e) =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemLayout: e.target.value },
+                                              }))
+                                            }
+                                            className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                          />
+                                          <button
+                                            type="button"
+                                            data-testid="insp-list-layout-preset-btn"
+                                            onClick={() =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemLayout: 'row' },
+                                              }))
+                                            }
+                                            className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                          >
+                                            Preset
+                                          </button>
+                                        </div>
+                                        <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                          Live style:{' '}
+                                          <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                            {resolvedLayout}
+                                          </span>{' '}
+                                          · Valid:{' '}
+                                          <span className="font-mono">
+                                            row, portrait_card, wide_photo_bars, tall_poster_bars, profile_grid, gradient_row, card, compact
+                                          </span>
+                                        </p>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
-                                <div>
+                                <div className={isPreset ? '' : 'col-span-2'}>
                                   <label
                                     htmlFor="insp-list-hover-effect"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
@@ -8719,11 +8884,18 @@ export function SceneEditor({
                                     data-testid="insp-list-hover-effect"
                                     value={
                                       selectedWidget.props.hoverEffect ??
-                                      (selectedWidget.props.itemLayout === 'portrait_card' ||
-                                      selectedWidget.props.itemLayout === 'wide_photo_bars' ||
-                                      selectedWidget.props.itemLayout === 'tall_poster_bars'
-                                        ? 'lift_zoom'
-                                        : 'none')
+                                      (() => {
+                                        const rl = resolveDynamicCardLayoutFromData(
+                                          selectedWidget.props.itemLayout,
+                                          project.data,
+                                          'row',
+                                        );
+                                        return rl === 'portrait_card' ||
+                                          rl === 'wide_photo_bars' ||
+                                          rl === 'tall_poster_bars'
+                                          ? 'lift_zoom'
+                                          : 'none';
+                                      })()
                                     }
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({
@@ -8744,6 +8916,8 @@ export function SceneEditor({
                                   </select>
                                 </div>
                               </div>
+                                );
+                              })()}
 
                               <div>
                                 <div className="flex items-center justify-between mb-1">
@@ -8777,10 +8951,16 @@ export function SceneEditor({
                                     value={
                                       /^#[0-9a-f]{6}$/i.test(selectedWidget.props.itemCardBgColor ?? '')
                                         ? selectedWidget.props.itemCardBgColor
-                                        : selectedWidget.props.itemLayout === 'wide_photo_bars' ||
-                                            selectedWidget.props.itemLayout === 'tall_poster_bars'
-                                          ? '#24262b'
-                                          : '#1e293b'
+                                        : (() => {
+                                            const rl = resolveDynamicCardLayoutFromData(
+                                              selectedWidget.props.itemLayout,
+                                              project.data,
+                                              'row',
+                                            );
+                                            return rl === 'wide_photo_bars' || rl === 'tall_poster_bars'
+                                              ? '#24262b'
+                                              : '#1e293b';
+                                          })()
                                     }
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({
@@ -8794,12 +8974,16 @@ export function SceneEditor({
                                     id="insp-list-card-bg"
                                     data-testid="insp-list-card-bg"
                                     type="text"
-                                    placeholder={
-                                      selectedWidget.props.itemLayout === 'wide_photo_bars' ||
-                                      selectedWidget.props.itemLayout === 'tall_poster_bars'
+                                    placeholder={(() => {
+                                      const rl = resolveDynamicCardLayoutFromData(
+                                        selectedWidget.props.itemLayout,
+                                        project.data,
+                                        'row',
+                                      );
+                                      return rl === 'wide_photo_bars' || rl === 'tall_poster_bars'
                                         ? 'Default (#24262b bars)'
-                                        : 'Theme Default (e.g. #1e293b)'
-                                    }
+                                        : 'Theme Default (e.g. #1e293b)';
+                                    })()}
                                     value={selectedWidget.props.itemCardBgColor ?? ''}
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({
@@ -8842,7 +9026,11 @@ export function SceneEditor({
                                 </div>
                               </div>
 
-                              {selectedWidget.props.itemLayout === 'portrait_card' && (
+                              {resolveDynamicCardLayoutFromData(
+                                selectedWidget.props.itemLayout,
+                                project.data,
+                                'row',
+                              ) === 'portrait_card' && (
                                 <div>
                                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                                     Portrait Card Text Align
@@ -9025,7 +9213,7 @@ export function SceneEditor({
                               </div>
 
                               {/* Card / Row Corner Style (Horizontal Row, Card Grid & Compact) */}
-                              {(selectedWidget.props.itemLayout ?? 'row') !== 'portrait_card' && (
+                              {resolveDynamicCardLayoutFromData(selectedWidget.props.itemLayout, project.data, 'row') !== 'portrait_card' && (
                                 <div>
                                   <label
                                     htmlFor="insp-list-row-shape"
@@ -9091,11 +9279,16 @@ export function SceneEditor({
                                   <select
                                     id="insp-list-cols"
                                     value={resolveEffectiveListColumns(
-                                      selectedWidget.props.itemLayout,
+                                      resolveDynamicCardLayoutFromData(
+                                        selectedWidget.props.itemLayout,
+                                        project.data,
+                                        'row',
+                                      ),
                                       selectedWidget.props.itemColumns ?? selectedWidget.props.columns,
                                       undefined,
                                       undefined,
                                       6,
+                                      isDynamicCardLayoutExpr(selectedWidget.props.itemLayout),
                                     )}
                                     onChange={(e) =>
                                       updateSelectedWidget((w) => ({

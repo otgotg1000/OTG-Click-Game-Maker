@@ -58,6 +58,7 @@ import {
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getMobileUiScaleSliderState,
   getProfileCardDetailItems,
   getProjectThemes,
   getRowCornerRadiusCss,
@@ -67,8 +68,10 @@ import {
   humanizeFieldKey,
   isBirthdayOnDate,
   isDarkGameTheme,
+  isDynamicCardLayoutExpr,
   isGlassTheme,
   isUnlockableItemUnlocked,
+  isValidCardLayoutPreset,
   toHtmlDateInputValue,
   isWidgetDisabled,
   moveItemInList,
@@ -88,6 +91,8 @@ import {
   removeFieldFromArrayRecords,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
+  resolveDynamicCardLayout,
+  resolveDynamicCardLayoutFromData,
   resolveEffectiveListColumns,
   resolveEffectiveMobileUiZoom,
   SCENE_NAV_NEXT,
@@ -1905,8 +1910,8 @@ test('Portrait Photo Card textAlign helper, Square Profile Grid & Gradient Fade 
   );
   const html = generateStandaloneHtml(project);
   assert.ok(html.includes('pcAlign'));
-  assert.ok(html.includes("p.itemLayout === 'profile_grid'"));
-  assert.ok(html.includes("p.itemLayout === 'gradient_row'"));
+  assert.ok(html.includes("dataListLayout === 'profile_grid'"));
+  assert.ok(html.includes("dataListLayout === 'gradient_row'"));
   assert.ok(html.includes('-webkit-mask-image'));
 });
 
@@ -1978,8 +1983,8 @@ test('42. Card background color resolver + Photo Banner & Tall Poster bar cards 
   );
   const html = generateStandaloneHtml(project);
   assert.ok(html.includes('const resolveCardColors ='));
-  assert.ok(html.includes("p.itemLayout === 'wide_photo_bars'"));
-  assert.ok(html.includes("p.itemLayout === 'tall_poster_bars'"));
+  assert.ok(html.includes("dataListLayout === 'wide_photo_bars'"));
+  assert.ok(html.includes("dataListLayout === 'tall_poster_bars'"));
   assert.ok(html.includes("isTallBars ? '5/9' : '16/9'"));
   assert.ok(html.includes('#312e81'));
 });
@@ -4434,11 +4439,9 @@ test('v2.33: Exact Virtual Scale (1920x1080) and Mobile Browser Landscape Mode (
   const promptScriptMatches = [...promptHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(promptScriptMatches[promptScriptMatches.length - 1][1]));
 
-  // 4. v2.33 changelog entry stays localized in latest 3 updates
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.ok(latestEn.some((e) => e.version === '2.33.0' && e.title.includes('Exact Virtual Scale')));
-  assert.ok(latestId.some((e) => e.version === '2.33.0' && e.title.includes('Exact Scale')));
+  // 4. v2.33 changelog entry remains localized in ENGINE_CHANGELOG
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.33.0' && e.title.includes('Exact Virtual Scale')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.33.0' && (e.titleId ?? '').includes('Exact Scale')));
 });
 
 test('v2.34: Mobile UI/Font Zoom helper, position:fixed render preservation, rotated touch swipe scroll, interactive scrollbar & changelog', () => {
@@ -4545,11 +4548,148 @@ test('v2.35: Slim non-overlapping scrollbar, compact HBox-aligned Dropdown, them
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 5. Engine bumped to v2.35 with localized changelog
-  assert.equal(ENGINE_VERSION, '2.35.0');
+  // 5. v2.35 changelog remains documented in latest 3 updates
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.35.0');
-  assert.ok(latestEn[0].title.includes('Dropdown'));
-  assert.ok(latestId[0].title.includes('Dropdown'));
+  assert.ok(latestEn.some((e) => e.version === '2.35.0' && e.title.includes('Dropdown')));
+  assert.ok(latestId.some((e) => e.version === '2.35.0' && e.title.includes('Dropdown')));
 });
+
+test('v2.36: Mobile UI & Font Zoom slider, variable-driven Card Layout Style across Data List / Item Grid / Events, HTML5 export & changelog', () => {
+  // 1. Continuous Mobile UI Zoom slider values & slider state helper
+  assert.equal(resolveEffectiveMobileUiZoom(1920, false, '1.45'), 1);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, 'auto'), 1.85);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, '1.45'), 1.45);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, '2.25'), 2.25);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, '3.5'), 2.5);
+
+  const autoSlider = getMobileUiScaleSliderState('auto', 1920);
+  assert.equal(autoSlider.isAuto, true);
+  assert.equal(autoSlider.value, 1.85);
+  assert.equal(autoSlider.displayLabel, '1.85× (Auto)');
+
+  const customSlider = getMobileUiScaleSliderState('1.45', 1920);
+  assert.equal(customSlider.isAuto, false);
+  assert.equal(customSlider.value, 1.45);
+  assert.equal(customSlider.displayLabel, '1.45×');
+
+  // 2. Dynamic Card Layout Style variable resolution & smart column adaptation
+  assert.equal(isValidCardLayoutPreset('portrait_card'), true);
+  assert.equal(isValidCardLayoutPreset('{{variables.cardStyle}}'), false);
+  assert.equal(isDynamicCardLayoutExpr('{{variables.cardStyle}}'), true);
+  assert.equal(isDynamicCardLayoutExpr('variables.cardStyle'), true);
+  assert.equal(isDynamicCardLayoutExpr('portrait_card'), false);
+
+  const project = createDefaultProject();
+  project.screenOrientation = 'landscape';
+  project.itchWidth = 1920;
+  project.itchHeight = 1080;
+  project.exportPolish = {
+    ...(project.exportPolish ?? { splashEnabled: false, aspectRatioMode: 'responsive' }),
+    screenScaleMode: 'scale',
+    mobileLandscapeMode: 'auto_rotate',
+    mobileUiScale: '1.45',
+  };
+  project.data.variables.cardStyle = 'portrait_card';
+  project.data.dictionaries.ui = { layout: 'WIDE_PHOTO_BARS' };
+
+  assert.equal(
+    resolveDynamicCardLayoutFromData('{{variables.cardStyle}}', project.data, 'row'),
+    'portrait_card',
+  );
+  assert.equal(
+    resolveDynamicCardLayoutFromData('dictionaries.ui.layout', project.data, 'row'),
+    'wide_photo_bars',
+  );
+  assert.equal(
+    resolveDynamicCardLayoutFromData('{{variables.missing}}', project.data, 'row'),
+    'row',
+  );
+
+  // Smart column adaptation kicks in when layout is driven by a variable expression
+  assert.equal(resolveEffectiveListColumns('row', 1, undefined, undefined, 6, true), 1);
+  assert.equal(resolveEffectiveListColumns('portrait_card', 1, undefined, undefined, 6, true), 4);
+  assert.equal(resolveEffectiveListColumns('profile_grid', 1, undefined, undefined, 6, true), 2);
+  assert.equal(resolveEffectiveListColumns('portrait_card', 1, undefined, undefined, 6, false), 1);
+
+  // 3. Runtime state & set_widget_prop action resolving variable expressions for itemLayout
+  let state = createInitialRuntimeState(project);
+  assert.equal(resolveDynamicCardLayout('{{variables.cardStyle}}', state, project, 'row'), 'portrait_card');
+
+  state = executeEventActions(
+    [
+      {
+        id: 'act_set_layout_var',
+        type: 'set_widget_prop',
+        targetWidgetId: 'list_roster',
+        propName: 'itemLayout',
+        propValueExpr: 'variables.cardStyle',
+      },
+    ],
+    state,
+    project,
+    [],
+  ).nextState;
+  assert.equal(state.widgetOverrides['list_roster']?.itemLayout, 'portrait_card');
+
+  state.data.variables.cardStyle = 'tall_poster_bars';
+  state = executeEventActions(
+    [
+      {
+        id: 'act_set_layout_tpl',
+        type: 'set_widget_prop',
+        targetWidgetId: 'list_roster',
+        propName: 'itemLayout',
+        propValueExpr: '{{variables.cardStyle}}',
+      },
+    ],
+    state,
+    project,
+    [],
+  ).nextState;
+  assert.equal(state.widgetOverrides['list_roster']?.itemLayout, 'tall_poster_bars');
+
+  // 4. Standalone HTML5 export emits range slider for Mobile UI Zoom & resolveCardLayout for Data List / Item Grid
+  project.scenes[0].widgets.push({
+    id: 'w_dd_layout',
+    type: 'select',
+    name: 'Layout Switcher',
+    props: {
+      bindPath: 'variables.cardStyle',
+      options: [
+        { label: 'Row', value: 'row' },
+        { label: 'Portrait', value: 'portrait_card' },
+      ],
+    },
+  });
+  project.scenes[0].widgets.push({
+    id: 'w_dyn_list',
+    type: 'data_list',
+    name: 'Dynamic Roster List',
+    props: {
+      bindPath: 'arrays.items',
+      itemLayout: '{{variables.cardStyle}}',
+      itemTitleKey: 'name',
+    },
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('<input type="range" min="1" max="2.5" step="0.05" value="'));
+  assert.ok(html.includes('data-a11y-mobscale="1"'));
+  assert.ok(html.includes('data-a11y-mobscale-val="1"'));
+  assert.ok(html.includes('data-a11y-mobscale-reset="1"'));
+  assert.ok(html.includes('function resolveCardLayout('));
+  assert.ok(html.includes('function isDynLayoutExpr('));
+  assert.ok(html.includes('data-item-layout="'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 5. Engine bumped to v2.36 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.36.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.36.0');
+  assert.ok(latestEn[0].title.includes('Slider'));
+  assert.ok(latestId[0].title.includes('Slider'));
+});
+

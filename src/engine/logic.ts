@@ -65,14 +65,37 @@ export function resolveEffectiveMobileUiZoom(
   if (!isMobileViewport) return 1;
   const raw = String(setting ?? 'auto').trim();
   if (raw === '1') return 1;
-  const parsed = Number(raw);
-  if (Number.isFinite(parsed) && parsed > 1) {
-    return Math.min(2.5, Math.max(1, parsed));
+  if (raw !== '' && raw !== 'auto') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      return Number(Math.min(2.5, Math.max(1, parsed)).toFixed(2));
+    }
   }
   const w = Number(virtualWidth) || 1280;
   if (w >= 1600) return 1.85;
   if (w >= 1100) return 1.4;
   return 1.15;
+}
+
+export function getMobileUiScaleSliderState(
+  setting: ExportPolishConfig['mobileUiScale'] | undefined,
+  virtualWidth: number,
+): { isAuto: boolean; value: number; displayLabel: string } {
+  const raw = String(setting ?? 'auto').trim();
+  const autoValue = resolveEffectiveMobileUiZoom(virtualWidth, true, 'auto');
+  if (!raw || raw === 'auto') {
+    return {
+      isAuto: true,
+      value: autoValue,
+      displayLabel: `${autoValue.toFixed(2)}× (Auto)`,
+    };
+  }
+  const value = resolveEffectiveMobileUiZoom(virtualWidth, true, raw);
+  return {
+    isAuto: false,
+    value,
+    displayLabel: value === 1 ? '1.00× (Exact)' : `${value.toFixed(2)}×`,
+  };
 }
 
 export const SCENE_NAV_PREV = '__prev_scene__';
@@ -1547,7 +1570,82 @@ export const CARD_LAYOUT_STYLE_OPTIONS: ReadonlyArray<{
   { value: 'compact', label: 'Compact' },
 ];
 
+export type CardLayoutPresetId =
+  | 'row'
+  | 'portrait_card'
+  | 'wide_photo_bars'
+  | 'tall_poster_bars'
+  | 'profile_grid'
+  | 'gradient_row'
+  | 'card'
+  | 'compact';
+
 const VALID_CARD_LAYOUT_SET = new Set<string>(CARD_LAYOUT_STYLE_OPTIONS.map((o) => o.value));
+const CARD_LAYOUT_LOWER_MAP = new Map<string, CardLayoutPresetId>(
+  CARD_LAYOUT_STYLE_OPTIONS.map((o) => [o.value.toLowerCase(), o.value as CardLayoutPresetId]),
+);
+
+export function isValidCardLayoutPreset(value: string | undefined | null): value is CardLayoutPresetId {
+  return VALID_CARD_LAYOUT_SET.has(String(value ?? '').trim());
+}
+
+export function isDynamicCardLayoutExpr(rawItemLayout: string | undefined | null): boolean {
+  const raw = String(rawItemLayout ?? '').trim();
+  if (!raw) return false;
+  if (VALID_CARD_LAYOUT_SET.has(raw)) return false;
+  return (
+    raw.includes('{{') ||
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:') ||
+    raw.startsWith('@')
+  );
+}
+
+export function normalizeCardLayoutValue(
+  rawValue: string | undefined | null,
+  fallback: CardLayoutPresetId = 'row',
+): CardLayoutPresetId {
+  const cleaned = String(rawValue ?? '').trim().toLowerCase();
+  return CARD_LAYOUT_LOWER_MAP.get(cleaned) ?? fallback;
+}
+
+export function resolveDynamicCardLayout(
+  rawItemLayout: string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+  fallback: CardLayoutPresetId = 'row',
+): CardLayoutPresetId {
+  const raw = String(rawItemLayout ?? '').trim();
+  if (!raw) return fallback;
+  if (VALID_CARD_LAYOUT_SET.has(raw)) return raw as CardLayoutPresetId;
+  let resolved = raw;
+  if (raw.includes('{{')) {
+    resolved = resolveTemplateString(raw, state, project).trim();
+  } else if (
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:')
+  ) {
+    const val = resolvePathValue(raw, state, project);
+    resolved = val === undefined || val === null ? '' : String(val).trim();
+  }
+  return normalizeCardLayoutValue(resolved, fallback);
+}
+
+export function resolveDynamicCardLayoutFromData(
+  rawItemLayout: string | undefined,
+  data: GameProject['data'] | undefined,
+  fallback: CardLayoutPresetId = 'row',
+): CardLayoutPresetId {
+  const raw = String(rawItemLayout ?? '').trim();
+  if (!raw) return fallback;
+  if (VALID_CARD_LAYOUT_SET.has(raw)) return raw as CardLayoutPresetId;
+  const resolved = resolveDynamicSortFieldFromData(raw, data);
+  return normalizeCardLayoutValue(resolved, fallback);
+}
 
 export function coerceWidgetPropOverride(
   propName: NonNullable<EventAction['propName']>,
@@ -1563,7 +1661,8 @@ export function coerceWidgetPropOverride(
   }
   if (propName === 'itemLayout') {
     const trimmed = rawValue.trim();
-    return VALID_CARD_LAYOUT_SET.has(trimmed) ? trimmed : trimmed || 'row';
+    const matched = CARD_LAYOUT_LOWER_MAP.get(trimmed.toLowerCase());
+    return matched ?? (trimmed || 'row');
   }
   if (propName === 'itemImageKey') {
     return rawValue.trim();
@@ -1577,6 +1676,7 @@ export function resolveEffectiveListColumns(
   overrideLayout: unknown,
   overrideColumns: unknown,
   maxCols = 6,
+  isDynamicLayout = false,
 ): number {
   const defaultCols =
     layout === 'portrait_card' || layout === 'wide_photo_bars' || layout === 'tall_poster_bars'
@@ -1591,7 +1691,8 @@ export function resolveEffectiveListColumns(
     return Math.max(1, Math.min(maxCols, safe));
   }
 
-  const hasLayoutOverride = typeof overrideLayout === 'string' && overrideLayout.trim().length > 0;
+  const hasLayoutOverride =
+    isDynamicLayout || (typeof overrideLayout === 'string' && overrideLayout.trim().length > 0);
   if (hasLayoutOverride) {
     if (defaultCols >= 2 && (!baseColumns || baseColumns <= 1)) {
       return Math.max(1, Math.min(maxCols, defaultCols));
@@ -2272,7 +2373,14 @@ export function executeEventActions(
 
       case 'set_widget_prop': {
         if (action.targetWidgetId && action.propName) {
-          const raw = resolveTemplateString(action.propValueExpr ?? '', nextState, project, ctx);
+          const expr = String(action.propValueExpr ?? '').trim();
+          let raw: string;
+          if (!expr.includes('{{') && /^(variables|dictionaries|settings)\.|^lookup:|^@/.test(expr)) {
+            const pathVal = resolvePathValue(expr, nextState, project, ctx);
+            raw = pathVal === undefined || pathVal === null ? '' : String(pathVal);
+          } else {
+            raw = resolveTemplateString(action.propValueExpr ?? '', nextState, project, ctx);
+          }
           const coerced = coerceWidgetPropOverride(action.propName, raw);
           nextState = {
             ...nextState,

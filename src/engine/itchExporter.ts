@@ -1182,22 +1182,25 @@ ${
     const allFonts = builtInFonts.concat((PROJECT.customFonts || []).filter(cf => cf && cf.fontFamily).map(cf => ({ value: cf.fontFamily, label: (cf.name || cf.fontFamily) + ' (Custom)' })));
     const curFont = state.settings.fontFamily || 'Plus Jakarta Sans';
     const curRes = state.settings.resolution || 'fit';
-    const curMobScale = String(state.settings.mobileUiScale || ((PROJECT.exportPolish || {}).mobileUiScale) || 'auto');
+    const curMobSetting = String((state.settings && state.settings.mobileUiScale) || ((PROJECT.exportPolish || {}).mobileUiScale) || 'auto').trim();
+    const mobStageW = Number(PROJECT.itchWidth) || (((PROJECT.exportPolish && PROJECT.exportPolish.aspectRatioMode === '9:16') || PROJECT.screenOrientation === 'portrait') ? 480 : 1280);
+    const autoMobVal = mobStageW >= 1600 ? 1.85 : (mobStageW >= 1100 ? 1.4 : 1.15);
+    const isAutoMob = !curMobSetting || curMobSetting === 'auto';
+    const curMobNum = isAutoMob ? autoMobVal : Math.min(2.5, Math.max(1, Number(curMobSetting) || autoMobVal));
+    const mobZoomLabel = (Math.abs(curMobNum - 1) < 0.001 && !isAutoMob) ? '1.00× (Exact)' : (curMobNum.toFixed(2) + '×' + (isAutoMob ? ' (Auto)' : ''));
     const resOpts = [['fit','Fit Window'],['fill','Fill (Full Screen)'],['stretch','Stretch (Scale to Fill)'],['scale','Exact Virtual Scale (Keep Ratio)'],['1024x768','1024 × 768'],['1280x720','1280 × 720'],['1600x900','1600 × 900'],['1920x1080','1920 × 1080']].map(([v,l]) => ({ value: v, label: l }));
-    const mobScaleOpts = [['auto','Auto (Readable on Phone)'],['1','1.0× (Exact Virtual Size)'],['1.35','1.35× (Balanced)'],['1.65','1.65× (Comfortable)'],['2','2.0× (Extra Large UI)']].map(([v,l]) => ({ value: v, label: l }));
     const resMatch = resOpts.find(o => o.value === curRes) || resOpts[0];
     const fontMatch = allFonts.find(o => o.value === curFont) || allFonts[0];
-    const mobMatch = mobScaleOpts.find(o => o.value === curMobScale) || mobScaleOpts[0];
     if (showDisplay) {
       renderedSelectConfigs['__a11y_res'] = { kind: 'a11y-res', title: 'Screen Resolution', value: curRes, options: resOpts };
       renderedSelectConfigs['__a11y_font'] = { kind: 'a11y-font', title: 'Font Type', value: curFont, options: allFonts };
-      renderedSelectConfigs['__a11y_mobscale'] = { kind: 'a11y-mobscale', title: 'Mobile UI & Font Zoom', value: curMobScale, options: mobScaleOpts };
     }
     const chevSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;opacity:0.7;" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-    const displayHtml = showDisplay ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">' +
+    const mobSliderHtml = '<div><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;margin-bottom:4px;opacity:0.85;"><span>Mobile UI &amp; Font Zoom</span><span style="display:inline-flex;align-items:center;gap:8px;"><span data-a11y-mobscale-val="1" style="font-family:monospace;">'+esc(mobZoomLabel)+'</span>'+(!isAutoMob?'<button type="button" data-a11y-mobscale-reset="1" style="background:none;border:none;color:var(--sc-accent);font-size:11px;font-weight:700;cursor:pointer;padding:0;text-decoration:underline;">Auto</button>':'')+'</span></div><input type="range" min="1" max="2.5" step="0.05" value="'+curMobNum.toFixed(2)+'" data-a11y-mobscale="1" aria-label="Mobile UI and Font Zoom" style="width:100%;cursor:pointer;" /><div style="display:flex;justify-content:space-between;font-size:10px;font-family:monospace;opacity:0.6;margin-top:2px;"><span>1.00×</span><span>1.50×</span><span>2.00×</span><span>2.50×</span></div></div>';
+    const displayHtml = showDisplay ? '<div style="display:flex;flex-direction:column;gap:10px;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">' +
       '<div class="field"><label>Screen Resolution</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+((openSelectMenu&&openSelectMenu.key==='__a11y_res')?'true':'false')+'" data-sc-select-trigger="__a11y_res" data-a11y-res="1"><span class="sc-select-trigger-label">'+esc(resMatch?resMatch.label:curRes)+'</span>'+chevSvg+'</button></div>' +
-      '<div class="field"><label>Font Type</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+((openSelectMenu&&openSelectMenu.key==='__a11y_font')?'true':'false')+'" data-sc-select-trigger="__a11y_font" data-a11y-font="1"><span class="sc-select-trigger-label">'+esc(fontMatch?fontMatch.label:curFont)+'</span>'+chevSvg+'</button></div>' +
-      '<div class="field"><label>Mobile UI &amp; Font Zoom</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+((openSelectMenu&&openSelectMenu.key==='__a11y_mobscale')?'true':'false')+'" data-sc-select-trigger="__a11y_mobscale" data-a11y-mobscale="1"><span class="sc-select-trigger-label">'+esc(mobMatch?mobMatch.label:curMobScale)+'</span>'+chevSvg+'</button></div></div>' : '';
+      '<div class="field"><label>Font Type</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+((openSelectMenu&&openSelectMenu.key==='__a11y_font')?'true':'false')+'" data-sc-select-trigger="__a11y_font" data-a11y-font="1"><span class="sc-select-trigger-label">'+esc(fontMatch?fontMatch.label:curFont)+'</span>'+chevSvg+'</button></div></div>' +
+      mobSliderHtml + '</div>' : '';
     return '<div style="display:flex;flex-direction:column;gap:12px;">' +
       audioHtml +
       displayHtml +
@@ -1352,14 +1355,21 @@ ${
       }
       if (a.type === 'set_widget_prop' && a.targetWidgetId && a.propName) {
         if (!state.widgetOverrides[a.targetWidgetId]) state.widgetOverrides[a.targetWidgetId] = {};
-        const rawVal = tpl(a.propValueExpr || '', ctx);
+        const expr = String(a.propValueExpr || '').trim();
+        let rawVal;
+        if (!expr.includes('{{') && /^(variables|dictionaries|settings)\\.|^lookup:|^@/.test(expr)) {
+          const pv = resolvePath(expr, ctx);
+          rawVal = (pv === undefined || pv === null) ? '' : String(pv);
+        } else {
+          rawVal = tpl(a.propValueExpr || '', ctx);
+        }
         if (a.propName === 'visible') {
           state.widgetOverrides[a.targetWidgetId][a.propName] = rawVal !== 'false' && rawVal !== '0';
         } else if (a.propName === 'itemColumns') {
           const parsedCols = Number(rawVal);
           state.widgetOverrides[a.targetWidgetId][a.propName] = Math.max(1, Math.min(6, Math.round(Number.isFinite(parsedCols) && parsedCols > 0 ? parsedCols : 2)));
         } else if (a.propName === 'itemLayout') {
-          state.widgetOverrides[a.targetWidgetId][a.propName] = String(rawVal || '').trim() || 'row';
+          state.widgetOverrides[a.targetWidgetId][a.propName] = resolveCardLayout(rawVal, 'row');
         } else if (a.propName === 'itemImageKey') {
           state.widgetOverrides[a.targetWidgetId][a.propName] = String(rawVal || '').trim();
         } else {
@@ -1695,6 +1705,25 @@ ${
     }
     return raw;
   }
+  const VALID_CARD_LAYOUTS = { row: 'row', card: 'card', compact: 'compact', portrait_card: 'portrait_card', profile_grid: 'profile_grid', gradient_row: 'gradient_row', wide_photo_bars: 'wide_photo_bars', tall_poster_bars: 'tall_poster_bars' };
+  function isDynLayoutExpr(rawLayout) {
+    const raw = String(rawLayout || '').trim();
+    if (!raw || VALID_CARD_LAYOUTS[raw]) return false;
+    return raw.includes('{{') || raw.startsWith('variables.') || raw.startsWith('dictionaries.') || raw.startsWith('settings.') || raw.startsWith('lookup:') || raw.startsWith('@');
+  }
+  function resolveCardLayout(rawLayout, fallback) {
+    const fb = fallback || 'row';
+    const raw = String(rawLayout || '').trim();
+    if (!raw) return fb;
+    if (VALID_CARD_LAYOUTS[raw]) return VALID_CARD_LAYOUTS[raw];
+    let val = raw;
+    if (raw.includes('{{')) val = tpl(raw).trim();
+    else if (raw.startsWith('variables.') || raw.startsWith('dictionaries.') || raw.startsWith('settings.') || raw.startsWith('lookup:')) {
+      const rv = resolvePath(raw);
+      val = (rv === undefined || rv === null) ? '' : String(rv).trim();
+    }
+    return VALID_CARD_LAYOUTS[val.toLowerCase()] || fb;
+  }
   const FALLBACK_IMG_KEYS = ['photo','photo1','photo2','photo3','foto','foto1','image','portrait','avatar','logoImage','logo','icon','picture','img'];
   function getItemImg(it, p, allowWhenUnset) {
     if (!it || typeof it !== 'object') return '';
@@ -1874,9 +1903,10 @@ ${
         : (resolvePath(p.dataSource) || []);
       const arr = filterListItems(baseGridArr, p);
       if (!Array.isArray(arr) || !arr.length) return '<p style="font-size:13px;opacity:0.7;'+cs+'">'+esc(p.emptyText||'Inventory empty.')+'</p>';
-      const isPC = p.itemLayout === 'portrait_card';
-      const isWideBars = p.itemLayout === 'wide_photo_bars';
-      const isTallBars = p.itemLayout === 'tall_poster_bars';
+      const itemGridLayout = resolveCardLayout(p.itemLayout, 'card');
+      const isPC = itemGridLayout === 'portrait_card';
+      const isWideBars = itemGridLayout === 'wide_photo_bars';
+      const isTallBars = itemGridLayout === 'tall_poster_bars';
       const isPhotoBars = isWideBars || isTallBars;
       const hCls = hoverCls(p.hoverEffect || (isPC || isPhotoBars ? 'lift_zoom' : 'none'));
       const gFit = p.imageFit === 'contain' ? 'contain' : 'cover';
@@ -1888,7 +1918,7 @@ ${
         const asp = isTallBars ? '5/9' : '16/9';
         const pRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '16px');
         const bRad = p.itemRowShape === 'pill' ? '9999px' : p.itemRowShape === 'rounded' ? '14px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '10px');
-        return '<div class="'+anim+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+arr.map((it, idx) => {
+        return '<div class="'+anim+'" data-item-layout="'+itemGridLayout+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+arr.map((it, idx) => {
           const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
           const sub = p.itemSubtitleKey && it[p.itemSubtitleKey] ? esc(it[p.itemSubtitleKey]) : '';
           const badge = p.itemBadgeKey && it[p.itemBadgeKey] ? esc(it[p.itemBadgeKey]) : '';
@@ -2251,16 +2281,17 @@ ${
       const items = filterListItems(baseListArr, p);
       if (items.length === 0) return '<p style="font-size:13px;opacity:0.7;'+cs+'">'+esc(p.emptyText||'No items yet.')+'</p>';
       const hlTarget = p.highlightKey && p.highlightEqualsExpr ? tpl(p.highlightEqualsExpr) : null;
-      const isPC = p.itemLayout === 'portrait_card';
-      const isWideBars = p.itemLayout === 'wide_photo_bars';
-      const isTallBars = p.itemLayout === 'tall_poster_bars';
+      const dataListLayout = resolveCardLayout(p.itemLayout, 'row');
+      const isPC = dataListLayout === 'portrait_card';
+      const isWideBars = dataListLayout === 'wide_photo_bars';
+      const isTallBars = dataListLayout === 'tall_poster_bars';
       const isPhotoBars = isWideBars || isTallBars;
       const hCls = hoverCls(p.hoverEffect || (isPC || isPhotoBars ? 'lift_zoom' : 'none'));
       const lFit = p.imageFit === 'contain' ? 'contain' : 'cover';
       const lPos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : ((isPC || isPhotoBars) && p.imageOrientation !== 'landscape' ? 'center top' : 'center center');
       const cardCol = resolveCardColors(p, isPhotoBars);
       const ovObj = state.widgetOverrides[w.id] || {};
-      const hasLayoutOv = typeof ovObj.itemLayout === 'string' && ovObj.itemLayout.length > 0;
+      const hasLayoutOv = (typeof ovObj.itemLayout === 'string' && ovObj.itemLayout.length > 0) || isDynLayoutExpr(w.props && w.props.itemLayout);
       const hasColsOv = ovObj.itemColumns != null;
       const resolveListCols = (fallbackDef, minC, maxC) => {
         if (hasColsOv) return Math.max(minC, Math.min(maxC, Number(ovObj.itemColumns) || fallbackDef));
@@ -2277,7 +2308,7 @@ ${
         const asp = isTallBars ? '5/9' : '16/9';
         const pRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '16px');
         const bRad = p.itemRowShape === 'pill' ? '9999px' : p.itemRowShape === 'rounded' ? '14px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '10px');
-        return '<div class="'+anim+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+        return '<div class="'+anim+'" data-item-layout="'+dataListLayout+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -2303,7 +2334,7 @@ ${
         const pcAlign = p.textAlign === 'center' ? 'center' : p.textAlign === 'right' ? 'right' : 'left';
         const pcJust = pcAlign === 'center' ? 'center' : pcAlign === 'right' ? 'flex-end' : 'flex-start';
         const pcCtaJust = pcAlign === 'center' ? 'center' : 'flex-end';
-        return '<div class="'+anim+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+        return '<div class="'+anim+'" data-item-layout="portrait_card" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -2358,13 +2389,13 @@ ${
         const txt = typeof v === 'number' && /fee|cost|salary|revenue|price|budget/i.test(d.key) ? formatMoney(v) : String(v);
         return '<span style="display:inline-flex;align-items:center;gap:4px;padding:'+(small?'1px 6px':'2px 8px')+';border-radius:6px;border:1px solid var(--sc-border,#cbd5e1);background:rgba(128,128,128,0.08);font-size:'+(small?'10px':'11px')+';"><span style="opacity:0.65;">'+esc(d.label)+':</span><strong>'+esc(txt)+'</strong></span>';
       }).join('')+'</div>' : '';
-      if (p.itemLayout === 'profile_grid') {
+      if (dataListLayout === 'profile_grid') {
         const pCols = resolveListCols(2, 1, 6);
         const alignCfg = listAlignCss(pCols, 16, p.dataListAlign);
         const isPillCard = p.itemRowShape === 'pill';
         const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const pPos = p.imagePosition ? lPos : 'center top';
-        return '<div class="'+anim+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+        return '<div class="'+anim+'" data-item-layout="profile_grid" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -2385,14 +2416,14 @@ ${
               '</button>';
           }).join('')+'</div>';
       }
-      if (p.itemLayout === 'gradient_row') {
+      if (dataListLayout === 'gradient_row') {
         const gCols = resolveListCols(1, 1, 6);
         const alignCfg = listAlignCss(gCols, 12, p.dataListAlign);
         const isPillBan = p.itemRowShape === 'pill';
         const banRad = isPillBan ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const gPos = p.imagePosition ? lPos : 'center top';
         const maskCss = 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 54%, rgba(0,0,0,0.48) 80%, rgba(0,0,0,0) 100%)';
-        return '<div class="'+anim+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+        return '<div class="'+anim+'" data-item-layout="gradient_row" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
@@ -2413,7 +2444,7 @@ ${
               '</div></div></button>';
           }).join('')+'</div>';
       }
-      if (p.itemLayout === 'card') {
+      if (dataListLayout === 'card') {
         const cCols = resolveListCols(2, 1, 6);
         const alignCfg = listAlignCss(cCols, 14, p.dataListAlign);
         const cH = typeof p.imageHeight === 'number' && p.imageHeight > 0 ? Math.round(p.imageHeight) : 120;
@@ -2421,7 +2452,7 @@ ${
         const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
         const cRad = !p.rounded && isPillCard ? '18px' : !p.rounded && p.itemRowShape === 'rounded' ? '14px' : !p.rounded && p.itemRowShape === 'square' ? '0px' : p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
         const cPos = p.imagePosition ? lPos : 'center top';
-        return '<div class="'+anim+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+        return '<div class="'+anim+'" data-item-layout="card" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const img = getItemImg(it, p, false);
@@ -2437,13 +2468,13 @@ ${
               (p.itemActionLabel !== '' ? '<span class="btn btn-primary" style="margin-top:auto;width:100%;padding:8px 12px;font-size:12px;border-radius:'+(isPillCard?'9999px':'8px')+';background:'+THEME.accentColor+';color:'+ACCENT_INK+';">'+esc(p.itemActionLabel||'Select')+'</span>' : '')+'</button>';
           }).join('')+'</div>';
       }
-      if (p.itemLayout === 'compact') {
+      if (dataListLayout === 'compact') {
         const cmpCols = resolveListCols(1, 1, 6);
         const alignCfg = listAlignCss(cmpCols, 6, p.dataListAlign);
         const isPillCmp = p.itemRowShape === 'pill';
         const cmpRad = isPillCmp ? '9999px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '8px');
         const cRad = !p.rounded && isPillCmp ? '9999px' : p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '6px';
-        return '<div class="'+anim+'" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+        return '<div class="'+anim+'" data-item-layout="compact" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
           items.map((it, idx) => {
             const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
             const img = getItemImg(it, p, false);
@@ -2473,7 +2504,7 @@ ${
         const lbl = ci !== -1 && tok.slice(0, ci).trim() ? tok.slice(0, ci).trim() : key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\\b\\w/g, c => c.toUpperCase());
         return key ? { label: lbl, key } : null;
       }).filter(Boolean);
-      return '<div data-card-align="'+rAlignCfg.align+'" style="'+rAlignCfg.containerCss+cs+'">'+
+      return '<div data-item-layout="row" data-card-align="'+rAlignCfg.align+'" style="'+rAlignCfg.containerCss+cs+'">'+
         items.map((it, idx) => {
           const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
           const img = getItemImg(it, p, false);
@@ -2860,7 +2891,7 @@ ${
     const mobZoom = isCoarseOrSmall
       ? (rawMobScale === '1'
           ? 1
-          : (Number.isFinite(parsedMobScale) && parsedMobScale > 1
+          : (rawMobScale !== '' && rawMobScale !== 'auto' && Number.isFinite(parsedMobScale) && parsedMobScale >= 1
               ? Math.min(2.5, Math.max(1, parsedMobScale))
               : (tw >= 1600 ? 1.85 : (tw >= 1100 ? 1.4 : 1.15))))
       : 1;
@@ -3224,8 +3255,6 @@ ${
           state.settings.resolution = nextVal || 'fit';
         } else if (cfg.kind === 'a11y-font') {
           state.settings.fontFamily = nextVal || 'Plus Jakarta Sans';
-        } else if (cfg.kind === 'a11y-mobscale') {
-          state.settings.mobileUiScale = nextVal || 'auto';
         }
         render();
       });
@@ -3358,8 +3387,20 @@ ${
       state.settings.resolution = el.value || 'fit';
       render();
     }));
-    qAll('[data-a11y-mobscale]').forEach(el => el.addEventListener('change', () => {
-      state.settings.mobileUiScale = el.value || 'auto';
+    qAll('[data-a11y-mobscale]').forEach(el => {
+      el.addEventListener('input', () => {
+        const nv = Math.min(2.5, Math.max(1, Number(el.value) || 1));
+        const lbl = Math.abs(nv - 1) < 0.001 ? '1.00× (Exact)' : (nv.toFixed(2) + '×');
+        qAll('[data-a11y-mobscale-val]').forEach(vEl => { vEl.textContent = lbl; });
+      });
+      el.addEventListener('change', () => {
+        const nv = Math.min(2.5, Math.max(1, Number(el.value) || 1));
+        state.settings.mobileUiScale = Math.abs(nv - 1) < 0.001 ? '1' : nv.toFixed(2);
+        render();
+      });
+    });
+    qAll('[data-a11y-mobscale-reset]').forEach(el => el.addEventListener('click', () => {
+      state.settings.mobileUiScale = 'auto';
       render();
     }));
     qAll('[data-a11y-vol]').forEach(el => el.addEventListener('change', () => {
