@@ -4388,3 +4388,47 @@ test('v2.32 fix: case-insensitive/normalized Dropdown sort (Dance -> dance), com
   const runtimeScript = scriptMatches[scriptMatches.length - 1][1];
   assert.doesNotThrow(() => new Function(runtimeScript));
 });
+
+test('v2.33: Exact Virtual Scale (1920x1080) and Mobile Browser Landscape Mode (auto_rotate & rotate_prompt) parity', () => {
+  const project = createDefaultProject();
+  project.screenOrientation = 'landscape';
+  project.itchWidth = 1920;
+  project.itchHeight = 1080;
+  project.exportPolish = {
+    ...(project.exportPolish ?? { splashEnabled: false, aspectRatioMode: 'responsive' }),
+    screenScaleMode: 'scale',
+    mobileLandscapeMode: 'auto_rotate',
+  };
+
+  // 1. resolveGameStageConfig & createInitialRuntimeState preserve 'scale'
+  const cfg = resolveGameStageConfig(project);
+  assert.equal(cfg.width, 1920);
+  assert.equal(cfg.height, 1080);
+  assert.equal(cfg.scaleMode, 'scale');
+  assert.equal(cfg.isPortrait, false);
+  assert.equal(resolveGameStageConfig(project, 'scale').scaleMode, 'scale');
+
+  const initState = createInitialRuntimeState(project);
+  assert.equal(initState.settings.resolution, 'scale');
+
+  // 2. Standalone HTML5 export with 'scale' + 'auto_rotate' includes proportional scaling & 90deg mobile rotation
+  const autoHtml = generateStandaloneHtml(project);
+  assert.ok(autoHtml.includes('<meta name="screen-orientation" content="landscape" />'));
+  assert.ok(autoHtml.includes('width: 1920px; height: 1080px;'));
+  assert.ok(autoHtml.includes('transform-origin: center center;'));
+  assert.ok(autoHtml.includes('.sc-mobile-rotated-landscape #sc-modal-layer'));
+  assert.ok(autoHtml.includes('Math.min(availW / tw, availH / th)'));
+  assert.ok(autoHtml.includes("translate(-50%, -50%) rotate(90deg) scale(' + s + ')'"));
+  assert.ok(autoHtml.includes("['scale','Exact Virtual Scale (Keep Ratio)']"));
+  const autoScriptMatches = [...autoHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(autoScriptMatches[autoScriptMatches.length - 1][1]));
+
+  // 3. Standalone HTML5 export with 'rotate_prompt' renders mobile rotate dialog & fullscreen lock button
+  project.exportPolish.mobileLandscapeMode = 'rotate_prompt';
+  const promptHtml = generateStandaloneHtml(project);
+  assert.ok(promptHtml.includes('id="sc-rotate-overlay"'));
+  assert.ok(promptHtml.includes('id="sc-rotate-lock-btn"'));
+  assert.ok(promptHtml.includes('Please Rotate Your Device to Landscape'));
+  const promptScriptMatches = [...promptHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(promptScriptMatches[promptScriptMatches.length - 1][1]));
+});

@@ -163,18 +163,27 @@ export function generateStandaloneHtml(project: GameProject): string {
   const stageTargetH = stageCfg.height;
   const stageAspectRatio = stageCfg.aspectRatio;
   const stageScaleMode = stageCfg.scaleMode;
+  const mobileLandscapeMode = polish.mobileLandscapeMode ?? 'responsive';
+  const screenOrientationTag =
+    !stageCfg.isPortrait && (mobileLandscapeMode === 'auto_rotate' || mobileLandscapeMode === 'rotate_prompt')
+      ? `\n<meta name="screen-orientation" content="landscape" />`
+      : '';
   const bodyStageCss =
     stageScaleMode === 'fill'
       ? 'display: flex; justify-content: stretch; align-items: stretch; padding: 0; min-height: 100vh; width: 100%; overflow-x: hidden;'
       : stageScaleMode === 'stretch'
         ? 'display: block; padding: 0; margin: 0; width: 100vw; height: 100vh; overflow: hidden;'
-        : 'display: flex; justify-content: center; align-items: center; padding: 16px; min-height: 100vh;';
+        : stageScaleMode === 'scale'
+          ? 'display: block; padding: 0; margin: 0; width: 100vw; height: 100dvh; min-height: 100dvh; overflow: hidden;'
+          : 'display: flex; justify-content: center; align-items: center; padding: 16px; min-height: 100vh;';
   const frameStageCss =
     stageScaleMode === 'fill'
       ? 'width: 100%; max-width: none; min-height: 100vh; max-height: none; aspect-ratio: auto; border-radius: 0; box-shadow: none; overflow-y: auto;'
       : stageScaleMode === 'stretch'
         ? `width: ${stageTargetW}px; height: ${stageTargetH}px; min-height: ${stageTargetH}px; max-width: none; max-height: none; aspect-ratio: auto; border-radius: 0; box-shadow: none; transform-origin: top left; overflow-y: auto;`
-        : `max-width: ${stageTargetW}px; aspect-ratio: ${stageAspectRatio}; width: min(100%, ${stageTargetW}px, calc((100vh - 32px) * ${stageTargetW} / ${stageTargetH})); max-height: calc(100vh - 32px); min-height: auto; border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.38); overflow-y: auto;`;
+        : stageScaleMode === 'scale'
+          ? `position: fixed; left: 50%; top: 50%; width: ${stageTargetW}px; height: ${stageTargetH}px; min-height: ${stageTargetH}px; max-width: none; max-height: none; aspect-ratio: auto; border-radius: 0; box-shadow: 0 24px 60px rgba(0,0,0,0.45); transform-origin: center center; overflow-y: auto;`
+          : `max-width: ${stageTargetW}px; aspect-ratio: ${stageAspectRatio}; width: min(100%, ${stageTargetW}px, calc((100vh - 32px) * ${stageTargetW} / ${stageTargetH})); max-height: calc(100vh - 32px); min-height: auto; border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.38); overflow-y: auto;`;
   const splashTitle = (polish.splashTitle || project.title).replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const splashSubtitle = (polish.splashSubtitle || project.description || 'Click below to launch with audio enabled.').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const splashButton = (polish.splashButtonLabel || 'Start Game').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -199,7 +208,7 @@ export function generateStandaloneHtml(project: GameProject): string {
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="${viewportContent}" />
+<meta name="viewport" content="${viewportContent}" />${screenOrientationTag}
 <title>${titleEscaped}</title>${faviconTag}
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -324,6 +333,13 @@ export function generateStandaloneHtml(project: GameProject): string {
   .sc-high-contrast { filter: contrast(1.18); }
   .sc-high-contrast button, .sc-high-contrast input, .sc-high-contrast select { border-width: 2px !important; }
   .sc-reduced-motion *, .sc-reduced-motion *::before, .sc-reduced-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .sc-mobile-rotated-landscape #sc-modal-layer { position: fixed; left: 50%; top: 50%; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); z-index: 9999; pointer-events: none; }
+  .sc-mobile-rotated-landscape #sc-modal-layer .modal-backdrop { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
+  .sc-mobile-rotated-landscape #sc-splash-screen,
+  .sc-mobile-rotated-landscape #sc-offline-modal,
+  .sc-mobile-rotated-landscape #sc-exit-modal { position: fixed; left: 50%; top: 50%; right: auto; bottom: auto; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); }
+  #sc-rotate-overlay { position: fixed; inset: 0; z-index: 99999; background: rgba(15, 23, 42, 0.96); color: #f8fafc; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; padding: 24px; }
+  #sc-rotate-overlay.visible { display: flex; }
 </style>
 </head>
 <body>
@@ -334,6 +350,11 @@ ${
 }
 <div id="stage-frame"></div>
 <div id="sc-modal-layer"></div>
+${
+  !stageCfg.isPortrait && mobileLandscapeMode === 'rotate_prompt'
+    ? `<div id="sc-rotate-overlay" role="dialog" aria-modal="true"><div style="font-size:38px;line-height:1;" aria-hidden="true">&#128241; &#8635;</div><h2 style="font-size:20px;font-weight:800;margin:0;">Please Rotate Your Device to Landscape</h2><p style="font-size:13px;color:#cbd5e1;max-width:320px;line-height:1.5;margin:0;">This game uses a Landscape layout. Rotate your phone sideways for the best view.</p><button type="button" id="sc-rotate-lock-btn" class="btn btn-primary">Switch to Landscape Fullscreen</button></div>`
+    : ''
+}
 <script>
 (function() {
   const PROJECT = ${safeJson};
@@ -670,7 +691,7 @@ ${
       highContrast: false,
       reducedMotion: false
     }, PROJECT.defaultSettings);
-    if ((!defSet.resolution || defSet.resolution === 'fit') && (pol.screenScaleMode === 'fill' || pol.screenScaleMode === 'stretch')) {
+    if ((!defSet.resolution || defSet.resolution === 'fit') && (pol.screenScaleMode === 'fill' || pol.screenScaleMode === 'stretch' || pol.screenScaleMode === 'scale')) {
       defSet.resolution = pol.screenScaleMode;
     }
     return {
@@ -1131,7 +1152,7 @@ ${
     const curRes = state.settings.resolution || 'fit';
     const displayHtml = showDisplay ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">' +
       '<div class="field"><label>Screen Resolution</label><select data-a11y-res="1">' +
-      [['fit','Fit Window'],['fill','Fill (Full Screen)'],['stretch','Stretch (Scale to Fill)'],['1024x768','1024 × 768'],['1280x720','1280 × 720'],['1600x900','1600 × 900'],['1920x1080','1920 × 1080']].map(([v,l]) => '<option value="'+v+'"'+(curRes===v?' selected':'')+'>'+l+'</option>').join('') +
+      [['fit','Fit Window'],['fill','Fill (Full Screen)'],['stretch','Stretch (Scale to Fill)'],['scale','Exact Virtual Scale (Keep Ratio)'],['1024x768','1024 × 768'],['1280x720','1280 × 720'],['1600x900','1600 × 900'],['1920x1080','1920 × 1080']].map(([v,l]) => '<option value="'+v+'"'+(curRes===v?' selected':'')+'>'+l+'</option>').join('') +
       '</select></div>' +
       '<div class="field"><label>Font Type</label><select data-a11y-font="1">' +
       allFonts.map(f => '<option value="'+esc(f.value)+'"'+(curFont===f.value?' selected':'')+'>'+esc(f.label)+'</option>').join('') +
@@ -2746,34 +2767,70 @@ ${
       }
       ar = pol.aspectRatioMode === '16:9' ? '16 / 9' : (tw + ' / ' + th);
     }
-    const runtimeScaleOverride = (resStr === 'fill' || resStr === 'stretch' || resStr === 'fit') ? resStr : '';
-    const scaleMode = (runtimeScaleOverride === 'fill' || runtimeScaleOverride === 'stretch')
+    const runtimeScaleOverride = (resStr === 'fill' || resStr === 'stretch' || resStr === 'scale' || resStr === 'fit') ? resStr : '';
+    const scaleMode = (runtimeScaleOverride === 'fill' || runtimeScaleOverride === 'stretch' || runtimeScaleOverride === 'scale')
       ? runtimeScaleOverride
       : (runtimeScaleOverride === 'fit' && state.settings && state.settings.resolution === 'fit')
         ? 'fit'
-        : ((pol.screenScaleMode === 'fill' || pol.screenScaleMode === 'stretch') ? pol.screenScaleMode : 'fit');
+        : ((pol.screenScaleMode === 'fill' || pol.screenScaleMode === 'stretch' || pol.screenScaleMode === 'scale') ? pol.screenScaleMode : 'fit');
     root.setAttribute('data-scale-mode', scaleMode);
+    const mobileMode = pol.mobileLandscapeMode || 'responsive';
+    const vw = window.innerWidth || document.documentElement.clientWidth || tw;
+    const vh = window.innerHeight || document.documentElement.clientHeight || th;
+    const isCoarseOrSmall = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || vw <= 900;
+    const isMobilePortraitViewport = !isPort && vh > vw && isCoarseOrSmall;
+    const rotateOverlay = document.getElementById('sc-rotate-overlay');
+    if (rotateOverlay) {
+      rotateOverlay.classList.toggle('visible', isMobilePortraitViewport && mobileMode === 'rotate_prompt');
+    }
+    const rotateStage = isMobilePortraitViewport && mobileMode === 'auto_rotate';
+    document.body.classList.toggle('sc-mobile-rotated-landscape', rotateStage);
+    const availW = rotateStage ? vh : vw;
+    const availH = rotateStage ? vw : vh;
+
     if (scaleMode === 'fill') {
-      document.body.style.padding = '0';
-      document.body.style.display = 'flex';
-      document.body.style.alignItems = 'stretch';
-      document.body.style.justifyContent = 'stretch';
-      document.body.style.overflow = 'auto';
-      root.style.width = '100%';
-      root.style.maxWidth = 'none';
-      root.style.minHeight = '100vh';
-      root.style.height = 'auto';
-      root.style.maxHeight = 'none';
-      root.style.aspectRatio = 'auto';
-      root.style.borderRadius = '0';
-      root.style.boxShadow = 'none';
-      root.style.transform = 'none';
+      if (rotateStage) {
+        document.body.style.padding = '0';
+        document.body.style.display = 'block';
+        document.body.style.overflow = 'hidden';
+        root.style.position = 'fixed';
+        root.style.left = '50%';
+        root.style.top = '50%';
+        root.style.width = availW + 'px';
+        root.style.height = availH + 'px';
+        root.style.minHeight = availH + 'px';
+        root.style.maxWidth = 'none';
+        root.style.maxHeight = 'none';
+        root.style.aspectRatio = 'auto';
+        root.style.borderRadius = '0';
+        root.style.boxShadow = 'none';
+        root.style.transformOrigin = 'center center';
+        root.style.transform = 'translate(-50%, -50%) rotate(90deg)';
+      } else {
+        document.body.style.padding = '0';
+        document.body.style.display = 'flex';
+        document.body.style.alignItems = 'stretch';
+        document.body.style.justifyContent = 'stretch';
+        document.body.style.overflow = 'auto';
+        root.style.position = 'relative';
+        root.style.left = '';
+        root.style.top = '';
+        root.style.width = '100%';
+        root.style.maxWidth = 'none';
+        root.style.minHeight = '100vh';
+        root.style.height = 'auto';
+        root.style.maxHeight = 'none';
+        root.style.aspectRatio = 'auto';
+        root.style.borderRadius = '0';
+        root.style.boxShadow = 'none';
+        root.style.transform = 'none';
+      }
     } else if (scaleMode === 'stretch') {
       document.body.style.padding = '0';
       document.body.style.display = 'block';
       document.body.style.overflow = 'hidden';
-      const sx = Math.max(0.1, (window.innerWidth || tw) / tw);
-      const sy = Math.max(0.1, (window.innerHeight || th) / th);
+      const sx = Math.max(0.1, availW / tw);
+      const sy = Math.max(0.1, availH / th);
       root.style.width = tw + 'px';
       root.style.height = th + 'px';
       root.style.minHeight = th + 'px';
@@ -2782,23 +2839,80 @@ ${
       root.style.aspectRatio = 'auto';
       root.style.borderRadius = '0';
       root.style.boxShadow = 'none';
-      root.style.transformOrigin = 'top left';
-      root.style.transform = 'scale(' + sx + ', ' + sy + ')';
+      if (rotateStage) {
+        root.style.position = 'fixed';
+        root.style.left = '50%';
+        root.style.top = '50%';
+        root.style.transformOrigin = 'center center';
+        root.style.transform = 'translate(-50%, -50%) rotate(90deg) scale(' + sx + ', ' + sy + ')';
+      } else {
+        root.style.position = 'relative';
+        root.style.left = '';
+        root.style.top = '';
+        root.style.transformOrigin = 'top left';
+        root.style.transform = 'scale(' + sx + ', ' + sy + ')';
+      }
+    } else if (scaleMode === 'scale') {
+      document.body.style.padding = '0';
+      document.body.style.display = 'block';
+      document.body.style.overflow = 'hidden';
+      const s = Math.max(0.1, Math.min(availW / tw, availH / th));
+      root.style.position = 'fixed';
+      root.style.left = '50%';
+      root.style.top = '50%';
+      root.style.width = tw + 'px';
+      root.style.height = th + 'px';
+      root.style.minHeight = th + 'px';
+      root.style.maxWidth = 'none';
+      root.style.maxHeight = 'none';
+      root.style.aspectRatio = 'auto';
+      root.style.borderRadius = '0';
+      root.style.boxShadow = '0 24px 60px rgba(0,0,0,0.45)';
+      root.style.transformOrigin = 'center center';
+      root.style.transform = rotateStage
+        ? ('translate(-50%, -50%) rotate(90deg) scale(' + s + ')')
+        : ('translate(-50%, -50%) scale(' + s + ')');
     } else {
-      document.body.style.padding = '16px';
-      document.body.style.display = 'flex';
-      document.body.style.alignItems = 'center';
-      document.body.style.justifyContent = 'center';
-      document.body.style.overflow = 'auto';
-      root.style.maxWidth = tw + 'px';
-      root.style.aspectRatio = ar;
-      root.style.width = 'min(100%, ' + tw + 'px, calc((100vh - 32px) * ' + tw + ' / ' + th + '))';
-      root.style.height = '';
-      root.style.minHeight = 'auto';
-      root.style.maxHeight = 'calc(100vh - 32px)';
-      root.style.borderRadius = '14px';
-      root.style.boxShadow = '0 24px 60px rgba(0,0,0,0.38)';
-      root.style.transform = 'none';
+      if (rotateStage) {
+        document.body.style.padding = '0';
+        document.body.style.display = 'block';
+        document.body.style.overflow = 'hidden';
+        const padW = Math.max(240, availW - 24);
+        const padH = Math.max(180, availH - 24);
+        const fw = Math.min(padW, tw, (padH * tw) / th);
+        const fh = (fw * th) / tw;
+        root.style.position = 'fixed';
+        root.style.left = '50%';
+        root.style.top = '50%';
+        root.style.width = fw + 'px';
+        root.style.height = fh + 'px';
+        root.style.minHeight = fh + 'px';
+        root.style.maxWidth = 'none';
+        root.style.maxHeight = 'none';
+        root.style.aspectRatio = 'auto';
+        root.style.borderRadius = '14px';
+        root.style.boxShadow = '0 24px 60px rgba(0,0,0,0.38)';
+        root.style.transformOrigin = 'center center';
+        root.style.transform = 'translate(-50%, -50%) rotate(90deg)';
+      } else {
+        document.body.style.padding = '16px';
+        document.body.style.display = 'flex';
+        document.body.style.alignItems = 'center';
+        document.body.style.justifyContent = 'center';
+        document.body.style.overflow = 'auto';
+        root.style.position = 'relative';
+        root.style.left = '';
+        root.style.top = '';
+        root.style.maxWidth = tw + 'px';
+        root.style.aspectRatio = ar;
+        root.style.width = 'min(100%, ' + tw + 'px, calc((100vh - 32px) * ' + tw + ' / ' + th + '))';
+        root.style.height = '';
+        root.style.minHeight = 'auto';
+        root.style.maxHeight = 'calc(100vh - 32px)';
+        root.style.borderRadius = '14px';
+        root.style.boxShadow = '0 24px 60px rgba(0,0,0,0.38)';
+        root.style.transform = 'none';
+      }
     }
   }
 
@@ -3229,7 +3343,40 @@ ${
       }
     });
   }
-  window.addEventListener('resize', () => { applyStageResolution(document.getElementById('stage-frame')); requestAnimationFrame(fitAllCardText); });
+  const syncViewportLayout = () => {
+    applyStageResolution(document.getElementById('stage-frame'));
+    requestAnimationFrame(fitAllCardText);
+  };
+  window.addEventListener('resize', syncViewportLayout);
+  window.addEventListener('orientationchange', () => {
+    syncViewportLayout();
+    setTimeout(syncViewportLayout, 140);
+  });
+
+  function tryEnterLandscapeFullscreen() {
+    try {
+      const enterLock = () => {
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            Promise.resolve(screen.orientation.lock('landscape')).catch(() => {});
+          }
+        } catch (e) {}
+      };
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        Promise.resolve(document.documentElement.requestFullscreen()).then(enterLock).catch(enterLock);
+      } else {
+        enterLock();
+      }
+    } catch (e) {}
+  }
+
+  const rotateLockBtn = document.getElementById('sc-rotate-lock-btn');
+  if (rotateLockBtn) {
+    rotateLockBtn.addEventListener('click', () => {
+      tryEnterLandscapeFullscreen();
+      setTimeout(syncViewportLayout, 180);
+    });
+  }
 
   function formatAwaySec(sec) {
     const s = Math.max(0, Math.floor(sec));
@@ -3327,6 +3474,15 @@ ${
     splashBtn.addEventListener('click', () => {
       const ov = document.getElementById('sc-splash-screen');
       if (ov) ov.remove();
+      try {
+        const pol = PROJECT.exportPolish || {};
+        const isPort = PROJECT.screenOrientation === 'portrait' || pol.aspectRatioMode === '9:16';
+        if (!isPort && (pol.mobileLandscapeMode === 'auto_rotate' || pol.mobileLandscapeMode === 'rotate_prompt')) {
+          if (screen.orientation && screen.orientation.lock) {
+            Promise.resolve(screen.orientation.lock('landscape')).catch(() => {});
+          }
+        }
+      } catch (e) {}
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();

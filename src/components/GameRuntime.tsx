@@ -5324,6 +5324,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   <option value="fit">Fit Window</option>
                   <option value="fill">Fill (Full Screen)</option>
                   <option value="stretch">Stretch (Scale to Fill)</option>
+                  <option value="scale">Exact Virtual Scale (Keep Ratio)</option>
                   <option value="1024x768">1024 × 768</option>
                   <option value="1280x720">1280 × 720</option>
                   <option value="1600x900">1600 × 900</option>
@@ -5939,7 +5940,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               data-testid="playtest-scale-mode-label"
               className="hidden sm:inline-block font-mono text-[11px] text-slate-300 px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700/80"
             >
-              Scale: {stageCfg.scaleMode === 'fill' ? 'Fill' : stageCfg.scaleMode === 'stretch' ? 'Stretch' : 'Fit'}
+              Scale:{' '}
+              {stageCfg.scaleMode === 'fill'
+                ? 'Fill'
+                : stageCfg.scaleMode === 'stretch'
+                  ? 'Stretch'
+                  : stageCfg.scaleMode === 'scale'
+                    ? 'Exact Scale'
+                    : 'Fit'}
             </span>
 
             <div
@@ -6096,7 +6104,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           }}
           className={`flex-1 min-h-0 relative flex ${
             previewFrame === 'original'
-              ? stageCfg.scaleMode === 'stretch'
+              ? stageCfg.scaleMode === 'stretch' || stageCfg.scaleMode === 'scale'
                 ? 'overflow-hidden bg-slate-950'
                 : stageCfg.scaleMode === 'fill'
                   ? 'overflow-auto'
@@ -6154,6 +6162,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           {(() => {
             const isOriginalFill = previewFrame === 'original' && stageCfg.scaleMode === 'fill';
             const isOriginalStretch = previewFrame === 'original' && stageCfg.scaleMode === 'stretch';
+            const isOriginalScale = previewFrame === 'original' && stageCfg.scaleMode === 'scale';
             const isOriginalFit = previewFrame === 'original' && stageCfg.scaleMode === 'fit';
             const stretchScaleX =
               isOriginalStretch && stageViewportSize.width > 0
@@ -6162,6 +6171,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             const stretchScaleY =
               isOriginalStretch && stageViewportSize.height > 0
                 ? Math.max(0.1, stageViewportSize.height / stageCfg.height)
+                : 1;
+            const uniformScale =
+              isOriginalScale && stageViewportSize.width > 0 && stageViewportSize.height > 0
+                ? Math.max(
+                    0.1,
+                    Math.min(
+                      stageViewportSize.width / stageCfg.width,
+                      stageViewportSize.height / stageCfg.height,
+                    ),
+                  )
                 : 1;
             const stageFrameStyle: React.CSSProperties = isOriginalFill
               ? { width: '100%', minHeight: '100%' }
@@ -6175,22 +6194,32 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     transformOrigin: 'top left',
                     transform: `scale(${stretchScaleX}, ${stretchScaleY})`,
                   }
-                : isOriginalFit
+                : isOriginalScale
                   ? {
+                      position: 'absolute',
+                      top: '50%',
+                      left: '50%',
                       width: `${stageCfg.width}px`,
-                      minWidth: `${stageCfg.width}px`,
                       height: `${stageCfg.height}px`,
-                      minHeight: `${stageCfg.height}px`,
+                      transformOrigin: 'center center',
+                      transform: `translate(-50%, -50%) scale(${uniformScale})`,
                     }
-                  : previewFrame === 'itch_1280'
-                    ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
-                    : previewFrame === 'tablet'
-                      ? { width: '768px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                      : previewFrame === 'portrait'
-                        ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
-                        : previewFrame === 'mobile'
-                          ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                          : {};
+                  : isOriginalFit
+                    ? {
+                        width: `${stageCfg.width}px`,
+                        minWidth: `${stageCfg.width}px`,
+                        height: `${stageCfg.height}px`,
+                        minHeight: `${stageCfg.height}px`,
+                      }
+                    : previewFrame === 'itch_1280'
+                      ? { width: '1280px', maxWidth: '100%', height: '720px', maxHeight: '100%' }
+                      : previewFrame === 'tablet'
+                        ? { width: '768px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                        : previewFrame === 'portrait'
+                          ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
+                          : previewFrame === 'mobile'
+                            ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
+                            : {};
             const innerMaxWidth =
               previewFrame === 'original' || stageCfg.scaleMode !== 'fit'
                 ? 'none'
@@ -6198,7 +6227,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             const stageFrameClass =
               isOriginalFill || previewFrame === 'full'
                 ? 'flex-1 w-full'
-                : isOriginalStretch
+                : isOriginalStretch || isOriginalScale
                   ? 'shrink-0'
                   : 'rounded-xl border border-slate-700 shadow-2xl shrink-0';
 
@@ -6593,6 +6622,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     <option value="fit">Fit Window</option>
                     <option value="fill">Fill (Full Screen)</option>
                     <option value="stretch">Stretch (Scale to Fill)</option>
+                    <option value="scale">Exact Virtual Scale (Keep Ratio)</option>
                     <option value="1024x768">1024 × 768</option>
                     <option value="1280x720">1280 × 720</option>
                     <option value="1600x900">1600 × 900</option>

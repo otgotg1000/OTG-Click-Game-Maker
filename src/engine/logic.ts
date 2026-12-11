@@ -50,6 +50,7 @@ export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   splashButtonLabel: 'Start Game',
   aspectRatioMode: 'responsive',
   screenScaleMode: 'fit',
+  mobileLandscapeMode: 'responsive',
   hapticFeedback: false,
   lockPinchZoom: true,
   confirmExitOnBack: true,
@@ -62,7 +63,7 @@ export interface ResolvedGameStageConfig {
   width: number;
   height: number;
   aspectRatio: string;
-  scaleMode: 'fit' | 'fill' | 'stretch';
+  scaleMode: 'fit' | 'fill' | 'stretch' | 'scale';
   isPortrait: boolean;
 }
 
@@ -71,27 +72,31 @@ export function resolveGameStageConfig(
   runtimeResolution?: string,
 ): ResolvedGameStageConfig {
   const polish = project.exportPolish ?? DEFAULT_EXPORT_POLISH;
-  const projectScaleMode: 'fit' | 'fill' | 'stretch' =
-    polish.screenScaleMode === 'fill' || polish.screenScaleMode === 'stretch'
+  const projectScaleMode: 'fit' | 'fill' | 'stretch' | 'scale' =
+    polish.screenScaleMode === 'fill' ||
+    polish.screenScaleMode === 'stretch' ||
+    polish.screenScaleMode === 'scale'
       ? polish.screenScaleMode
       : 'fit';
   const resNorm = String(runtimeResolution ?? '').trim().toLowerCase();
-  const scaleMode: 'fit' | 'fill' | 'stretch' =
+  const scaleMode: 'fit' | 'fill' | 'stretch' | 'scale' =
     resNorm === 'fill'
       ? 'fill'
       : resNorm === 'stretch'
         ? 'stretch'
-        : resNorm === 'fit'
-          ? 'fit'
-          : /^(\d+)x(\d+)$/.test(resNorm)
+        : resNorm === 'scale'
+          ? 'scale'
+          : resNorm === 'fit'
             ? 'fit'
-            : projectScaleMode;
+            : /^(\d+)x(\d+)$/.test(resNorm)
+              ? 'fit'
+              : projectScaleMode;
   const isPortrait = project.screenOrientation === 'portrait' || polish.aspectRatioMode === '9:16';
   const rawW = Number(project.itchWidth) || 0;
   const rawH = Number(project.itchHeight) || 0;
   const defaultRes = String(project.defaultSettings?.resolution ?? '').trim();
   const activeRes =
-    resNorm === 'fill' || resNorm === 'stretch' || resNorm === 'fit' || !resNorm
+    resNorm === 'fill' || resNorm === 'stretch' || resNorm === 'scale' || resNorm === 'fit' || !resNorm
       ? defaultRes
       : String(runtimeResolution ?? defaultRes).trim();
   const rm = /^(\d+)x(\d+)$/.exec(activeRes);
@@ -99,6 +104,7 @@ export function resolveGameStageConfig(
     runtimeResolution &&
       resNorm !== 'fill' &&
       resNorm !== 'stretch' &&
+      resNorm !== 'scale' &&
       resNorm !== 'fit' &&
       runtimeResolution !== defaultRes &&
       rm,
@@ -2788,7 +2794,9 @@ export function createInitialRuntimeState(project: GameProject): GameRuntimeStat
       ? 'fill'
       : project.exportPolish?.screenScaleMode === 'stretch'
         ? 'stretch'
-        : project.defaultSettings.resolution;
+        : project.exportPolish?.screenScaleMode === 'scale'
+          ? 'scale'
+          : project.defaultSettings.resolution;
 
   return {
     currentSceneId: project.startSceneId,

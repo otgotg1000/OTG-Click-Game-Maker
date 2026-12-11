@@ -55,6 +55,7 @@ export type ResolutionOption =
   | 'fit'
   | 'fill'
   | 'stretch'
+  | 'scale'
   | '1024x768'
   | '1280x720'
   | '1600x900'
@@ -191,7 +192,8 @@ export interface DialogueScript {
   nodes: DialogueNode[];
 }
 
-export type ScreenScaleMode = 'fit' | 'fill' | 'stretch';
+export type ScreenScaleMode = 'fit' | 'fill' | 'stretch' | 'scale';
+export type MobileLandscapeMode = 'responsive' | 'auto_rotate' | 'rotate_prompt';
 
 export interface ExportPolishConfig {
   faviconUrl?: string;
@@ -201,6 +203,7 @@ export interface ExportPolishConfig {
   splashButtonLabel?: string;
   aspectRatioMode: 'responsive' | '16:9' | '4:3' | '9:16';
   screenScaleMode?: ScreenScaleMode;
+  mobileLandscapeMode?: MobileLandscapeMode;
   hapticFeedback?: boolean;
   lockPinchZoom?: boolean;
   confirmExitOnBack?: boolean;

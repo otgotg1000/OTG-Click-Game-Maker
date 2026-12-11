@@ -968,40 +968,47 @@ export function SystemsAndExport({
             </div>
           </div>
 
-          {/* Screen Display & Scaling Mode: Fit / Fill / Stretch */}
+          {/* Screen Display & Scaling Mode: Fit / Fill / Stretch / Exact Virtual Scale */}
           <div
             data-testid="screen-scale-mode-panel"
             className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-3"
           >
             <div>
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                Screen Display &amp; Scaling Mode (Fit / Fill / Stretch)
+                Screen Display &amp; Scaling Mode (Fit / Fill / Stretch / Exact Scale)
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                Controls how your game fills the player&apos;s monitor in Playtest Original Size and exported HTML5 / itch.io builds.
+                Controls how your game scales inside Playtest Original Size and exported HTML5 / itch.io builds. Use{' '}
+                <strong className="font-semibold text-slate-800 dark:text-slate-200">Exact Scale</strong> to keep your
+                1920×1080 layout proportional with zero scrolling on smaller screens.
               </p>
             </div>
             <div
               role="radiogroup"
               aria-label="Screen display scale mode"
-              className="grid grid-cols-1 md:grid-cols-3 gap-2.5"
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5"
             >
               {(
                 [
                   {
                     id: 'fit',
-                    title: 'Fit (Keep Aspect Ratio)',
-                    desc: 'Centers your game at the configured resolution & aspect ratio inside the window.',
+                    title: 'Fit (Responsive)',
+                    desc: 'Fits within the window at the configured aspect ratio without forced pixel scaling.',
                   },
                   {
                     id: 'fill',
                     title: 'Fill (Edge-to-Edge)',
-                    desc: 'Expands the game UI to fill 100% of the monitor width & height with zero outer margin.',
+                    desc: 'Expands the game UI responsively to fill 100% of the monitor width & height.',
                   },
                   {
                     id: 'stretch',
-                    title: 'Stretch (Scale to Fill)',
-                    desc: 'Keeps your exact virtual resolution layout and stretches it to cover the full screen.',
+                    title: 'Stretch (Distort Fill)',
+                    desc: 'Keeps virtual resolution and stretches X/Y independently to cover every corner.',
+                  },
+                  {
+                    id: 'scale',
+                    title: 'Exact Scale (Keep Ratio)',
+                    desc: 'Keeps exact desktop layout (e.g. 1920×1080) and scales proportionally to fit any screen with zero scroll.',
                   },
                 ] as const
               ).map((opt) => {
@@ -1034,6 +1041,76 @@ export function SystemsAndExport({
                 );
               })}
             </div>
+
+            {(project.screenOrientation ?? 'landscape') !== 'portrait' && (
+              <div
+                data-testid="mobile-landscape-mode-panel"
+                className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-700/80 space-y-2.5"
+              >
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Mobile Browser Orientation (Direct index.html Export)
+                  </h4>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                    When opening exported <code className="font-mono">index.html</code> directly on a phone (outside itch.io),
+                    choose how portrait phone browsers handle your Landscape game.
+                  </p>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Mobile browser landscape mode"
+                  className="grid grid-cols-1 md:grid-cols-3 gap-2.5"
+                >
+                  {(
+                    [
+                      {
+                        id: 'responsive',
+                        title: 'Responsive (Follow Phone)',
+                        desc: 'Displays upright inside whatever orientation the phone browser is currently using.',
+                      },
+                      {
+                        id: 'auto_rotate',
+                        title: 'Auto-Rotate 90° (Landscape)',
+                        desc: 'Forces Landscape sideways on portrait phones automatically (no itch.io wrapper needed).',
+                      },
+                      {
+                        id: 'rotate_prompt',
+                        title: 'Rotate Device Prompt',
+                        desc: 'Shows a prompt asking players to rotate to Landscape with a Fullscreen Lock button.',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = (exportPolish.mobileLandscapeMode ?? 'responsive') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        data-testid={`systems-mobile-landscape-${opt.id}`}
+                        onClick={() => updateExportPolish({ mobileLandscapeMode: opt.id })}
+                        className={`text-left rounded-lg border p-3 transition-colors cursor-pointer ${
+                          active
+                            ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 ring-1 ring-blue-600'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600'
+                        }`}
+                      >
+                        <div
+                          className={`text-xs font-bold ${
+                            active ? 'text-blue-700 dark:text-blue-300' : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {opt.title}
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-snug">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Offline Idle Progress ("Earned While Away") */}
