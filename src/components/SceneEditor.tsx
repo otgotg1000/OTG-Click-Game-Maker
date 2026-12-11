@@ -657,11 +657,17 @@ export function SceneEditor({
             ) : (
               (w.children ?? []).map((child) => {
                 const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
+                const isNaturalSelect = child.type === 'select' && !child.props.fullWidth;
                 const childBtnAlign = isNaturalBtn
                   ? (child.props.buttonAlign ??
                       (child.props.textAlign === 'right' || child.props.textAlign === 'center'
                         ? child.props.textAlign
                         : undefined))
+                  : undefined;
+                const childSelectAlign = isNaturalSelect
+                  ? (child.props.textAlign === 'right' || child.props.textAlign === 'center'
+                      ? child.props.textAlign
+                      : undefined)
                   : undefined;
                 const hboxChildClass = isNaturalBtn
                   ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'} ${
@@ -671,7 +677,15 @@ export function SceneEditor({
                           ? 'mx-auto'
                           : ''
                     }`
-                  : 'min-w-[210px] flex-1';
+                  : isNaturalSelect
+                    ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[180px] max-w-full'} ${
+                        childSelectAlign === 'right'
+                          ? 'ml-auto'
+                          : childSelectAlign === 'center'
+                            ? 'mx-auto'
+                            : ''
+                      }`
+                    : 'min-w-[210px] flex-1';
                 return (
                   <div key={child.id} className={hboxChildClass}>
                     {renderEditableWidget(child, depth + 1)}

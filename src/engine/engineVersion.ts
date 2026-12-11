@@ -1,7 +1,7 @@
-export const ENGINE_VERSION = '2.34.0';
-export const ENGINE_SHORT_VERSION = 'v2.34';
+export const ENGINE_VERSION = '2.35.0';
+export const ENGINE_SHORT_VERSION = 'v2.35';
 export const ENGINE_RELEASE_SUMMARY =
-  'Readable Mobile UI/Font Zoom, Fixed Rotated Touch Scrolling & Interactive Mobile Scrollbar';
+  'Slim Non-Overlapping Scrollbar, HBox-Aligned Compact Dropdown & Themed Landscape Choice Popup';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -107,6 +107,22 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.35.0',
+    shortVersion: 'v2.35',
+    title: 'Slim Edge Scrollbar, HBox-Aligned Compact Dropdown & Themed Landscape Choice Popup',
+    titleId: 'Scrollbar Ramping Bebas Tutup Teks, Align Dropdown Sesuai HBox & Popup Pilihan Mengikuti Tema + Landscape',
+    highlights: [
+      'Slim Non-Overlapping Scrollbar: shrunk the custom mobile scrollbar pill to an ultra-slim 4 px translucent edge track so it never covers scene text or table scores.',
+      'HBox Dropdown Alignment Fix: Dropdown widgets inside HBox containers now stay compact and obey HBox Horizontal Justify / Align on mobile instead of stretching full-width.',
+      'Themed Landscape Dropdown Popup: replaced OS-native portrait <select> pickers with a custom theme-matched dropdown menu (using your active theme colors, borders, radius, and font) that opens in Landscape on rotated mobile devices.',
+    ],
+    highlightsId: [
+      'Scrollbar Lebih Ramping & Rapi: memperkecil scrollbar mobile menjadi garis tipis transparan di tepi luar layar agar tidak lagi menutupi teks maupun angka di tabel.',
+      'Perbaikan Lebar & Posisi Dropdown di HBox Mobile: widget Dropdown di dalam HBox kini tidak lagi melebar full width di HP dan tetap mengikuti pengaturan align/justify dari HBox seperti di desktop & Playtest.',
+      'Popup Pilihan Dropdown Mengikuti Tema & Tampil Landscape: mengganti picker bawaan browser yang portrait dengan popup pilihan custom yang tampil Landscape di HP serta mengikuti warna tema, radius, dan font game Anda.',
+    ],
+  },
   {
     version: '2.34.0',
     shortVersion: 'v2.34',

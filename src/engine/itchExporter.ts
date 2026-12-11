@@ -219,16 +219,18 @@ export function generateStandaloneHtml(project: GameProject): string {
   ${touchLockCss}
   html, body { margin: 0; padding: 0; min-height: 100vh; background: #0f172a; color: #0f172a; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
   body { ${bodyStageCss} }
-  #stage-frame { position: relative; ${frameStageCss} background: #f8fafc; overflow-x: hidden; padding: 24px; display: flex; flex-direction: column; gap: 16px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: auto; scrollbar-color: rgba(148,163,184,0.72) rgba(15,23,42,0.22); }
-  #stage-frame::-webkit-scrollbar { width: 12px; height: 12px; }
-  #stage-frame::-webkit-scrollbar-track { background: rgba(15,23,42,0.2); border-radius: 999px; }
-  #stage-frame::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.65); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+  #stage-frame { position: relative; ${frameStageCss} background: #f8fafc; overflow-x: hidden; padding: 24px 26px; display: flex; flex-direction: column; gap: 16px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.45) transparent; }
+  #stage-frame::-webkit-scrollbar { width: 5px; height: 5px; }
+  #stage-frame::-webkit-scrollbar-track { background: transparent; }
+  #stage-frame::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.45); border-radius: 999px; }
   .sc-mobile-rotated-landscape #stage-frame,
-  .sc-custom-touch-scroll { touch-action: none !important; }
-  #sc-stage-scrollbar { position: fixed; display: none; z-index: 95; touch-action: none; user-select: none; border-radius: 999px; background: rgba(15,23,42,0.28); backdrop-filter: blur(4px); cursor: pointer; }
-  #sc-stage-scrollbar-thumb { position: absolute; border-radius: 999px; background: rgba(148,163,184,0.85); box-shadow: 0 1px 4px rgba(0,0,0,0.35); transition: background-color 120ms ease; }
+  .sc-custom-touch-scroll { touch-action: none !important; scrollbar-width: none !important; }
+  .sc-mobile-rotated-landscape #stage-frame::-webkit-scrollbar,
+  .sc-custom-touch-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  #sc-stage-scrollbar { position: fixed; display: none; z-index: 95; touch-action: none; user-select: none; border-radius: 999px; background: transparent; cursor: pointer; }
+  #sc-stage-scrollbar-thumb { position: absolute; border-radius: 999px; background: rgba(148,163,184,0.46); box-shadow: 0 1px 2px rgba(0,0,0,0.22); opacity: 0.78; transition: background-color 120ms ease, opacity 120ms ease; }
   #sc-stage-scrollbar.dragging #sc-stage-scrollbar-thumb,
-  #sc-stage-scrollbar:hover #sc-stage-scrollbar-thumb { background: rgba(248,250,252,0.92); }
+  #sc-stage-scrollbar:hover #sc-stage-scrollbar-thumb { background: rgba(248,250,252,0.88); opacity: 1; }
   #sc-splash-screen { position: fixed; inset: 0; z-index: 200; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
   #sc-splash-screen .splash-card { max-width: 440px; width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
   .stage-container { position: relative; width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid #cbd5e1; background: #0f172a; color: #fff; }
@@ -254,8 +256,20 @@ export function generateStandaloneHtml(project: GameProject): string {
   .banner-scrim { position: absolute; inset: 0; background: linear-gradient(to top, rgba(15,23,42,0.88), rgba(15,23,42,0.35), transparent); }
   .banner-inner { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 8px; }
   .field { display: flex; flex-direction: column; gap: 5px; width: 100%; }
+  .field.sc-field-in-hbox { width: auto; max-width: 100%; min-width: 0; flex: 0 1 auto; }
   .field label { font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; color: var(--sc-text, #334155); opacity: 0.85; }
   .field input, .field select { padding: calc(9px * var(--sc-font-scale, 1)) calc(12px * var(--sc-font-scale, 1)); border: 1px solid var(--sc-border, #cbd5e1); border-radius: 8px; font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); }
+  .sc-select-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(9px * var(--sc-font-scale, 1)) calc(12px * var(--sc-font-scale, 1)); border: 1px solid var(--sc-border, #cbd5e1); border-radius: var(--sc-radius, 8px); font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); cursor: pointer; text-align: left; transition: border-color 140ms ease, box-shadow 140ms ease; }
+  .field.sc-field-in-hbox .sc-select-trigger { width: auto; min-width: 145px; max-width: 100%; }
+  .sc-select-trigger:hover, .sc-select-trigger[aria-expanded="true"] { border-color: var(--sc-accent, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sc-accent, #2563eb) 22%, transparent); }
+  .sc-select-trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .sc-select-backdrop { position: fixed; inset: 0; width: 100%; height: 100%; background: rgba(2,6,23,0.62); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 10020; pointer-events: auto; }
+  .sc-select-popup { width: 100%; max-width: 420px; max-height: 78%; display: flex; flex-direction: column; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border: 1px solid var(--sc-border, #cbd5e1); border-radius: var(--sc-radius, 12px); box-shadow: 0 24px 60px rgba(0,0,0,0.45); backdrop-filter: blur(var(--sc-glass-blur, 16px)) saturate(160%); -webkit-backdrop-filter: blur(var(--sc-glass-blur, 16px)) saturate(160%); overflow: hidden; }
+  .sc-select-popup-head { padding: 11px 14px; border-bottom: 1px solid var(--sc-border, #e2e8f0); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 700; }
+  .sc-select-popup-list { padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .sc-select-option { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(10px * var(--sc-font-scale, 1)) 12px; border: 1px solid transparent; border-radius: calc(var(--sc-radius, 10px) - 2px); background: transparent; color: var(--sc-text, #0f172a); font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); font-weight: 500; cursor: pointer; text-align: left; transition: background-color 120ms ease, border-color 120ms ease; }
+  .sc-select-option:hover { background: color-mix(in srgb, var(--sc-accent, #2563eb) 14%, transparent); }
+  .sc-select-option.selected { background: var(--sc-accent, #2563eb); color: var(--sc-accent-ink, #fff); font-weight: 700; }
   .sc-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; white-space: nowrap !important; border: 0 !important; }
   .sc-radio-seg-track { width: 100%; display: grid; gap: 4px; padding: 4px; border-radius: 12px; border: 1px solid var(--sc-border, #cbd5e1); background: var(--sc-surface, #1e293b); }
   .field label.sc-radio-seg-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 8px; font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; text-align: center; cursor: pointer; opacity: 0.78; transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease, box-shadow 140ms ease; user-select: none; margin: 0; }
@@ -343,7 +357,8 @@ export function generateStandaloneHtml(project: GameProject): string {
   .sc-high-contrast button, .sc-high-contrast input, .sc-high-contrast select { border-width: 2px !important; }
   .sc-reduced-motion *, .sc-reduced-motion *::before, .sc-reduced-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .sc-mobile-rotated-landscape #sc-modal-layer { position: fixed; left: 50%; top: 50%; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); z-index: 9999; pointer-events: none; }
-  .sc-mobile-rotated-landscape #sc-modal-layer .modal-backdrop { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
+  .sc-mobile-rotated-landscape #sc-modal-layer .modal-backdrop,
+  .sc-mobile-rotated-landscape #sc-modal-layer .sc-select-backdrop { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
   .sc-mobile-rotated-landscape #sc-splash-screen,
   .sc-mobile-rotated-landscape #sc-offline-modal,
   .sc-mobile-rotated-landscape #sc-exit-modal { position: fixed; left: 50%; top: 50%; right: auto; bottom: auto; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); }
@@ -670,7 +685,12 @@ ${
         stageEl.style.background = THEME.backgroundColor;
       }
     }
-    const targets = [document.documentElement, stageEl];
+    const modalEl = document.getElementById('sc-modal-layer');
+    if (modalEl) {
+      modalEl.classList.toggle('sc-dark-theme', IS_DARK_THEME);
+      modalEl.classList.toggle('sc-glass-theme', IS_GLASS_THEME);
+    }
+    const targets = [document.documentElement, stageEl, modalEl];
     targets.forEach(el => {
       if (!el) return;
       el.style.setProperty('--sc-accent', THEME.accentColor);
@@ -769,6 +789,8 @@ ${
   let historyOpen = false;
   let a11yOpen = false;
   let lightboxItem = null;
+  let openSelectMenu = null;
+  let renderedSelectConfigs = {};
   let autoPlayDialogue = false;
   let skipDialogue = false;
   let autoAdvanceTimer = null;
@@ -1161,16 +1183,21 @@ ${
     const curFont = state.settings.fontFamily || 'Plus Jakarta Sans';
     const curRes = state.settings.resolution || 'fit';
     const curMobScale = String(state.settings.mobileUiScale || ((PROJECT.exportPolish || {}).mobileUiScale) || 'auto');
+    const resOpts = [['fit','Fit Window'],['fill','Fill (Full Screen)'],['stretch','Stretch (Scale to Fill)'],['scale','Exact Virtual Scale (Keep Ratio)'],['1024x768','1024 × 768'],['1280x720','1280 × 720'],['1600x900','1600 × 900'],['1920x1080','1920 × 1080']].map(([v,l]) => ({ value: v, label: l }));
+    const mobScaleOpts = [['auto','Auto (Readable on Phone)'],['1','1.0× (Exact Virtual Size)'],['1.35','1.35× (Balanced)'],['1.65','1.65× (Comfortable)'],['2','2.0× (Extra Large UI)']].map(([v,l]) => ({ value: v, label: l }));
+    const resMatch = resOpts.find(o => o.value === curRes) || resOpts[0];
+    const fontMatch = allFonts.find(o => o.value === curFont) || allFonts[0];
+    const mobMatch = mobScaleOpts.find(o => o.value === curMobScale) || mobScaleOpts[0];
+    if (showDisplay) {
+      renderedSelectConfigs['__a11y_res'] = { kind: 'a11y-res', title: 'Screen Resolution', value: curRes, options: resOpts };
+      renderedSelectConfigs['__a11y_font'] = { kind: 'a11y-font', title: 'Font Type', value: curFont, options: allFonts };
+      renderedSelectConfigs['__a11y_mobscale'] = { kind: 'a11y-mobscale', title: 'Mobile UI & Font Zoom', value: curMobScale, options: mobScaleOpts };
+    }
+    const chevSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;opacity:0.7;" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
     const displayHtml = showDisplay ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">' +
-      '<div class="field"><label>Screen Resolution</label><select data-a11y-res="1">' +
-      [['fit','Fit Window'],['fill','Fill (Full Screen)'],['stretch','Stretch (Scale to Fill)'],['scale','Exact Virtual Scale (Keep Ratio)'],['1024x768','1024 × 768'],['1280x720','1280 × 720'],['1600x900','1600 × 900'],['1920x1080','1920 × 1080']].map(([v,l]) => '<option value="'+v+'"'+(curRes===v?' selected':'')+'>'+l+'</option>').join('') +
-      '</select></div>' +
-      '<div class="field"><label>Font Type</label><select data-a11y-font="1">' +
-      allFonts.map(f => '<option value="'+esc(f.value)+'"'+(curFont===f.value?' selected':'')+'>'+esc(f.label)+'</option>').join('') +
-      '</select></div>' +
-      '<div class="field"><label>Mobile UI &amp; Font Zoom</label><select data-a11y-mobscale="1">' +
-      [['auto','Auto (Readable on Phone)'],['1','1.0× (Exact Virtual Size)'],['1.35','1.35× (Balanced)'],['1.65','1.65× (Comfortable)'],['2','2.0× (Extra Large UI)']].map(([v,l]) => '<option value="'+v+'"'+(curMobScale===v?' selected':'')+'>'+l+'</option>').join('') +
-      '</select></div></div>' : '';
+      '<div class="field"><label>Screen Resolution</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+((openSelectMenu&&openSelectMenu.key==='__a11y_res')?'true':'false')+'" data-sc-select-trigger="__a11y_res" data-a11y-res="1"><span class="sc-select-trigger-label">'+esc(resMatch?resMatch.label:curRes)+'</span>'+chevSvg+'</button></div>' +
+      '<div class="field"><label>Font Type</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+((openSelectMenu&&openSelectMenu.key==='__a11y_font')?'true':'false')+'" data-sc-select-trigger="__a11y_font" data-a11y-font="1"><span class="sc-select-trigger-label">'+esc(fontMatch?fontMatch.label:curFont)+'</span>'+chevSvg+'</button></div>' +
+      '<div class="field"><label>Mobile UI &amp; Font Zoom</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+((openSelectMenu&&openSelectMenu.key==='__a11y_mobscale')?'true':'false')+'" data-sc-select-trigger="__a11y_mobscale" data-a11y-mobscale="1"><span class="sc-select-trigger-label">'+esc(mobMatch?mobMatch.label:curMobScale)+'</span>'+chevSvg+'</button></div></div>' : '';
     return '<div style="display:flex;flex-direction:column;gap:12px;">' +
       audioHtml +
       displayHtml +
@@ -2188,7 +2215,29 @@ ${
         }
       }
       const needsPlaceholder = val === '' && opts.length > 0 && !opts.some(o => String(o.value) === '');
-      return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><select data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" data-options-source="'+esc(srcStr)+'">'+(needsPlaceholder?'<option value="" selected>— Select —</option>':'')+opts.map(o=>'<option value="'+esc(o.value)+'"'+(val===o.value?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
+      const finalOpts = (needsPlaceholder ? [{ value: '', label: '— Select —' }] : []).concat(opts.map(o => ({ value: String(o.value ?? ''), label: String(o.label ?? o.value ?? '') })));
+      const selCfgKey = 'w_' + w.id;
+      renderedSelectConfigs[selCfgKey] = {
+        kind: 'widget',
+        wid: w.id,
+        bp: bp,
+        title: String(p.fieldLabel || w.name || 'Select Option'),
+        value: val,
+        options: finalOpts,
+      };
+      const matchedOpt = finalOpts.find(o => String(o.value) === val) || finalOpts[0];
+      const dispLabel = matchedOpt ? String(matchedOpt.label) : '— Select —';
+      const isHboxCompact = Boolean(inHbox) && !p.fullWidth;
+      const hAlignCss = isHboxCompact
+        ? (p.textAlign === 'right' ? 'margin-left:auto;' : p.textAlign === 'center' ? 'margin-left:auto;margin-right:auto;' : '')
+        : '';
+      const trigStyle =
+        (p.bgColor ? 'background:' + esc(applyBgOpacity(p.bgColor, p.bgOpacity)) + ';' : '') +
+        (p.textColor ? 'color:' + esc(p.textColor) + ';' : '') +
+        (p.borderRadiusPx != null ? 'border-radius:' + Number(p.borderRadiusPx) + 'px;' : '');
+      const isExp = Boolean(openSelectMenu && openSelectMenu.key === selCfgKey);
+      const chevronSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;opacity:0.7;" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+      return '<div class="field'+(isHboxCompact?' sc-field-in-hbox':'')+'" style="'+hAlignCss+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><button type="button" class="sc-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="'+(isExp?'true':'false')+'" data-sc-select-trigger="'+esc(selCfgKey)+'" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" data-options-source="'+esc(srcStr)+'" style="'+trigStyle+'"><span class="sc-select-trigger-label">'+esc(dispLabel)+'</span>'+chevronSvg+'</button></div>';
     }
     if (w.type === 'progress_bar') {
       const num = Math.max(0, Math.min(p.maxValue||100, Number(tpl(p.valueExpr||'0')) || 0));
@@ -2706,6 +2755,11 @@ ${
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && openSelectMenu) {
+      openSelectMenu = null;
+      render();
+      return;
+    }
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') && e.key !== 'Escape') return;
     const sc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
@@ -2975,9 +3029,11 @@ ${
 
     if (sceneChanged) {
       lastSceneId = scene.id;
+      openSelectMenu = null;
       fireEvents(scene, 'on_scene_start', {}, {});
       setupSceneTimers(scene);
     }
+    renderedSelectConfigs = {};
 
     const widgets = resolvePrefabs(scene.widgets);
     const transClass = scene.transition && scene.transition !== 'none' ? 'sc-anim-' + scene.transition : '';
@@ -3031,12 +3087,24 @@ ${
     root.scrollTop = sceneChanged ? 0 : prevScrollTop;
 
     const modalLayer = document.getElementById('sc-modal-layer');
-    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml;
+    const selectCfg = openSelectMenu && renderedSelectConfigs[openSelectMenu.key] ? renderedSelectConfigs[openSelectMenu.key] : null;
+    const selectModalHtml = selectCfg
+      ? '<div class="sc-select-backdrop" data-sc-select-close="1" role="presentation">' +
+        '<div class="sc-select-popup sc-anim-pop" role="listbox" aria-label="' + esc(selectCfg.title) + '" onclick="event.stopPropagation()">' +
+        '<div class="sc-select-popup-head"><span>' + esc(selectCfg.title) + '</span><button type="button" class="btn btn-ghost" style="padding:3px 9px;font-size:calc(12px * var(--sc-font-scale, 1));" data-sc-select-close="1">Close</button></div>' +
+        '<div class="sc-select-popup-list">' +
+        selectCfg.options.map((o, idx) => {
+          const isSel = String(o.value) === String(selectCfg.value);
+          return '<button type="button" role="option" aria-selected="' + (isSel ? 'true' : 'false') + '" class="sc-select-option' + (isSel ? ' selected' : '') + '" data-sc-select-key="' + esc(openSelectMenu.key) + '" data-sc-select-idx="' + idx + '"><span style="flex:1;min-width:0;overflow-wrap:anywhere;">' + esc(o.label) + '</span>' + (isSel ? '<span aria-hidden="true" style="font-weight:800;">&#10003;</span>' : '') + '</button>';
+        }).join('') +
+        '</div></div></div>'
+      : '';
+    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml;
     if (modalLayer) {
       modalLayer.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
       modalLayer.style.setProperty('--sc-accent', THEME.accentColor);
       modalLayer.style.setProperty('--sc-accent-ink', ACCENT_INK);
-      modalLayer.style.setProperty('--sc-surface', THEME.surfaceColor);
+      modalLayer.style.setProperty('--sc-surface', IS_GLASS_THEME ? applyBgOpacity(THEME.surfaceColor, IS_DARK_THEME ? 72 : 82) : THEME.surfaceColor);
       modalLayer.style.setProperty('--sc-text', THEME.textColor);
       modalLayer.style.setProperty('--sc-bg', THEME.backgroundColor);
       modalLayer.style.setProperty('--sc-radius', THEME_RADIUS);
@@ -3120,7 +3188,50 @@ ${
         render();
       });
     });
+    qAll('[data-sc-select-trigger]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const key = el.getAttribute('data-sc-select-trigger');
+        if (!key || !renderedSelectConfigs[key]) return;
+        openSelectMenu = (openSelectMenu && openSelectMenu.key === key) ? null : { key: key };
+        render();
+      });
+    });
+    qAll('[data-sc-select-close]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openSelectMenu = null;
+        render();
+      });
+    });
+    qAll('[data-sc-select-idx]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = el.getAttribute('data-sc-select-key');
+        const idx = Number(el.getAttribute('data-sc-select-idx'));
+        const cfg = key ? renderedSelectConfigs[key] : null;
+        const chosen = cfg && cfg.options && Number.isFinite(idx) ? cfg.options[idx] : null;
+        openSelectMenu = null;
+        if (!cfg || !chosen) { render(); return; }
+        playSfxTrack(null, 'sfx_click');
+        const nextVal = String(chosen.value ?? '');
+        if (cfg.kind === 'widget') {
+          if (cfg.bp) setPath(cfg.bp, nextVal);
+          else if (cfg.wid) localInputs[cfg.wid] = nextVal;
+          if (cfg.wid) fireEvents(scene, 'on_input_change', { widgetId: cfg.wid }, { inputValue: nextVal });
+        } else if (cfg.kind === 'a11y-res') {
+          state.settings.resolution = nextVal || 'fit';
+        } else if (cfg.kind === 'a11y-font') {
+          state.settings.fontFamily = nextVal || 'Plus Jakarta Sans';
+        } else if (cfg.kind === 'a11y-mobscale') {
+          state.settings.mobileUiScale = nextVal || 'auto';
+        }
+        render();
+      });
+    });
     qAll('[data-bind]').forEach(el => {
+      if (el.hasAttribute('data-sc-select-trigger')) return;
       const bp = normBindPath(el.getAttribute('data-bind'));
       const wid = el.getAttribute('data-input-widget');
       const isDateInput = el.getAttribute('type') === 'date';
@@ -3375,27 +3486,27 @@ ${
     const visibleRatio = Math.max(0.14, Math.min(1, root.clientHeight / Math.max(1, root.scrollHeight)));
     const scrollPct = Math.max(0, Math.min(1, root.scrollTop / Math.max(1, maxScroll)));
     if (view.rotated) {
-      const barLen = Math.max(60, Math.round(rect.width - 24));
-      const thumbW = Math.max(38, Math.round(barLen * visibleRatio));
+      const barLen = Math.max(60, Math.round(rect.width - 28));
+      const thumbW = Math.max(36, Math.round(barLen * visibleRatio));
       const travel = Math.max(1, barLen - thumbW);
-      bar.style.left = Math.max(8, Math.round(rect.left + 12)) + 'px';
-      bar.style.top = Math.min(window.innerHeight - 26, Math.round(rect.bottom - 24)) + 'px';
+      bar.style.left = Math.max(8, Math.round(rect.left + 14)) + 'px';
+      bar.style.top = Math.min(window.innerHeight - 13, Math.round(rect.bottom - 12)) + 'px';
       bar.style.width = barLen + 'px';
-      bar.style.height = '22px';
+      bar.style.height = '12px';
       thumb.style.top = '6px';
-      thumb.style.height = '10px';
+      thumb.style.height = '4px';
       thumb.style.width = thumbW + 'px';
       thumb.style.left = Math.round(travel * (1 - scrollPct)) + 'px';
     } else {
-      const barLen = Math.max(60, Math.round(rect.height - 24));
-      const thumbH = Math.max(38, Math.round(barLen * visibleRatio));
+      const barLen = Math.max(60, Math.round(rect.height - 28));
+      const thumbH = Math.max(36, Math.round(barLen * visibleRatio));
       const travel = Math.max(1, barLen - thumbH);
-      bar.style.top = Math.max(8, Math.round(rect.top + 12)) + 'px';
-      bar.style.left = Math.min(window.innerWidth - 26, Math.round(rect.right - 24)) + 'px';
-      bar.style.width = '22px';
+      bar.style.top = Math.max(8, Math.round(rect.top + 14)) + 'px';
+      bar.style.left = Math.min(window.innerWidth - 13, Math.round(rect.right - 12)) + 'px';
+      bar.style.width = '12px';
       bar.style.height = barLen + 'px';
       thumb.style.left = '6px';
-      thumb.style.width = '10px';
+      thumb.style.width = '4px';
       thumb.style.height = thumbH + 'px';
       thumb.style.top = Math.round(travel * scrollPct) + 'px';
     }
@@ -3467,26 +3578,30 @@ ${
     }
 
     // 1-finger touch swipe scroll anywhere inside rotated or scaled stage + smooth inertia
+    const modalLayerEl = document.getElementById('sc-modal-layer');
     const findScrollY = (startEl) => {
+      const insideModal = Boolean(modalLayerEl && startEl && modalLayerEl.contains(startEl));
       let el = startEl && startEl.nodeType === 1 ? startEl : root;
       while (el && el !== document.body && el !== document.documentElement) {
         if (el.scrollHeight > el.clientHeight + 2) {
           const ov = el === root ? 'auto' : window.getComputedStyle(el).overflowY;
           if (ov === 'auto' || ov === 'scroll') return el;
         }
-        if (el === root) break;
+        if (el === root || (insideModal && el === modalLayerEl)) break;
         el = el.parentElement;
       }
+      if (insideModal) return null;
       return root.scrollHeight > root.clientHeight + 2 ? root : null;
     };
     const findScrollX = (startEl) => {
+      const insideModal = Boolean(modalLayerEl && startEl && modalLayerEl.contains(startEl));
       let el = startEl && startEl.nodeType === 1 ? startEl : root;
       while (el && el !== document.body && el !== document.documentElement) {
         if (el.scrollWidth > el.clientWidth + 2) {
           const ov = el === root ? 'auto' : window.getComputedStyle(el).overflowX;
           if (ov === 'auto' || ov === 'scroll') return el;
         }
-        if (el === root) break;
+        if (el === root || (insideModal && el === modalLayerEl)) break;
         el = el.parentElement;
       }
       return null;

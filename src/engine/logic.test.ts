@@ -121,6 +121,7 @@ import {
   triggerSceneEvents,
 } from './logic';
 import {
+  ENGINE_CHANGELOG,
   ENGINE_VERSION,
   getEngineUpdateModalCopy,
   getLatestEngineChangelog,
@@ -4311,8 +4312,8 @@ test('v2.32: built-in Min/Max point limits on Event Sheet actions (variables, di
   const idLog = getLatestEngineChangelog(3, 'id');
   assert.equal(enLog.length, 3);
   assert.equal(idLog.length, 3);
-  assert.ok(enLog.some((e) => e.version === '2.32.0' && e.title.includes('Built-in Min/Max')));
-  assert.ok(idLog.some((e) => e.version === '2.32.0' && e.title.includes('Batas Min/Max Poin Built-in')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.32.0' && e.title.includes('Built-in Min/Max')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.32.0' && (e.titleId ?? '').includes('Batas Min/Max Poin Built-in')));
 });
 
 test('v2.32 fix: case-insensitive/normalized Dropdown sort (Dance -> dance), comma numbers, dynamic High->Low defaults, and HTML5 export parity', () => {
@@ -4477,11 +4478,78 @@ test('v2.34: Mobile UI/Font Zoom helper, position:fixed render preservation, rot
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 3. Engine bumped to v2.34
-  assert.equal(ENGINE_VERSION, '2.34.0');
+  // 3. v2.34 changelog entry remains documented in both EN & ID
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.34.0');
-  assert.ok(latestEn[0].title.includes('Mobile UI'));
-  assert.ok(latestId[0].title.includes('Mobile UI Zoom'));
+  assert.ok(latestEn.some((e) => e.version === '2.34.0' && e.title.includes('Mobile UI')));
+  assert.ok(latestId.some((e) => e.version === '2.34.0' && e.title.includes('Mobile UI Zoom')));
+});
+
+test('v2.35: Slim non-overlapping scrollbar, compact HBox-aligned Dropdown, themed landscape dropdown popup & changelog', () => {
+  const project = createDefaultProject();
+  project.screenOrientation = 'landscape';
+  project.itchWidth = 1920;
+  project.itchHeight = 1080;
+  project.exportPolish = {
+    ...(project.exportPolish ?? { splashEnabled: false, aspectRatioMode: 'responsive' }),
+    screenScaleMode: 'scale',
+    mobileLandscapeMode: 'auto_rotate',
+    mobileUiScale: 'auto',
+  };
+
+  const scene = project.scenes[0];
+  scene.widgets.push({
+    id: 'hbox_top_bar',
+    type: 'hbox',
+    name: 'Top Bar HBox',
+    props: { justify: 'end', gap: 12 },
+    children: [
+      {
+        id: 'dd_sort',
+        type: 'select',
+        name: 'Sort Dropdown',
+        props: {
+          fieldLabel: 'Sort By',
+          bindPath: 'variables.sortBy',
+          options: [
+            { label: 'Acting', value: 'acting' },
+            { label: 'Dance', value: 'dance' },
+          ],
+        },
+      },
+    ],
+  });
+
+  const html = generateStandaloneHtml(project);
+
+  // 1. Slim 4px translucent edge scrollbar without dark text-covering backdrop
+  assert.ok(html.includes('thumb.style.height = \'4px\';'));
+  assert.ok(html.includes('thumb.style.width = \'4px\';'));
+  assert.ok(html.includes('bar.style.height = \'12px\';'));
+  assert.equal(html.includes('rgba(15,23,42,0.28)'), false);
+
+  // 2. Dropdown inside HBox stays compact and respects HBox align instead of .field 100% width
+  assert.ok(html.includes('.field.sc-field-in-hbox { width: auto; max-width: 100%; min-width: 0; flex: 0 1 auto; }'));
+  assert.ok(html.includes('.field.sc-field-in-hbox .sc-select-trigger { width: auto; min-width: 145px; max-width: 100%; }'));
+  assert.ok(html.includes("const isHboxCompact = Boolean(inHbox) && !p.fullWidth;"));
+
+  // 3. Custom themed dropdown popup rendered inside #sc-modal-layer (rotated to Landscape when mobile auto-rotated)
+  assert.ok(html.includes('data-sc-select-trigger='));
+  assert.ok(html.includes('data-options-source='));
+  assert.ok(html.includes('class="sc-select-backdrop"'));
+  assert.ok(html.includes('.sc-mobile-rotated-landscape #sc-modal-layer .sc-select-backdrop'));
+  assert.ok(html.includes('sc-select-popup'));
+  assert.ok(html.includes('sc-select-option'));
+
+  // 4. Valid generated JS syntax
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 5. Engine bumped to v2.35 with localized changelog
+  assert.equal(ENGINE_VERSION, '2.35.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.35.0');
+  assert.ok(latestEn[0].title.includes('Dropdown'));
+  assert.ok(latestId[0].title.includes('Dropdown'));
 });

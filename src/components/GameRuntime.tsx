@@ -5,7 +5,9 @@ import {
   BookOpen,
   Braces,
   Calendar,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Coins,
   Download,
@@ -553,6 +555,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [offlineReward, setOfflineReward] = useState<OfflineProgressResult | null>(null);
   const [exitConfirmOpen, setExitConfirmOpen] = useState<boolean>(false);
   const [localInputValues, setLocalInputValues] = useState<Record<string, string>>({});
+  const [openSelectWidgetId, setOpenSelectWidgetId] = useState<string | null>(null);
   const [hideToolbar, setHideToolbar] = useState<boolean>(false);
   const [fullscreenHintVisible, setFullscreenHintVisible] = useState<boolean>(false);
 
@@ -583,6 +586,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   stateRef.current = state;
   const hideToolbarRef = useRef<boolean>(false);
   hideToolbarRef.current = hideToolbar;
+  const openSelectWidgetIdRef = useRef<string | null>(null);
+  openSelectWidgetIdRef.current = openSelectWidgetId;
   const fullscreenHintTimerRef = useRef<number | null>(null);
   const enteredNativeFullscreenRef = useRef<boolean>(false);
 
@@ -1124,6 +1129,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   // Keyboard shortcuts (scene + global on_key_press rules)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && openSelectWidgetIdRef.current) {
+        e.preventDefault();
+        setOpenSelectWidgetId(null);
+        return;
+      }
       if (e.key === 'Escape' && hideToolbarRef.current) {
         e.preventDefault();
         setHideToolbar(false);
@@ -1346,6 +1356,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     stateRef.current = fresh;
     setState(fresh);
     setLocalInputValues({});
+    setOpenSelectWidgetId(null);
     setTraces([]);
     setNotice('Playtest state reset to initial project data.');
   };
@@ -1356,7 +1367,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     setNotice('Quick-saved current state to Save Slot 1.');
   };
 
-  const renderWidget = (widget: SceneWidget): React.ReactNode => {
+  const renderWidget = (widget: SceneWidget, inHbox = false): React.ReactNode => {
     const override = state.widgetOverrides[widget.id] ?? {};
     const p = { ...widget.props, ...override };
     if (p.visible === false) return null;
@@ -1374,7 +1385,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     const isHorizontalScroll = widget.type === 'scroll_box' && p.scrollDirection === 'horizontal';
     const childrenNodes = (widget.children ?? []).map((child) => {
-      const renderedChild = renderWidget(child);
+      const renderedChild = renderWidget(child, widget.type === 'hbox');
       if (renderedChild === null) return null;
       if (isHorizontalScroll) {
         const isContainerChild =
@@ -1400,6 +1411,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         : undefined;
       const childImgAlign =
         child.type === 'image' ? (child.props.imageAlign ?? child.props.textAlign) : undefined;
+      const childSelectAlign =
+        child.type === 'select' && !child.props.fullWidth
+          ? (child.props.textAlign === 'right' || child.props.textAlign === 'center'
+              ? child.props.textAlign
+              : undefined)
+          : undefined;
       const hboxAlignMargin =
         widget.type === 'hbox' && isNaturalBtn
           ? childBtnAlign === 'right'
@@ -1413,7 +1430,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               : childImgAlign === 'center'
                 ? ' mx-auto'
                 : ''
-            : '';
+            : widget.type === 'hbox' && childSelectAlign
+              ? childSelectAlign === 'right'
+                ? ' ml-auto'
+                : ' mx-auto'
+              : '';
       return (
         <div
           key={child.id}
@@ -2578,33 +2599,48 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         strCurrentVal === '' &&
         resolvedOptions.length > 0 &&
         !resolvedOptions.some((opt) => opt.value === '');
+      const finalOptions = needsSelectPlaceholder
+        ? [{ label: '— Select —', value: '' }, ...resolvedOptions]
+        : resolvedOptions;
+      const matchedOpt =
+        finalOptions.find((opt) => String(opt.value) === strCurrentVal) ?? finalOptions[0];
+      const displayLabel = matchedOpt?.label || '— Select —';
+      const isHboxCompact = inHbox && !p.fullWidth;
+      const isExpanded = openSelectWidgetId === widget.id;
       return (
-        <div className={`w-full space-y-1 ${animClass}`} style={customStyle}>
+        <div
+          className={`${isHboxCompact ? 'w-auto max-w-full' : 'w-full'} space-y-1 ${animClass}`}
+          style={customStyle}
+        >
           {p.fieldLabel && (
             <label htmlFor={inputId} className="block text-xs font-semibold opacity-80">
               {p.fieldLabel}
             </label>
           )}
-          <select
+          <button
+            type="button"
             id={inputId}
+            role="combobox"
+            aria-haspopup="listbox"
+            aria-expanded={isExpanded}
             data-testid="runtime-select"
             data-options-source={p.optionsDataSource || ''}
-            value={strCurrentVal}
-            onChange={(e) => handleInputChange(widget, e.target.value)}
-            style={{
-              backgroundColor: theme.surfaceColor,
-              color: theme.textColor,
-              borderColor: themeBorder,
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenSelectWidgetId((prev) => (prev === widget.id ? null : widget.id));
             }}
-            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            style={{
+              backgroundColor: p.bgColor ? applyBackgroundOpacity(p.bgColor, p.bgOpacity) : theme.surfaceColor,
+              color: p.textColor || theme.textColor,
+              borderColor: isExpanded ? theme.accentColor : themeBorder,
+              borderRadius: p.borderRadiusPx != null ? `${p.borderRadiusPx}px` : themeRadius,
+              fontFamily: p.fontFamily ? `"${p.fontFamily}", sans-serif` : undefined,
+            }}
+            className={`${isHboxCompact ? 'w-auto min-w-[150px] max-w-full inline-flex' : 'w-full flex'} items-center justify-between gap-2.5 border px-3 py-2 text-sm text-left cursor-pointer transition-colors focus:outline-none`}
           >
-            {needsSelectPlaceholder && <option value="">— Select —</option>}
-            {resolvedOptions.map((opt, optIdx) => (
-              <option key={`${opt.value}-${optIdx}`} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            <span className="truncate flex-1 min-w-0">{displayLabel}</span>
+            <ChevronDown className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
+          </button>
         </div>
       );
     }
@@ -6472,6 +6508,113 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               </div>
             );
           });
+        })()}
+
+        {/* Custom Theme-Styled Dropdown Popup Overlay */}
+        {openSelectWidgetId && (() => {
+          const findSelectWidget = (list: SceneWidget[]): SceneWidget | null => {
+            for (const w of list) {
+              if (w.id === openSelectWidgetId && w.type === 'select') return w;
+              if (w.children?.length) {
+                const nested = findSelectWidget(w.children);
+                if (nested) return nested;
+              }
+            }
+            return null;
+          };
+          const targetSelect = findSelectWidget(resolvedWidgets);
+          if (!targetSelect) return null;
+          const sp = { ...targetSelect.props, ...(state.widgetOverrides[targetSelect.id] ?? {}) };
+          const normPath = normalizeBindPath(sp.bindPath);
+          const curVal = String(
+            (normPath
+              ? resolvePathValue(normPath, state, project)
+              : (localInputValues[targetSelect.id] ?? '')) ?? '',
+          );
+          const rawOpts = resolveDynamicSelectOptions(sp, state, project);
+          const needsPlaceholder =
+            curVal === '' && rawOpts.length > 0 && !rawOpts.some((opt) => opt.value === '');
+          const optsList = needsPlaceholder
+            ? [{ label: '— Select —', value: '' }, ...rawOpts]
+            : rawOpts;
+          const selectTitle = sp.fieldLabel || targetSelect.name || 'Select Option';
+          return (
+            <div
+              role="presentation"
+              data-testid="runtime-select-backdrop"
+              onClick={() => setOpenSelectWidgetId(null)}
+              className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                role="listbox"
+                aria-label={selectTitle}
+                data-testid="runtime-select-popup"
+                onClick={(e) => e.stopPropagation()}
+                className="sc-anim-pop w-full max-w-md max-h-[78vh] flex flex-col border shadow-2xl overflow-hidden"
+                style={{
+                  backgroundColor: glassActive
+                    ? applyBackgroundOpacity(theme.surfaceColor, isDarkTheme ? 82 : 88)
+                    : theme.surfaceColor,
+                  color: theme.textColor,
+                  borderColor: themeBorder,
+                  borderRadius: themeRadius,
+                  fontFamily: `"${state.settings.fontFamily}", system-ui, sans-serif`,
+                  ...(glassActive
+                    ? { backdropFilter: `blur(${glassBlurPx}px)`, WebkitBackdropFilter: `blur(${glassBlurPx}px)` }
+                    : {}),
+                }}
+              >
+                <div
+                  className="px-4 py-3 border-b flex items-center justify-between gap-2"
+                  style={{ borderColor: themeBorder }}
+                >
+                  <span className="text-sm font-bold truncate">{selectTitle}</span>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSelectWidgetId(null)}
+                    className="px-2 py-1 rounded-md text-xs font-semibold opacity-75 hover:opacity-100 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="p-2 flex flex-col gap-1 overflow-y-auto">
+                  {optsList.map((opt, idx) => {
+                    const isSelected = String(opt.value) === curVal;
+                    return (
+                      <button
+                        key={`${opt.value}-${idx}`}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        data-testid={`runtime-select-option-${idx}`}
+                        onClick={() => {
+                          handleInputChange(targetSelect, opt.value);
+                          setOpenSelectWidgetId(null);
+                        }}
+                        style={
+                          isSelected
+                            ? {
+                                backgroundColor: theme.accentColor,
+                                color: accentInk,
+                                borderRadius: `calc(${themeRadius} - 2px)`,
+                              }
+                            : {
+                                borderRadius: `calc(${themeRadius} - 2px)`,
+                              }
+                        }
+                        className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-sm text-left cursor-pointer transition-colors ${
+                          isSelected ? 'font-bold' : 'font-medium hover:bg-slate-500/15'
+                        }`}
+                      >
+                        <span className="flex-1 min-w-0 break-words">{opt.label}</span>
+                        {isSelected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
         })()}
 
         {/* CG Gallery Full-Screen Lightbox */}
