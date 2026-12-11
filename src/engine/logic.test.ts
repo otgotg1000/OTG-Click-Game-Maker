@@ -4053,18 +4053,18 @@ test("v2.30: duplicateProjectArray, Data Table thumbnails (portrait/landscape/sq
   // 2. Data Table thumbnail dimensions & rounded corners + HTML5 export parity
   assert.deepEqual(getDataTableThumbDimensions('portrait'), {
     orientation: 'portrait',
-    widthPx: 32,
-    heightPx: 44,
+    widthPx: 42,
+    heightPx: 56,
   });
   assert.deepEqual(getDataTableThumbDimensions('landscape'), {
     orientation: 'landscape',
-    widthPx: 48,
-    heightPx: 30,
+    widthPx: 64,
+    heightPx: 40,
   });
   assert.deepEqual(getDataTableThumbDimensions('square'), {
     orientation: 'square',
-    widthPx: 36,
-    heightPx: 36,
+    widthPx: 48,
+    heightPx: 48,
   });
   assert.equal(getImageRadiusCss('full'), '9999px');
   assert.equal(getImageRadiusCss('none'), '0px');

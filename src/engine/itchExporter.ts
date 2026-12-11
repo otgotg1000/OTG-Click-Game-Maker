@@ -2450,8 +2450,8 @@ ${
       const cols = p.tableColumns || [];
       const tblThumbKey = String(p.itemImageKey || '').trim();
       const tblThumbOrient = p.imageOrientation === 'portrait' || p.imageOrientation === 'landscape' ? p.imageOrientation : 'square';
-      const tblThumbW = tblThumbOrient === 'portrait' ? 32 : tblThumbOrient === 'landscape' ? 48 : 36;
-      const tblThumbH = tblThumbOrient === 'portrait' ? 44 : tblThumbOrient === 'landscape' ? 30 : 36;
+      const tblThumbW = tblThumbOrient === 'portrait' ? 42 : tblThumbOrient === 'landscape' ? 64 : 48;
+      const tblThumbH = tblThumbOrient === 'portrait' ? 56 : tblThumbOrient === 'landscape' ? 40 : 48;
       const tblThumbRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
       const tblThumbPos = tblThumbOrient === 'portrait' ? 'center top' : 'center center';
       return '<table style="'+cs+'"><thead><tr>'+(p.showRankColumn?'<th>Rank</th>':'')+cols.map(c=>'<th style="text-align:'+(c.align==='right'?'right':'left')+';">'+esc(String(c.label||'').includes('{{')?tpl(c.label):c.label)+'</th>').join('')+'</tr></thead><tbody>'+

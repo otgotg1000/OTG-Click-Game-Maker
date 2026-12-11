@@ -3289,12 +3289,12 @@ export function getDataTableThumbDimensions(
   const mode: ImageOrientation =
     orientation === 'portrait' || orientation === 'landscape' ? orientation : 'square';
   if (mode === 'portrait') {
-    return { orientation: 'portrait', widthPx: 32, heightPx: 44 };
+    return { orientation: 'portrait', widthPx: 42, heightPx: 56 };
   }
   if (mode === 'landscape') {
-    return { orientation: 'landscape', widthPx: 48, heightPx: 30 };
+    return { orientation: 'landscape', widthPx: 64, heightPx: 40 };
   }
-  return { orientation: 'square', widthPx: 36, heightPx: 36 };
+  return { orientation: 'square', widthPx: 48, heightPx: 48 };
 }
 
 export function getImageRadiusCss(
