@@ -1111,6 +1111,83 @@ export function SystemsAndExport({
                 </div>
               </div>
             )}
+
+            <div
+              data-testid="mobile-ui-scale-panel"
+              className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-700/80 space-y-2.5"
+            >
+              <div>
+                <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Mobile Screen UI &amp; Font Zoom (Bigger Buttons &amp; Text on Phones)
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                  On phones, 1920×1080 shrinks down tightly. Boost mobile UI zoom so fonts, buttons, and table rows stay crisp and easy to tap without changing desktop layout.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Mobile screen UI zoom"
+                className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2"
+              >
+                {(
+                  [
+                    {
+                      id: 'auto',
+                      title: 'Auto (Recommended)',
+                      desc: '1.85× on 1920×1080 phones, crisp & balanced.',
+                    },
+                    {
+                      id: '1',
+                      title: '1.0× (Exact 1:1)',
+                      desc: 'Full 1920×1080 shrink with smallest UI.',
+                    },
+                    {
+                      id: '1.35',
+                      title: '1.35× (Balanced)',
+                      desc: 'Moderately larger fonts and buttons.',
+                    },
+                    {
+                      id: '1.65',
+                      title: '1.65× (Comfort)',
+                      desc: 'Readable text and easy-to-tap buttons.',
+                    },
+                    {
+                      id: '2',
+                      title: '2.0× (Extra Large)',
+                      desc: '2× bigger text, buttons & widgets (960×540 on 16:9).',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = (exportPolish.mobileUiScale ?? 'auto') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`systems-mobile-ui-scale-${opt.id}`}
+                      onClick={() => updateExportPolish({ mobileUiScale: opt.id })}
+                      className={`text-left rounded-lg border p-2.5 transition-colors cursor-pointer ${
+                        active
+                          ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 ring-1 ring-blue-600'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <div
+                        className={`text-xs font-bold ${
+                          active ? 'text-blue-700 dark:text-blue-300' : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        {opt.title}
+                      </div>
+                      <p className="text-[10.5px] text-slate-600 dark:text-slate-400 mt-1 leading-snug">
+                        {opt.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Offline Idle Progress ("Earned While Away") */}

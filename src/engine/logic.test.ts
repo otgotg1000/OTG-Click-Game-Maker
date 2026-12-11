@@ -89,6 +89,7 @@ import {
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveEffectiveListColumns,
+  resolveEffectiveMobileUiZoom,
   SCENE_NAV_NEXT,
   SCENE_NAV_PREV,
   sortArrayRecordFields,
@@ -4417,7 +4418,7 @@ test('v2.33: Exact Virtual Scale (1920x1080) and Mobile Browser Landscape Mode (
   assert.ok(autoHtml.includes('width: 1920px; height: 1080px;'));
   assert.ok(autoHtml.includes('transform-origin: center center;'));
   assert.ok(autoHtml.includes('.sc-mobile-rotated-landscape #sc-modal-layer'));
-  assert.ok(autoHtml.includes('Math.min(availW / tw, availH / th)'));
+  assert.ok(autoHtml.includes('Math.min(availW / effW, availH / effH)'));
   assert.ok(autoHtml.includes("translate(-50%, -50%) rotate(90deg) scale(' + s + ')'"));
   assert.ok(autoHtml.includes("['scale','Exact Virtual Scale (Keep Ratio)']"));
   const autoScriptMatches = [...autoHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
@@ -4432,11 +4433,55 @@ test('v2.33: Exact Virtual Scale (1920x1080) and Mobile Browser Landscape Mode (
   const promptScriptMatches = [...promptHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(promptScriptMatches[promptScriptMatches.length - 1][1]));
 
-  // 4. Engine version bumped to 2.33.0 with localized What's New notes
-  assert.equal(ENGINE_VERSION, '2.33.0');
+  // 4. v2.33 changelog entry stays localized in latest 3 updates
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.33.0');
-  assert.ok(latestEn[0].title.includes('Exact Virtual Scale'));
-  assert.ok(latestId[0].title.includes('Exact Scale'));
+  assert.ok(latestEn.some((e) => e.version === '2.33.0' && e.title.includes('Exact Virtual Scale')));
+  assert.ok(latestId.some((e) => e.version === '2.33.0' && e.title.includes('Exact Scale')));
+});
+
+test('v2.34: Mobile UI/Font Zoom helper, position:fixed render preservation, rotated touch swipe scroll, interactive scrollbar & changelog', () => {
+  // 1. Desktop stays 1x; mobile 1920x1080 auto-boosts to 1.85x; explicit overrides apply cleanly
+  assert.equal(resolveEffectiveMobileUiZoom(1920, false, 'auto'), 1);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, 'auto'), 1.85);
+  assert.equal(resolveEffectiveMobileUiZoom(1280, true, 'auto'), 1.4);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, '1'), 1);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, '1.65'), 1.65);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, true, '2'), 2);
+
+  // 2. HTML5 export preserves position:fixed in render(), preserves scrollTop, emits interactive scrollbar & touch scroll
+  const project = createDefaultProject();
+  project.screenOrientation = 'landscape';
+  project.itchWidth = 1920;
+  project.itchHeight = 1080;
+  project.exportPolish = {
+    ...(project.exportPolish ?? { splashEnabled: false, aspectRatioMode: 'responsive' }),
+    screenScaleMode: 'scale',
+    mobileLandscapeMode: 'auto_rotate',
+    mobileUiScale: '1.65',
+  };
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('id="sc-stage-scrollbar"'));
+  assert.ok(html.includes('function syncStageScrollbar()'));
+  assert.ok(html.includes('function setupMobileTouchAndScrollbar()'));
+  assert.ok(html.includes('root.scrollTop = sceneChanged ? 0 : prevScrollTop;'));
+  assert.ok(html.includes('data-a11y-mobscale="1"'));
+  assert.ok(html.includes("const dScrollY = view.rotated ? (dx / s) : (-dy / s);"));
+  // Confirm render() no longer clobbers position:fixed back to position:relative
+  const renderFnStart = html.indexOf('function render() {');
+  const renderFnEnd = html.indexOf('function syncStageScrollbar()');
+  assert.ok(renderFnStart > 0 && renderFnEnd > renderFnStart);
+  const renderBody = html.slice(renderFnStart, renderFnEnd);
+  assert.equal(renderBody.includes("root.style.position = 'relative';"), false);
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 3. Engine bumped to v2.34
+  assert.equal(ENGINE_VERSION, '2.34.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.34.0');
+  assert.ok(latestEn[0].title.includes('Mobile UI'));
+  assert.ok(latestId[0].title.includes('Mobile UI Zoom'));
 });

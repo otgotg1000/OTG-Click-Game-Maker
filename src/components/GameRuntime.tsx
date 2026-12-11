@@ -87,6 +87,7 @@ import {
   resolveDynamicSelectOptions,
   resolveDynamicSortField,
   resolveEffectiveListColumns,
+  resolveEffectiveMobileUiZoom,
   resolveMultiArrayRecords,
   resolveGameStageConfig,
   resolveListItemRawImage,
@@ -6172,13 +6173,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               isOriginalStretch && stageViewportSize.height > 0
                 ? Math.max(0.1, stageViewportSize.height / stageCfg.height)
                 : 1;
+            const mobZoom = resolveEffectiveMobileUiZoom(
+              stageCfg.width,
+              isOriginalScale && stageViewportSize.width > 0 && stageViewportSize.width <= 900,
+              project.exportPolish?.mobileUiScale,
+            );
+            const effScaleW = Math.max(320, Math.round(stageCfg.width / mobZoom));
+            const effScaleH = Math.max(200, Math.round(stageCfg.height / mobZoom));
             const uniformScale =
               isOriginalScale && stageViewportSize.width > 0 && stageViewportSize.height > 0
                 ? Math.max(
                     0.1,
                     Math.min(
-                      stageViewportSize.width / stageCfg.width,
-                      stageViewportSize.height / stageCfg.height,
+                      stageViewportSize.width / effScaleW,
+                      stageViewportSize.height / effScaleH,
                     ),
                   )
                 : 1;
@@ -6199,8 +6207,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       position: 'absolute',
                       top: '50%',
                       left: '50%',
-                      width: `${stageCfg.width}px`,
-                      height: `${stageCfg.height}px`,
+                      width: `${effScaleW}px`,
+                      height: `${effScaleH}px`,
                       transformOrigin: 'center center',
                       transform: `translate(-50%, -50%) scale(${uniformScale})`,
                     }

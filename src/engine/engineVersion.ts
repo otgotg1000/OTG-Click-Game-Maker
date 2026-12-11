@@ -1,7 +1,7 @@
-export const ENGINE_VERSION = '2.33.0';
-export const ENGINE_SHORT_VERSION = 'v2.33';
+export const ENGINE_VERSION = '2.34.0';
+export const ENGINE_SHORT_VERSION = 'v2.34';
 export const ENGINE_RELEASE_SUMMARY =
-  'Exact Virtual Scale (1920×1080 Mobile Fit), Auto-Rotate 90° Landscape Export & Enlarged Table Thumbnails';
+  'Readable Mobile UI/Font Zoom, Fixed Rotated Touch Scrolling & Interactive Mobile Scrollbar';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -107,6 +107,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.34.0',
+    shortVersion: 'v2.34',
+    title: 'Readable Mobile UI & Font Zoom + Smooth Rotated Touch Scrolling & Draggable Scrollbar',
+    titleId: 'Perbesaran Teks/Tombol di HP (Mobile UI Zoom) + Scrollbar & Geser Sentuh Landscape yang Lancar',
+    highlights: [
+      'Mobile Screen UI & Font Zoom: new Auto / 1.35× / 1.65× / 2.0× boost in Projects & Export (and in-game Reading Controls) automatically enlarges fonts, buttons, dropdowns, and widgets on mobile phones while keeping 16:9 desktop layouts sharp and intact.',
+      'Direct File Manager Scrollbar & Touch Swipe Fix: fixed stage positioning and added smooth 1-finger touch-swipe scrolling (with momentum) plus a large, directly draggable scrollbar thumb when playing exported index.html files directly on mobile browsers.',
+    ],
+    highlightsId: [
+      'Mobile Screen UI & Font Zoom: opsi Auto / 1.35× / 1.65× / 2.0× di Projects & Export (dan pengaturan Aa dalam game) memperbesar ukuran font, tombol, dan widget saat dibuka di HP agar nyaman dibaca dan ditekan.',
+      'Perbaikan Scroll & Scrollbar di HP (Buka Langsung dari File Manager): memperbaiki posisi kanvas terputar 90° serta menambahkan scroll sentuh 1 jari yang mulus dan scrollbar interaktif yang bisa langsung digeser saat memainkan file index.html langsung tanpa itch.io.',
+    ],
+  },
   {
     version: '2.33.0',
     shortVersion: 'v2.33',

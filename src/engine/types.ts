@@ -194,6 +194,7 @@ export interface DialogueScript {
 
 export type ScreenScaleMode = 'fit' | 'fill' | 'stretch' | 'scale';
 export type MobileLandscapeMode = 'responsive' | 'auto_rotate' | 'rotate_prompt';
+export type MobileUiScaleOption = 'auto' | '1' | '1.35' | '1.65' | '2';
 
 export interface ExportPolishConfig {
   faviconUrl?: string;
@@ -204,6 +205,7 @@ export interface ExportPolishConfig {
   aspectRatioMode: 'responsive' | '16:9' | '4:3' | '9:16';
   screenScaleMode?: ScreenScaleMode;
   mobileLandscapeMode?: MobileLandscapeMode;
+  mobileUiScale?: MobileUiScaleOption;
   hapticFeedback?: boolean;
   lockPinchZoom?: boolean;
   confirmExitOnBack?: boolean;

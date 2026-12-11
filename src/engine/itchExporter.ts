@@ -219,7 +219,16 @@ export function generateStandaloneHtml(project: GameProject): string {
   ${touchLockCss}
   html, body { margin: 0; padding: 0; min-height: 100vh; background: #0f172a; color: #0f172a; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
   body { ${bodyStageCss} }
-  #stage-frame { position: relative; ${frameStageCss} background: #f8fafc; overflow-x: hidden; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  #stage-frame { position: relative; ${frameStageCss} background: #f8fafc; overflow-x: hidden; padding: 24px; display: flex; flex-direction: column; gap: 16px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: auto; scrollbar-color: rgba(148,163,184,0.72) rgba(15,23,42,0.22); }
+  #stage-frame::-webkit-scrollbar { width: 12px; height: 12px; }
+  #stage-frame::-webkit-scrollbar-track { background: rgba(15,23,42,0.2); border-radius: 999px; }
+  #stage-frame::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.65); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+  .sc-mobile-rotated-landscape #stage-frame,
+  .sc-custom-touch-scroll { touch-action: none !important; }
+  #sc-stage-scrollbar { position: fixed; display: none; z-index: 95; touch-action: none; user-select: none; border-radius: 999px; background: rgba(15,23,42,0.28); backdrop-filter: blur(4px); cursor: pointer; }
+  #sc-stage-scrollbar-thumb { position: absolute; border-radius: 999px; background: rgba(148,163,184,0.85); box-shadow: 0 1px 4px rgba(0,0,0,0.35); transition: background-color 120ms ease; }
+  #sc-stage-scrollbar.dragging #sc-stage-scrollbar-thumb,
+  #sc-stage-scrollbar:hover #sc-stage-scrollbar-thumb { background: rgba(248,250,252,0.92); }
   #sc-splash-screen { position: fixed; inset: 0; z-index: 200; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
   #sc-splash-screen .splash-card { max-width: 440px; width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
   .stage-container { position: relative; width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid #cbd5e1; background: #0f172a; color: #fff; }
@@ -233,7 +242,7 @@ export function generateStandaloneHtml(project: GameProject): string {
   h2 { margin: 0; font-size: calc(18px * var(--sc-font-scale, 1)); }
   h3 { margin: 0; font-size: calc(16px * var(--sc-font-scale, 1)); }
   p { margin: 0; font-size: calc(14px * var(--sc-font-scale, 1)); }
-  .btn { cursor: pointer; border-radius: var(--sc-radius, 8px); padding: 10px 18px; font-size: calc(14px * var(--sc-font-scale, 1)); font-weight: 600; border: 1px solid transparent; font-family: inherit; }
+  .btn { cursor: pointer; border-radius: var(--sc-radius, 8px); padding: calc(10px * var(--sc-font-scale, 1)) calc(18px * var(--sc-font-scale, 1)); font-size: calc(14px * var(--sc-font-scale, 1)); font-weight: 600; border: 1px solid transparent; font-family: inherit; }
   .btn-primary { background: var(--sc-accent, #2563eb); color: var(--sc-accent-ink, #fff); }
   .btn-secondary { background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-color: var(--sc-border, #cbd5e1); }
   .btn-danger { background: #dc2626; color: #fff; }
@@ -246,7 +255,7 @@ export function generateStandaloneHtml(project: GameProject): string {
   .banner-inner { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 8px; }
   .field { display: flex; flex-direction: column; gap: 5px; width: 100%; }
   .field label { font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; color: var(--sc-text, #334155); opacity: 0.85; }
-  .field input, .field select { padding: 9px 12px; border: 1px solid var(--sc-border, #cbd5e1); border-radius: 8px; font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); }
+  .field input, .field select { padding: calc(9px * var(--sc-font-scale, 1)) calc(12px * var(--sc-font-scale, 1)); border: 1px solid var(--sc-border, #cbd5e1); border-radius: 8px; font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); }
   .sc-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; white-space: nowrap !important; border: 0 !important; }
   .sc-radio-seg-track { width: 100%; display: grid; gap: 4px; padding: 4px; border-radius: 12px; border: 1px solid var(--sc-border, #cbd5e1); background: var(--sc-surface, #1e293b); }
   .field label.sc-radio-seg-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 8px; font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; text-align: center; cursor: pointer; opacity: 0.78; transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease, box-shadow 140ms ease; user-select: none; margin: 0; }
@@ -254,13 +263,13 @@ export function generateStandaloneHtml(project: GameProject): string {
   .field label.sc-radio-seg-item.active { opacity: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
   input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--sc-accent, #2563eb); }
   table { width: 100%; border-collapse: collapse; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border: 1px solid var(--sc-border, #e2e8f0); border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
-  th, td { padding: 10px 12px; border-bottom: 1px solid var(--sc-border, #e2e8f0); }
+  th, td { padding: calc(10px * var(--sc-font-scale, 1)) calc(12px * var(--sc-font-scale, 1)); border-bottom: 1px solid var(--sc-border, #e2e8f0); }
   th { color: var(--sc-text, #64748b); opacity: 0.72; font-size: calc(12px * var(--sc-font-scale, 1)); text-align: left; }
   .notice { background: var(--sc-accent-soft, #eff6ff); border: 1px solid var(--sc-accent, #bfdbfe); color: var(--sc-text, #1e40af); padding: 10px 14px; border-radius: 8px; font-size: calc(13px * var(--sc-font-scale, 1)); }
   .list-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--sc-border, #e2e8f0); border-radius: var(--sc-radius, 10px); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); cursor: pointer; text-align: left; width: 100%; font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); }
   .list-item.active { border-color: var(--sc-accent, #2563eb); background: var(--sc-accent-soft, #eff6ff); }
   .tabs-bar { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--sc-border, #e2e8f0); background: var(--sc-bg, #f8fafc); padding: 8px 12px 0; }
-  .tab-btn { cursor: pointer; border: none; border-bottom: 2px solid transparent; background: transparent; padding: 8px 14px; font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; color: var(--sc-text, #64748b); opacity: 0.72; font-family: inherit; }
+  .tab-btn { cursor: pointer; border: none; border-bottom: 2px solid transparent; background: transparent; padding: calc(8px * var(--sc-font-scale, 1)) calc(14px * var(--sc-font-scale, 1)); font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; color: var(--sc-text, #64748b); opacity: 0.72; font-family: inherit; }
   .tab-btn.active { border-bottom-color: var(--sc-accent, #2563eb); color: var(--sc-accent, #1d4ed8); opacity: 1; background: var(--sc-surface, #fff); border-radius: 6px 6px 0 0; }
   .modal-backdrop { position: fixed; inset: 0; width: 100vw; height: 100vh; background: rgba(2,6,23,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999; }
   .modal-card { width: 100%; max-width: 520px; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: 14px; border: 1px solid var(--sc-border, #e2e8f0); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
@@ -349,6 +358,7 @@ ${
     : ''
 }
 <div id="stage-frame"></div>
+<div id="sc-stage-scrollbar" aria-hidden="true"><div id="sc-stage-scrollbar-thumb"></div></div>
 <div id="sc-modal-layer"></div>
 ${
   !stageCfg.isPortrait && mobileLandscapeMode === 'rotate_prompt'
@@ -1150,12 +1160,16 @@ ${
     const allFonts = builtInFonts.concat((PROJECT.customFonts || []).filter(cf => cf && cf.fontFamily).map(cf => ({ value: cf.fontFamily, label: (cf.name || cf.fontFamily) + ' (Custom)' })));
     const curFont = state.settings.fontFamily || 'Plus Jakarta Sans';
     const curRes = state.settings.resolution || 'fit';
+    const curMobScale = String(state.settings.mobileUiScale || ((PROJECT.exportPolish || {}).mobileUiScale) || 'auto');
     const displayHtml = showDisplay ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">' +
       '<div class="field"><label>Screen Resolution</label><select data-a11y-res="1">' +
       [['fit','Fit Window'],['fill','Fill (Full Screen)'],['stretch','Stretch (Scale to Fill)'],['scale','Exact Virtual Scale (Keep Ratio)'],['1024x768','1024 × 768'],['1280x720','1280 × 720'],['1600x900','1600 × 900'],['1920x1080','1920 × 1080']].map(([v,l]) => '<option value="'+v+'"'+(curRes===v?' selected':'')+'>'+l+'</option>').join('') +
       '</select></div>' +
       '<div class="field"><label>Font Type</label><select data-a11y-font="1">' +
       allFonts.map(f => '<option value="'+esc(f.value)+'"'+(curFont===f.value?' selected':'')+'>'+esc(f.label)+'</option>').join('') +
+      '</select></div>' +
+      '<div class="field"><label>Mobile UI &amp; Font Zoom</label><select data-a11y-mobscale="1">' +
+      [['auto','Auto (Readable on Phone)'],['1','1.0× (Exact Virtual Size)'],['1.35','1.35× (Balanced)'],['1.65','1.65× (Comfortable)'],['2','2.0× (Extra Large UI)']].map(([v,l]) => '<option value="'+v+'"'+(curMobScale===v?' selected':'')+'>'+l+'</option>').join('') +
       '</select></div></div>' : '';
     return '<div style="display:flex;flex-direction:column;gap:12px;">' +
       audioHtml +
@@ -2787,6 +2801,16 @@ ${
     document.body.classList.toggle('sc-mobile-rotated-landscape', rotateStage);
     const availW = rotateStage ? vh : vw;
     const availH = rotateStage ? vw : vh;
+    const rawMobScale = String((state.settings && state.settings.mobileUiScale) || pol.mobileUiScale || 'auto').trim();
+    const parsedMobScale = Number(rawMobScale);
+    const mobZoom = isCoarseOrSmall
+      ? (rawMobScale === '1'
+          ? 1
+          : (Number.isFinite(parsedMobScale) && parsedMobScale > 1
+              ? Math.min(2.5, Math.max(1, parsedMobScale))
+              : (tw >= 1600 ? 1.85 : (tw >= 1100 ? 1.4 : 1.15))))
+      : 1;
+    let activeScale = 1;
 
     if (scaleMode === 'fill') {
       if (rotateStage) {
@@ -2831,6 +2855,7 @@ ${
       document.body.style.overflow = 'hidden';
       const sx = Math.max(0.1, availW / tw);
       const sy = Math.max(0.1, availH / th);
+      activeScale = Math.min(sx, sy);
       root.style.width = tw + 'px';
       root.style.height = th + 'px';
       root.style.minHeight = th + 'px';
@@ -2856,13 +2881,16 @@ ${
       document.body.style.padding = '0';
       document.body.style.display = 'block';
       document.body.style.overflow = 'hidden';
-      const s = Math.max(0.1, Math.min(availW / tw, availH / th));
+      const effW = Math.max(320, Math.round(tw / mobZoom));
+      const effH = Math.max(200, Math.round(th / mobZoom));
+      const s = Math.max(0.1, Math.min(availW / effW, availH / effH));
+      activeScale = s;
       root.style.position = 'fixed';
       root.style.left = '50%';
       root.style.top = '50%';
-      root.style.width = tw + 'px';
-      root.style.height = th + 'px';
-      root.style.minHeight = th + 'px';
+      root.style.width = effW + 'px';
+      root.style.height = effH + 'px';
+      root.style.minHeight = effH + 'px';
       root.style.maxWidth = 'none';
       root.style.maxHeight = 'none';
       root.style.aspectRatio = 'auto';
@@ -2914,11 +2942,21 @@ ${
         root.style.transform = 'none';
       }
     }
+    root.classList.toggle('sc-custom-touch-scroll', rotateStage || scaleMode === 'scale');
+    window.__scStageView = {
+      rotated: rotateStage,
+      scale: activeScale,
+      scaleMode: scaleMode,
+      mobFontBoost: (isCoarseOrSmall && scaleMode !== 'scale' && Number.isFinite(parsedMobScale) && parsedMobScale > 1)
+        ? Math.min(1.6, 1 + (parsedMobScale - 1) * 0.5)
+        : 1,
+    };
   }
 
   function render() {
     const root = document.getElementById('stage-frame');
     try {
+      const prevScrollTop = root ? (root.scrollTop || 0) : 0;
       syncActiveTheme();
       applyStageResolution(root);
       root.style.background = THEME.backgroundColor;
@@ -2926,14 +2964,16 @@ ${
     root.classList.toggle('sc-dark-theme', IS_DARK_THEME);
     root.classList.toggle('sc-high-contrast', !!state.settings.highContrast);
     root.classList.toggle('sc-reduced-motion', !!state.settings.reducedMotion);
-    const fScale = state.settings.fontSize === 'small' ? 0.875 : state.settings.fontSize === 'large' ? 1.2 : state.settings.fontSize === 'xlarge' ? 1.38 : 1;
+    const viewBoost = (window.__scStageView && window.__scStageView.mobFontBoost) || 1;
+    const fScale = (state.settings.fontSize === 'small' ? 0.875 : state.settings.fontSize === 'large' ? 1.2 : state.settings.fontSize === 'xlarge' ? 1.38 : 1) * viewBoost;
     root.style.setProperty('--sc-font-scale', String(fScale));
     document.documentElement.style.setProperty('--sc-font-scale', String(fScale));
     root.style.fontSize = 'calc(16px * var(--sc-font-scale, 1))';
     root.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
     const scene = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+    const sceneChanged = lastSceneId !== scene.id;
 
-    if (lastSceneId !== scene.id) {
+    if (sceneChanged) {
       lastSceneId = scene.id;
       fireEvents(scene, 'on_scene_start', {}, {});
       setupSceneTimers(scene);
@@ -2987,8 +3027,8 @@ ${
     }).join('');
 
     const particlesHtml = '<canvas id="sc-particles-canvas"></canvas>';
-    root.style.position = 'relative';
     root.innerHTML = underlayHtml + particlesHtml + flashHtml + toastHtml + (notice ? '<div class="notice" style="position:relative;z-index:2;">'+esc(notice)+'</div>' : '') + '<div class="'+transClass+'" style="position:relative;z-index:1;width:100%;display:flex;flex-direction:column;gap:16px;">' + widgets.map(w => renderWidget(w, false)).join('') + '</div>';
+    root.scrollTop = sceneChanged ? 0 : prevScrollTop;
 
     const modalLayer = document.getElementById('sc-modal-layer');
     const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml;
@@ -3207,6 +3247,10 @@ ${
       state.settings.resolution = el.value || 'fit';
       render();
     }));
+    qAll('[data-a11y-mobscale]').forEach(el => el.addEventListener('change', () => {
+      state.settings.mobileUiScale = el.value || 'auto';
+      render();
+    }));
     qAll('[data-a11y-vol]').forEach(el => el.addEventListener('change', () => {
       const k = el.getAttribute('data-a11y-vol');
       if (k) state.settings[k] = Number(el.value);
@@ -3302,6 +3346,7 @@ ${
       }
     }));
     fitAllCardText();
+    requestAnimationFrame(syncStageScrollbar);
     } catch (renderErr) {
       console.error('StageCraft render error:', renderErr);
       if (root && !root.innerHTML) {
@@ -3309,6 +3354,240 @@ ${
       }
     }
   }
+
+  function syncStageScrollbar() {
+    const root = document.getElementById('stage-frame');
+    const bar = document.getElementById('sc-stage-scrollbar');
+    const thumb = document.getElementById('sc-stage-scrollbar-thumb');
+    if (!root || !bar || !thumb) return;
+    const view = window.__scStageView || { rotated: false, scale: 1, scaleMode: 'fit' };
+    const maxScroll = root.scrollHeight - root.clientHeight;
+    if (maxScroll <= 4 || (!view.rotated && view.scaleMode !== 'scale' && view.scaleMode !== 'stretch')) {
+      bar.style.display = 'none';
+      return;
+    }
+    const rect = root.getBoundingClientRect();
+    if (!rect || rect.width < 40 || rect.height < 40) {
+      bar.style.display = 'none';
+      return;
+    }
+    bar.style.display = 'block';
+    const visibleRatio = Math.max(0.14, Math.min(1, root.clientHeight / Math.max(1, root.scrollHeight)));
+    const scrollPct = Math.max(0, Math.min(1, root.scrollTop / Math.max(1, maxScroll)));
+    if (view.rotated) {
+      const barLen = Math.max(60, Math.round(rect.width - 24));
+      const thumbW = Math.max(38, Math.round(barLen * visibleRatio));
+      const travel = Math.max(1, barLen - thumbW);
+      bar.style.left = Math.max(8, Math.round(rect.left + 12)) + 'px';
+      bar.style.top = Math.min(window.innerHeight - 26, Math.round(rect.bottom - 24)) + 'px';
+      bar.style.width = barLen + 'px';
+      bar.style.height = '22px';
+      thumb.style.top = '6px';
+      thumb.style.height = '10px';
+      thumb.style.width = thumbW + 'px';
+      thumb.style.left = Math.round(travel * (1 - scrollPct)) + 'px';
+    } else {
+      const barLen = Math.max(60, Math.round(rect.height - 24));
+      const thumbH = Math.max(38, Math.round(barLen * visibleRatio));
+      const travel = Math.max(1, barLen - thumbH);
+      bar.style.top = Math.max(8, Math.round(rect.top + 12)) + 'px';
+      bar.style.left = Math.min(window.innerWidth - 26, Math.round(rect.right - 24)) + 'px';
+      bar.style.width = '22px';
+      bar.style.height = barLen + 'px';
+      thumb.style.left = '6px';
+      thumb.style.width = '10px';
+      thumb.style.height = thumbH + 'px';
+      thumb.style.top = Math.round(travel * scrollPct) + 'px';
+    }
+  }
+
+  (function setupMobileTouchAndScrollbar() {
+    const root = document.getElementById('stage-frame');
+    const bar = document.getElementById('sc-stage-scrollbar');
+    const thumb = document.getElementById('sc-stage-scrollbar-thumb');
+    if (!root) return;
+    let suppressClickUntil = 0;
+    document.addEventListener('click', (e) => {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    root.addEventListener('scroll', syncStageScrollbar, { passive: true });
+
+    // Direct touch/pointer drag on the interactive custom scrollbar
+    if (bar && thumb) {
+      let barDrag = false;
+      const updateFromBarPointer = (clientX, clientY) => {
+        const view = window.__scStageView || { rotated: false };
+        const maxScroll = Math.max(0, root.scrollHeight - root.clientHeight);
+        if (maxScroll <= 0) return;
+        const r = bar.getBoundingClientRect();
+        if (view.rotated) {
+          const tw = thumb.offsetWidth || 40;
+          const travel = Math.max(1, r.width - tw);
+          const relX = Math.max(0, Math.min(travel, clientX - r.left - tw / 2));
+          root.scrollTop = (1 - relX / travel) * maxScroll;
+        } else {
+          const th = thumb.offsetHeight || 40;
+          const travel = Math.max(1, r.height - th);
+          const relY = Math.max(0, Math.min(travel, clientY - r.top - th / 2));
+          root.scrollTop = (relY / travel) * maxScroll;
+        }
+        syncStageScrollbar();
+      };
+      bar.addEventListener('touchstart', (e) => {
+        if (!e.touches || !e.touches[0]) return;
+        barDrag = true;
+        bar.classList.add('dragging');
+        updateFromBarPointer(e.touches[0].clientX, e.touches[0].clientY);
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+      window.addEventListener('touchmove', (e) => {
+        if (!barDrag || !e.touches || !e.touches[0]) return;
+        updateFromBarPointer(e.touches[0].clientX, e.touches[0].clientY);
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+      window.addEventListener('touchend', () => {
+        if (barDrag) { barDrag = false; bar.classList.remove('dragging'); }
+      }, { passive: true });
+      bar.addEventListener('mousedown', (e) => {
+        barDrag = true;
+        bar.classList.add('dragging');
+        updateFromBarPointer(e.clientX, e.clientY);
+        e.preventDefault();
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (barDrag) updateFromBarPointer(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', () => {
+        if (barDrag) { barDrag = false; bar.classList.remove('dragging'); }
+      });
+    }
+
+    // 1-finger touch swipe scroll anywhere inside rotated or scaled stage + smooth inertia
+    const findScrollY = (startEl) => {
+      let el = startEl && startEl.nodeType === 1 ? startEl : root;
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.scrollHeight > el.clientHeight + 2) {
+          const ov = el === root ? 'auto' : window.getComputedStyle(el).overflowY;
+          if (ov === 'auto' || ov === 'scroll') return el;
+        }
+        if (el === root) break;
+        el = el.parentElement;
+      }
+      return root.scrollHeight > root.clientHeight + 2 ? root : null;
+    };
+    const findScrollX = (startEl) => {
+      let el = startEl && startEl.nodeType === 1 ? startEl : root;
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.scrollWidth > el.clientWidth + 2) {
+          const ov = el === root ? 'auto' : window.getComputedStyle(el).overflowX;
+          if (ov === 'auto' || ov === 'scroll') return el;
+        }
+        if (el === root) break;
+        el = el.parentElement;
+      }
+      return null;
+    };
+
+    let dragState = null;
+    let momentumRaf = 0;
+    const modalLayer = document.getElementById('sc-modal-layer');
+    [root, modalLayer].forEach((container) => {
+      if (!container) return;
+      container.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const view = window.__scStageView || { rotated: false, scale: 1, scaleMode: 'fit' };
+        if (!view.rotated && view.scaleMode !== 'scale' && view.scaleMode !== 'stretch') return;
+        const t = e.target;
+        if (t && t.tagName === 'INPUT' && t.type === 'range') return;
+        if (momentumRaf) { cancelAnimationFrame(momentumRaf); momentumRaf = 0; }
+        const pt = e.touches[0];
+        dragState = {
+          startX: pt.clientX,
+          startY: pt.clientY,
+          lastX: pt.clientX,
+          lastY: pt.clientY,
+          lastTime: performance.now(),
+          vxLocal: 0,
+          vyLocal: 0,
+          moved: false,
+          elY: findScrollY(t),
+          elX: findScrollX(t),
+        };
+      }, { passive: true });
+
+      container.addEventListener('touchmove', (e) => {
+        if (!dragState || !e.touches || e.touches.length !== 1) return;
+        const view = window.__scStageView || { rotated: false, scale: 1 };
+        const s = Math.max(0.1, view.scale || 1);
+        const pt = e.touches[0];
+        const totalDist = Math.hypot(pt.clientX - dragState.startX, pt.clientY - dragState.startY);
+        if (!dragState.moved && totalDist < 7) return;
+        dragState.moved = true;
+        const dx = pt.clientX - dragState.lastX;
+        const dy = pt.clientY - dragState.lastY;
+        const now = performance.now();
+        const dt = Math.max(8, now - dragState.lastTime);
+        dragState.lastX = pt.clientX;
+        dragState.lastY = pt.clientY;
+        dragState.lastTime = now;
+
+        const dScrollY = view.rotated ? (dx / s) : (-dy / s);
+        const dScrollX = view.rotated ? (-dy / s) : (-dx / s);
+        dragState.vyLocal = (dScrollY / dt) * 16;
+        dragState.vxLocal = (dScrollX / dt) * 16;
+
+        if (dragState.elY && Math.abs(dScrollY) > 0.01) {
+          dragState.elY.scrollTop += dScrollY;
+        }
+        if (dragState.elX && Math.abs(dScrollX) > 0.01) {
+          dragState.elX.scrollLeft += dScrollX;
+        }
+        syncStageScrollbar();
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+
+      container.addEventListener('touchend', () => {
+        if (!dragState) return;
+        const finished = dragState;
+        dragState = null;
+        if (finished.moved) {
+          suppressClickUntil = Date.now() + 260;
+          let vy = finished.vyLocal;
+          let vx = finished.vxLocal;
+          const elY = finished.elY;
+          const elX = finished.elX;
+          const step = () => {
+            vy *= 0.92;
+            vx *= 0.92;
+            let active = false;
+            if (elY && Math.abs(vy) > 0.4) { elY.scrollTop += vy; active = true; }
+            if (elX && Math.abs(vx) > 0.4) { elX.scrollLeft += vx; active = true; }
+            syncStageScrollbar();
+            if (active) momentumRaf = requestAnimationFrame(step);
+          };
+          if (Math.abs(vy) > 1.2 || Math.abs(vx) > 1.2) {
+            momentumRaf = requestAnimationFrame(step);
+          }
+        }
+      }, { passive: true });
+    });
+
+    // Also allow mouse wheel scrolling even when stage is rotated 90deg
+    root.addEventListener('wheel', (e) => {
+      const view = window.__scStageView || { rotated: false, scale: 1 };
+      if (!view.rotated) return;
+      const elY = findScrollY(e.target);
+      if (elY) {
+        elY.scrollTop += e.deltaY;
+        syncStageScrollbar();
+        if (e.cancelable) e.preventDefault();
+      }
+    }, { passive: false });
+  })();
 
   function fitAllCardText() {
     const nodes = document.querySelectorAll('.sc-autofit-text');
@@ -3345,7 +3624,7 @@ ${
   }
   const syncViewportLayout = () => {
     applyStageResolution(document.getElementById('stage-frame'));
-    requestAnimationFrame(fitAllCardText);
+    requestAnimationFrame(() => { fitAllCardText(); syncStageScrollbar(); });
   };
   window.addEventListener('resize', syncViewportLayout);
   window.addEventListener('orientationchange', () => {

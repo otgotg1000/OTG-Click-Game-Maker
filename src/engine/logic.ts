@@ -51,10 +51,29 @@ export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   aspectRatioMode: 'responsive',
   screenScaleMode: 'fit',
   mobileLandscapeMode: 'responsive',
+  mobileUiScale: 'auto',
   hapticFeedback: false,
   lockPinchZoom: true,
   confirmExitOnBack: true,
 };
+
+export function resolveEffectiveMobileUiZoom(
+  virtualWidth: number,
+  isMobileViewport: boolean,
+  setting?: ExportPolishConfig['mobileUiScale'],
+): number {
+  if (!isMobileViewport) return 1;
+  const raw = String(setting ?? 'auto').trim();
+  if (raw === '1') return 1;
+  const parsed = Number(raw);
+  if (Number.isFinite(parsed) && parsed > 1) {
+    return Math.min(2.5, Math.max(1, parsed));
+  }
+  const w = Number(virtualWidth) || 1280;
+  if (w >= 1600) return 1.85;
+  if (w >= 1100) return 1.4;
+  return 1.15;
+}
 
 export const SCENE_NAV_PREV = '__prev_scene__';
 export const SCENE_NAV_NEXT = '__next_scene__';
