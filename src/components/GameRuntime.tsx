@@ -58,6 +58,7 @@ import {
   formatMoney,
   formatRealLifeDate,
   getButtonHoverStyleVars,
+  getButtonIconOnlyPadClass,
   getButtonShapeRadius,
   getButtonSizeClasses,
   getCardTextAlignStyles,
@@ -2175,13 +2176,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       ) : null;
       const hasAnyIcon = Boolean(btnIconEl);
       const iconOnly = Boolean(p.buttonIconOnly && hasAnyIcon);
-      const iconOnlyPadClass =
-        p.buttonSize === 'sm' ? 'p-1.5' : p.buttonSize === 'lg' ? 'p-3.5' : 'p-2.5';
+      const iconOnlyPadClass = getButtonIconOnlyPadClass(p.buttonSize);
 
       return (
         <button
           type="button"
           data-testid="runtime-button"
+          data-button-size={p.buttonSize ?? 'md'}
           data-button-align={btnAlign}
           data-has-icon={hasAnyIcon ? 'true' : undefined}
           data-stock-icon={stockIconDef?.id}

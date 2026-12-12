@@ -2057,7 +2057,7 @@ ${
       }
       if (p.hoverButtonSize) {
         const scMap = { sm: 0.9, md: 1, lg: 1.08, xl: 1.15 };
-        const baseSc = p.buttonSize === 'sm' ? 0.92 : p.buttonSize === 'lg' ? 1.06 : 1;
+        const baseSc = p.buttonSize === 'sm' ? 0.92 : p.buttonSize === 'lg' ? 1.06 : p.buttonSize === 'xl' ? 1.14 : 1;
         const relSc = Math.max(0.84, Math.min(1.22, Number(((scMap[p.hoverButtonSize] || 1) / baseSc).toFixed(3))));
         hoverVars += '--sc-btn-hover-scale:' + relSc + ';'; hoverAttrs += ' data-has-hover-scale="true"';
       }
@@ -2079,8 +2079,8 @@ ${
           : '';
       const iconOnly = Boolean(p.buttonIconOnly && iconHtml);
       const btnSizeCss = iconOnly
-        ? (p.buttonSize === 'sm' ? 'padding:6px;' : p.buttonSize === 'lg' ? 'padding:14px;' : 'padding:10px;')
-        : (p.buttonSize === 'sm' ? 'padding:6px 12px;font-size:12px;' : p.buttonSize === 'lg' ? 'padding:14px 24px;font-size:16px;' : '');
+        ? (p.buttonSize === 'sm' ? 'padding:6px;' : p.buttonSize === 'lg' ? 'padding:14px;' : p.buttonSize === 'xl' ? 'padding:18px;' : 'padding:10px;')
+        : (p.buttonSize === 'sm' ? 'padding:6px 12px;font-size:12px;' : p.buttonSize === 'lg' ? 'padding:14px 24px;font-size:16px;' : p.buttonSize === 'xl' ? 'padding:18px 32px;font-size:18px;' : '');
       const titleAttr = condDisabled && p.disabledHint ? ' title="'+esc(tpl(p.disabledHint))+'"' : (iconOnly ? ' title="'+esc(labelTxt)+'"' : '');
       const ariaAttr = iconOnly ? ' aria-label="'+esc(labelTxt)+'"' : '';
       const iconDataAttrs = (stockBody ? ' data-stock-icon="'+esc(p.buttonStockIcon)+'"' : '') + (iconOnly ? ' data-icon-only="true"' : '');
@@ -2091,7 +2091,7 @@ ${
         : iconHtml
           ? (iconPos === 'right' ? (btnTextHtml + iconHtml) : (iconHtml + btnTextHtml))
           : (esc(labelTxt)+(isCooling?' ('+remSec+'s)':''));
-      return '<button type="button"'+(isDis?' disabled':'')+titleAttr+ariaAttr+cdAttr+hoverAttrs+iconDataAttrs+' class="btn btn-'+(p.buttonVariant||'primary')+(hasCustomHover?' sc-custom-hover-btn':'')+anim+'" style="border-radius:'+btnRad+';'+btnSizeCss+iconFlexCss+bLayoutCss+baseBg+cs+hoverVars+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'"'+pfAttr+'>'+btnInnerHtml+'</button>';
+      return '<button type="button" data-button-size="'+esc(p.buttonSize||'md')+'"'+(isDis?' disabled':'')+titleAttr+ariaAttr+cdAttr+hoverAttrs+iconDataAttrs+' class="btn btn-'+(p.buttonVariant||'primary')+(hasCustomHover?' sc-custom-hover-btn':'')+anim+'" style="border-radius:'+btnRad+';'+btnSizeCss+iconFlexCss+bLayoutCss+baseBg+cs+hoverVars+'" data-click-widget="'+w.id+'" data-hover-widget="'+w.id+'"'+pfAttr+'>'+btnInnerHtml+'</button>';
     }
     if (w.type === 'image') {
       const screenMode = p.imageScreenMode || 'default';

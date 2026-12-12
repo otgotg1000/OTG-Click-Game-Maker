@@ -46,6 +46,7 @@ import {
   getArrayFieldKeys,
   getButtonHoverScale,
   getButtonHoverStyleVars,
+  getButtonIconOnlyPadClass,
   getButtonShapeRadius,
   getButtonSizeClasses,
   getCardTextAlignStyles,
@@ -1513,6 +1514,7 @@ test('Container bgOpacity, button size/shape, normalizeBindPath, cross-scene gro
   assert.ok(getButtonSizeClasses('sm').includes('text-xs'));
   assert.ok(getButtonSizeClasses('md').includes('text-sm'));
   assert.ok(getButtonSizeClasses('lg').includes('text-base'));
+  assert.ok(getButtonSizeClasses('xl').includes('text-lg'));
   assert.equal(getButtonShapeRadius('square', '12px'), '0px');
   assert.equal(getButtonShapeRadius('rounded', '4px'), '12px');
   assert.equal(getButtonShapeRadius('pill', '12px'), '9999px');
@@ -5197,13 +5199,61 @@ test('v2.46: Spacer / Divider supports Vertical orientation & horizontal Width (
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 3. Engine bumped to v2.46 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.46.0');
+  // 3. Historical v2.46 changelog remains localized in EN & ID
+  const v246Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.46.0');
+  assert.ok(v246Entry);
+  assert.ok(v246Entry.title.includes('Vertical Orientation'));
+  assert.ok(v246Entry.titleId?.includes('Opsi Vertical'));
+});
+
+test('v2.47: Button supports Extra Large (XL) size across helpers, hover scale, HTML5 export & changelog', () => {
+  // 1. Pure helpers handle xl preset for regular & icon-only buttons plus hover scaling
+  assert.equal(getButtonSizeClasses('xl'), 'px-8 py-4 text-lg');
+  assert.equal(getButtonIconOnlyPadClass('sm'), 'p-1.5');
+  assert.equal(getButtonIconOnlyPadClass('md'), 'p-2.5');
+  assert.equal(getButtonIconOnlyPadClass('lg'), 'p-3.5');
+  assert.equal(getButtonIconOnlyPadClass('xl'), 'p-4');
+
+  assert.equal(getButtonHoverScale('xl', 'xl'), 1.09);
+  assert.ok(getButtonHoverScale('xl', 'md') < 1);
+
+  // 2. Standalone HTML5 export emits XL padding & 18px font size (and icon-only 18px pad) without syntax errors
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_btn_xl',
+      type: 'button',
+      name: 'Hero XL Button',
+      props: { label: 'Start Adventure', buttonSize: 'xl', buttonVariant: 'primary' },
+    },
+    {
+      id: 'w_btn_xl_icon',
+      type: 'button',
+      name: 'Icon XL Button',
+      props: {
+        label: 'Play',
+        buttonSize: 'xl',
+        buttonStockIcon: 'play',
+        buttonIconOnly: true,
+      },
+    },
+  );
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('padding:18px 32px;font-size:18px;'));
+  assert.ok(html.includes('padding:18px;'));
+  assert.ok(html.includes('"buttonSize":"xl"'));
+  assert.ok(html.includes('data-button-size="'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 3. Engine bumped to v2.47 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.47.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.46.0');
-  assert.ok(latestEn[0].title.includes('Vertical Orientation'));
-  assert.ok(latestId[0].title.includes('Opsi Vertical'));
+  assert.equal(latestEn[0].version, '2.47.0');
+  assert.ok(latestEn[0].title.includes('Extra Large (XL)'));
+  assert.ok(latestId[0].title.includes('Extra Large (XL)'));
 });
 
 

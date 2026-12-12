@@ -4142,12 +4142,23 @@ export function resolveSpacerConfig(
 }
 
 /**
- * Button size class presets (Small / Medium / Large).
+ * Button size class presets (Small / Medium / Large / Extra Large).
  */
-export function getButtonSizeClasses(size?: 'sm' | 'md' | 'lg'): string {
+export function getButtonSizeClasses(size?: 'sm' | 'md' | 'lg' | 'xl'): string {
   if (size === 'sm') return 'px-3 py-1.5 text-xs';
   if (size === 'lg') return 'px-6 py-3.5 text-base';
+  if (size === 'xl') return 'px-8 py-4 text-lg';
   return 'px-4 py-2.5 text-sm';
+}
+
+/**
+ * Icon-only button padding class presets matching Button Size (sm / md / lg / xl).
+ */
+export function getButtonIconOnlyPadClass(size?: 'sm' | 'md' | 'lg' | 'xl'): string {
+  if (size === 'sm') return 'p-1.5';
+  if (size === 'lg') return 'p-3.5';
+  if (size === 'xl') return 'p-4';
+  return 'p-2.5';
 }
 
 /**
@@ -4446,15 +4457,15 @@ export function getRowCornerRadiusCss(
  * Computes the hover scale multiplier for a Button given its base size and hoverButtonSize.
  */
 export function getButtonHoverScale(
-  baseSize?: 'sm' | 'md' | 'lg',
+  baseSize?: 'sm' | 'md' | 'lg' | 'xl',
   hoverSize?: '' | 'sm' | 'md' | 'lg' | 'xl',
 ): number {
   if (!hoverSize) return 1;
-  const baseRank = baseSize === 'sm' ? 1 : baseSize === 'lg' ? 3 : 2;
+  const baseRank = baseSize === 'sm' ? 1 : baseSize === 'lg' ? 3 : baseSize === 'xl' ? 4 : 2;
   const targetRank =
     hoverSize === 'sm' ? 1 : hoverSize === 'md' ? 2 : hoverSize === 'lg' ? 3 : 4;
   if (targetRank === baseRank) {
-    return hoverSize === 'sm' ? 0.94 : hoverSize === 'lg' ? 1.07 : 1;
+    return hoverSize === 'sm' ? 0.94 : hoverSize === 'lg' ? 1.07 : hoverSize === 'xl' ? 1.09 : 1;
   }
   const diff = targetRank - baseRank;
   return Math.round((1 + diff * 0.075) * 1000) / 1000;

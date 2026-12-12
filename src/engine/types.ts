@@ -415,7 +415,7 @@ export interface WidgetProps {
   // Button
   label?: string;
   buttonVariant?: 'primary' | 'secondary' | 'danger' | 'ghost';
-  buttonSize?: 'sm' | 'md' | 'lg';
+  buttonSize?: 'sm' | 'md' | 'lg' | 'xl';
   buttonShape?: 'theme' | 'square' | 'rounded' | 'pill';
   hoverBgColor?: string;
   hoverTextColor?: string;

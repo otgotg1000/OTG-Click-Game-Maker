@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.46.0';
-export const ENGINE_SHORT_VERSION = 'v2.46';
-export const ENGINE_RELEASE_SUMMARY = 'Vertical Orientation & Width Control for Spacer / Divider';
+export const ENGINE_VERSION = '2.47.0';
+export const ENGINE_SHORT_VERSION = 'v2.47';
+export const ENGINE_RELEASE_SUMMARY = 'Extra Large (XL) Button Size Option';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.47.0',
+    shortVersion: 'v2.47',
+    title: 'Extra Large (XL) Button Size Option',
+    titleId: 'Opsi Ukuran Extra Large (XL) untuk Tombol',
+    highlights: [
+      'Extra Large (XL) Button Size: added an Extra Large (XL) preset to the Button Size selector—delivering bolder hero CTA padding and larger typography (plus matched icon-only sizing and relative hover scaling) across Canvas, Playtest, and HTML5 exports.',
+    ],
+    highlightsId: [
+      'Ukuran Tombol Extra Large (XL): menambahkan pilihan Extra Large (XL) pada pengaturan Button Size—memberikan ukuran tombol, padding, serta teks lebih besar (termasuk tombol khusus ikon dan skala hover) di editor Canvas, Playtest, dan Export HTML5.',
+    ],
+  },
   {
     version: '2.46.0',
     shortVersion: 'v2.46',

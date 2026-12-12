@@ -55,6 +55,7 @@ import {
   formatDataTableCellValue,
   getArrayFieldKeys,
   getButtonHoverStyleVars,
+  getButtonIconOnlyPadClass,
   getButtonShapeRadius,
   getButtonSizeClasses,
   getCardTextAlignStyles,
@@ -977,6 +978,7 @@ export function SceneEditor({
         return (
           <div
             data-testid="canvas-button-preview"
+            data-button-size={p.buttonSize ?? 'md'}
             data-button-align={btnAlign}
             data-has-icon={hasAnyIcon ? 'true' : undefined}
             data-stock-icon={stockIcon?.id}
@@ -987,7 +989,7 @@ export function SceneEditor({
             data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
             aria-label={isIconOnly ? p.label || w.name : undefined}
             className={`flex ${!isIconOnly && iconPos === 'top' ? 'flex-col' : 'flex-row'} items-center justify-center ${
-              isIconOnly ? 'p-2.5' : `gap-2 ${sizeCls}`
+              isIconOnly ? getButtonIconOnlyPadClass(p.buttonSize) : `gap-2 ${sizeCls}`
             } font-semibold ${btnAlignClass} ${btnCls} ${
               hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''
             }`}
@@ -5606,7 +5608,7 @@ export function SceneEditor({
                               ...w,
                               props: {
                                 ...w.props,
-                                buttonSize: e.target.value as 'sm' | 'md' | 'lg',
+                                buttonSize: e.target.value as 'sm' | 'md' | 'lg' | 'xl',
                               },
                             }))
                           }
@@ -5615,6 +5617,7 @@ export function SceneEditor({
                           <option value="sm">Small</option>
                           <option value="md">Medium (Default)</option>
                           <option value="lg">Large</option>
+                          <option value="xl">Extra Large (XL)</option>
                         </select>
                       </div>
                       <div>
