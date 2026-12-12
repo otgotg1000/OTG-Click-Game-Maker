@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.44.0';
-export const ENGINE_SHORT_VERSION = 'v2.44';
-export const ENGINE_RELEASE_SUMMARY = 'Stat Counter Align (Left / Center / Right) & HBox Right-Align Fix';
+export const ENGINE_VERSION = '2.45.0';
+export const ENGINE_SHORT_VERSION = 'v2.45';
+export const ENGINE_RELEASE_SUMMARY = 'Group Multiple Right-Aligned Widgets Together Inside HBox';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.45.0',
+    shortVersion: 'v2.45',
+    title: 'Grouped Right-Aligned Widgets Inside HBox (No Mid-Row Gap)',
+    titleId: 'Rapatkan Beberapa Widget Rata Kanan di Dalam HBox',
+    highlights: [
+      'Grouped Right-Aligned HBox Children: when multiple right-aligned widgets (such as a Stat Counter and a Dropdown) share an HBox, only the first right-aligned widget pushes from the left—keeping all right-aligned widgets neatly grouped side-by-side on the right edge instead of drifting to the center.',
+    ],
+    highlightsId: [
+      'Widget Rata Kanan Menempel di HBox: saat ada beberapa widget rata kanan di satu HBox (misalnya Stat Counter dan Dropdown), spasi otomatis hanya diterapkan pada widget rata kanan pertama sehingga semua widget rata kanan menempel rapi berdampingan di sisi kanan, bukan terdampar di tengah.',
+    ],
+  },
   {
     version: '2.44.0',
     shortVersion: 'v2.44',

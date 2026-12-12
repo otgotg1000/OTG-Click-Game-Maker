@@ -1798,14 +1798,25 @@ ${
     });
   }
 
+  function getHboxChildAlign(c) {
+    const cp = (c && c.props) || {};
+    if (c.type === 'button' && !cp.fullWidth) return cp.buttonAlign || ((cp.textAlign === 'center' || cp.textAlign === 'right') ? cp.textAlign : 'left');
+    if (c.type === 'image') return cp.imageAlign || ((cp.textAlign === 'center' || cp.textAlign === 'right') ? cp.textAlign : 'left');
+    if (c.type === 'select' && !cp.fullWidth) return (cp.textAlign === 'center' || cp.textAlign === 'right') ? cp.textAlign : 'left';
+    if (c.type === 'stat_counter') return cp.statAlign || ((cp.textAlign === 'center' || cp.textAlign === 'right') ? cp.textAlign : 'left');
+    return 'left';
+  }
+  let _hboxSuppressAutoMl = false;
   function renderWidget(w, inHbox) {
+    const suppressAutoMl = Boolean(inHbox && _hboxSuppressAutoMl);
+    _hboxSuppressAutoMl = false;
     const p = Object.assign({}, w.props, state.widgetOverrides[w.id] || {});
     if (p.visible === false) return '';
     if (p.visibleCondition && p.visibleCondition.leftPath && !evalSingleCond(p.visibleCondition, {})) return '';
     const anim = p.enterAnimation && p.enterAnimation !== 'none' ? ' sc-anim-' + p.enterAnimation : '';
     const cs = customCss(p);
     const pfAttr = w.prefabInstanceId ? ' data-prefab-instance-id="'+esc(w.prefabInstanceId)+'"' : '';
-    const childrenHtml = (w.children || []).map(c => renderWidget(c, w.type === 'hbox')).join('');
+    const childrenHtml = w.type === 'hbox' ? '' : (w.children || []).map(c => renderWidget(c, false)).join('');
 
     if (w.type === 'vbox') {
       const vAlign = p.align === 'center' ? 'center' : p.align === 'end' ? 'flex-end' : p.align === 'stretch' ? 'stretch' : 'flex-start';
@@ -1813,7 +1824,15 @@ ${
     }
     if (w.type === 'hbox') {
       const hJust = p.justify === 'between' ? 'space-between' : p.justify === 'center' ? 'center' : p.justify === 'end' ? 'flex-end' : ((!p.justify || p.justify === 'start') && p.textAlign === 'right') ? 'flex-end' : ((!p.justify || p.justify === 'start') && p.textAlign === 'center') ? 'center' : 'flex-start';
-      return '<div class="'+anim+'" style="width:100%;display:flex;flex-direction:row;flex-wrap:'+(p.wrap===false?'nowrap':'wrap')+';gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;align-items:'+(p.align||'center')+';justify-content:'+hJust+';'+containerUnderlayCss(p,'transparent')+cs+'">'+childrenHtml+'</div>';
+      let seenRightHbox = false;
+      const hChildrenHtml = (w.children || []).map(c => {
+        _hboxSuppressAutoMl = seenRightHbox;
+        const cHtml = renderWidget(c, true);
+        _hboxSuppressAutoMl = false;
+        if (cHtml && getHboxChildAlign(c) === 'right') seenRightHbox = true;
+        return cHtml;
+      }).join('');
+      return '<div class="'+anim+'" style="width:100%;display:flex;flex-direction:row;flex-wrap:'+(p.wrap===false?'nowrap':'wrap')+';gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;align-items:'+(p.align||'center')+';justify-content:'+hJust+';'+containerUnderlayCss(p,'transparent')+cs+'">'+hChildrenHtml+'</div>';
     }
     if (w.type === 'grid') {
       const gCols = Math.max(1, Math.min(6, Number(p.columns || p.itemColumns) || 2));
@@ -2000,7 +2019,7 @@ ${
       const showUnderlay = p.showStatUnderlay !== false;
       const sAlign = p.statAlign || ((p.textAlign === 'center' || p.textAlign === 'right') ? p.textAlign : 'left');
       const sLayoutCss = inHbox
-        ? (sAlign === 'right' ? 'width:fit-content;margin-left:auto;text-align:right;' : sAlign === 'center' ? 'width:fit-content;margin-left:auto;margin-right:auto;text-align:center;' : 'width:fit-content;text-align:left;')
+        ? (sAlign === 'right' ? ('width:fit-content;' + (suppressAutoMl ? '' : 'margin-left:auto;') + 'text-align:right;') : sAlign === 'center' ? 'width:fit-content;margin-left:auto;margin-right:auto;text-align:center;' : 'width:fit-content;text-align:left;')
         : (p.statAlign === 'right' ? 'width:fit-content;align-self:flex-end;margin-left:auto;text-align:right;' : p.statAlign === 'center' ? 'width:fit-content;align-self:center;margin-left:auto;margin-right:auto;text-align:center;' : (p.statAlign ? 'text-align:left;' : ''));
       const hasBgOp = p.bgOpacity != null && Number(p.bgOpacity) < 100;
       const underlayCss = !showUnderlay
@@ -2040,7 +2059,7 @@ ${
       const bLayoutCss = p.fullWidth
         ? 'width:100%;align-self:stretch;'
         : inHbox
-          ? (bAlign === 'right' ? 'width:fit-content;margin-left:auto;' : bAlign === 'center' ? 'width:fit-content;margin-left:auto;margin-right:auto;' : 'width:fit-content;')
+          ? (bAlign === 'right' ? ('width:fit-content;' + (suppressAutoMl ? '' : 'margin-left:auto;')) : bAlign === 'center' ? 'width:fit-content;margin-left:auto;margin-right:auto;' : 'width:fit-content;')
           : (bAlign === 'right' ? 'width:fit-content;align-self:flex-end;margin-left:auto;' : bAlign === 'center' ? 'width:fit-content;align-self:center;margin-left:auto;margin-right:auto;' : 'width:fit-content;align-self:flex-start;');
       const stockBody = p.buttonStockIcon && STOCK_ICONS[p.buttonStockIcon] ? STOCK_ICONS[p.buttonStockIcon] : '';
       const iconSrc = p.buttonIconUrl ? tpl(p.buttonIconUrl) : '';
@@ -2091,7 +2110,7 @@ ${
       const iAlignCss = isFullScreen
         ? ''
         : inHbox
-          ? (iAlign === 'right' ? 'margin-left:auto;' : iAlign === 'center' ? 'margin-left:auto;margin-right:auto;' : '')
+          ? (iAlign === 'right' ? (suppressAutoMl ? '' : 'margin-left:auto;') : iAlign === 'center' ? 'margin-left:auto;margin-right:auto;' : '')
           : (iAlign === 'right' ? 'align-self:flex-end;margin-left:auto;' : iAlign === 'center' ? 'align-self:center;margin-left:auto;margin-right:auto;' : 'align-self:flex-start;');
       const fadeCss = buildImageFadeCss(p, THEME.backgroundColor);
       const fadeOverlay = fadeCss ? '<div data-image-fade="true" style="position:absolute;inset:0;pointer-events:none;background:'+fadeCss+';"></div>' : '';
@@ -2294,7 +2313,7 @@ ${
       const dispLabel = matchedOpt ? String(matchedOpt.label) : '— Select —';
       const isHboxCompact = Boolean(inHbox) && !p.fullWidth;
       const hAlignCss = isHboxCompact
-        ? (p.textAlign === 'right' ? 'margin-left:auto;' : p.textAlign === 'center' ? 'margin-left:auto;margin-right:auto;' : '')
+        ? (p.textAlign === 'right' ? (suppressAutoMl ? '' : 'margin-left:auto;') : p.textAlign === 'center' ? 'margin-left:auto;margin-right:auto;' : '')
         : '';
       const trigStyle =
         (p.bgColor ? 'background:' + esc(applyBgOpacity(p.bgColor, p.bgOpacity)) + ';' : '') +

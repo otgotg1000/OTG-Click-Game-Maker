@@ -4077,6 +4077,35 @@ export function resolveStatCounterAlign(
 }
 
 /**
+ * Resolves a single HBox child widget's effective horizontal alignment so multiple
+ * right-aligned siblings can be grouped together cleanly on the right edge via a single ml-auto.
+ */
+export function resolveHboxChildAlign(
+  widget: Pick<SceneWidget, 'type' | 'props'>,
+): 'left' | 'center' | 'right' {
+  const p = widget.props;
+  if (widget.type === 'button' && !p.fullWidth) {
+    return (
+      p.buttonAlign ??
+      (p.textAlign === 'center' || p.textAlign === 'right' ? p.textAlign : 'left')
+    );
+  }
+  if (widget.type === 'image') {
+    return (
+      p.imageAlign ??
+      (p.textAlign === 'center' || p.textAlign === 'right' ? p.textAlign : 'left')
+    );
+  }
+  if (widget.type === 'select' && !p.fullWidth) {
+    return p.textAlign === 'center' || p.textAlign === 'right' ? p.textAlign : 'left';
+  }
+  if (widget.type === 'stat_counter') {
+    return resolveStatCounterAlign(p.statAlign, p.textAlign);
+  }
+  return 'left';
+}
+
+/**
  * Button size class presets (Small / Medium / Large).
  */
 export function getButtonSizeClasses(size?: 'sm' | 'md' | 'lg'): string {

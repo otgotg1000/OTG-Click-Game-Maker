@@ -100,6 +100,7 @@ import {
   resolveDynamicCardLayoutFromData,
   resolveEffectiveListColumns,
   resolveEffectiveMobileUiZoom,
+  resolveHboxChildAlign,
   SCENE_NAV_NEXT,
   SCENE_NAV_PREV,
   SCROLL_BOX_MAX_HEIGHT_MAX,
@@ -5071,19 +5072,68 @@ test('v2.44: Stat Counter Align (Left/Center/Right) and HBox right/center positi
 
   const html = generateStandaloneHtml(project);
   assert.ok(html.includes('inHbox'));
-  assert.ok(html.includes("width:fit-content;margin-left:auto;text-align:right;"));
+  assert.ok(html.includes('suppressAutoMl'));
   assert.ok(html.includes('"statAlign":"right"'));
   assert.ok(html.includes('data-stat-align="'));
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 3. Engine bumped to v2.44 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.44.0');
+  // 3. Historical v2.44 changelog remains localized in EN & ID
+  const v244Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.44.0');
+  assert.ok(v244Entry);
+  assert.ok(v244Entry.title.includes('Stat Counter Align'));
+  assert.ok(v244Entry.titleId?.includes('Stat Counter Align'));
+});
+
+test('v2.45: Multiple right-aligned widgets inside an HBox group together on the right edge without drifting to center', () => {
+  // 1. resolveHboxChildAlign handles button, image, select, and stat_counter consistently
+  assert.equal(resolveHboxChildAlign({ type: 'button', props: { buttonAlign: 'right' } }), 'right');
+  assert.equal(resolveHboxChildAlign({ type: 'button', props: { buttonAlign: 'right', fullWidth: true } }), 'left');
+  assert.equal(resolveHboxChildAlign({ type: 'select', props: { textAlign: 'right' } }), 'right');
+  assert.equal(resolveHboxChildAlign({ type: 'select', props: { textAlign: 'right', fullWidth: true } }), 'left');
+  assert.equal(resolveHboxChildAlign({ type: 'stat_counter', props: { statAlign: 'right' } }), 'right');
+  assert.equal(resolveHboxChildAlign({ type: 'stat_counter', props: { textAlign: 'right' } }), 'right');
+  assert.equal(resolveHboxChildAlign({ type: 'image', props: { imageAlign: 'center' } }), 'center');
+
+  // 2. HTML5 export passes suppressAutoMl=true for subsequent right-aligned HBox children (Stat Counter + Dropdown)
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push({
+    id: 'w_hbox_grouped_right',
+    type: 'hbox',
+    name: 'Leaderboard Header HBox',
+    props: { gap: 12 },
+    children: [
+      { id: 'w_hb_back', type: 'button', name: 'Back', props: { label: '<-' } },
+      { id: 'w_hb_title', type: 'text', name: 'Title', props: { text: 'Leaderboard | Acting' } },
+      {
+        id: 'w_hb_stat',
+        type: 'stat_counter',
+        name: 'Money',
+        props: { valueExpr: '$0', statAlign: 'right', showStatUnderlay: false, showStatLabel: false },
+      },
+      {
+        id: 'w_hb_select',
+        type: 'select',
+        name: 'Sort Select',
+        props: { fieldLabel: 'Poin', textAlign: 'right', options: [{ label: 'Acting', value: 'acting' }] },
+      },
+    ],
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function getHboxChildAlign(c)'));
+  assert.ok(html.includes('_hboxSuppressAutoMl = seenRightHbox'));
+  assert.ok(html.includes('if (cHtml && getHboxChildAlign(c) === \'right\') seenRightHbox = true;'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 3. Engine bumped to v2.45 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.45.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.44.0');
-  assert.ok(latestEn[0].title.includes('Stat Counter Align'));
-  assert.ok(latestId[0].title.includes('Stat Counter Align'));
+  assert.equal(latestEn[0].version, '2.45.0');
+  assert.ok(latestEn[0].title.includes('Grouped Right-Aligned'));
+  assert.ok(latestId[0].title.includes('Widget Rata Kanan'));
 });
 
 

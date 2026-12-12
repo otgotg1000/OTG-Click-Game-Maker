@@ -96,6 +96,7 @@ import {
   resolveEffectiveMobileUiZoom,
   resolveMultiArrayRecords,
   resolveGameStageConfig,
+  resolveHboxChildAlign,
   resolveListItemRawImage,
   resolvePathValue,
   resolveRadioSegmentedColors,
@@ -1426,6 +1427,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       : undefined;
 
     const isHorizontalScroll = widget.type === 'scroll_box' && p.scrollDirection === 'horizontal';
+    let seenRightInHbox = false;
     const childrenNodes = (widget.children ?? []).map((child) => {
       const renderedChild = renderWidget(child, widget.type === 'hbox');
       if (renderedChild === null) return null;
@@ -1444,47 +1446,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           </div>
         );
       }
-      const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
-      const childBtnAlign = isNaturalBtn
-        ? (child.props.buttonAlign ??
-            (child.props.textAlign === 'right' || child.props.textAlign === 'center'
-              ? child.props.textAlign
-              : undefined))
-        : undefined;
-      const childImgAlign =
-        child.type === 'image' ? (child.props.imageAlign ?? child.props.textAlign) : undefined;
-      const childSelectAlign =
-        child.type === 'select' && !child.props.fullWidth
-          ? (child.props.textAlign === 'right' || child.props.textAlign === 'center'
-              ? child.props.textAlign
-              : undefined)
-          : undefined;
-      const childStatAlign =
-        child.type === 'stat_counter'
-          ? resolveStatCounterAlign(child.props.statAlign, child.props.textAlign)
-          : undefined;
-      const hboxAlignMargin =
-        widget.type === 'hbox' && isNaturalBtn
-          ? childBtnAlign === 'right'
-            ? ' ml-auto'
-            : childBtnAlign === 'center'
-              ? ' mx-auto'
-              : ''
-          : widget.type === 'hbox' && child.type === 'image'
-            ? childImgAlign === 'right'
-              ? ' ml-auto'
-              : childImgAlign === 'center'
-                ? ' mx-auto'
-                : ''
-            : widget.type === 'hbox' && childSelectAlign
-              ? childSelectAlign === 'right'
-                ? ' ml-auto'
-                : ' mx-auto'
-              : widget.type === 'hbox' && childStatAlign && childStatAlign !== 'left'
-                ? childStatAlign === 'right'
-                  ? ' ml-auto'
-                  : ' mx-auto'
-                : '';
+      const childHboxAlign =
+        widget.type === 'hbox' ? resolveHboxChildAlign(child) : 'left';
+      let hboxAlignMargin = '';
+      if (widget.type === 'hbox') {
+        if (childHboxAlign === 'right') {
+          if (!seenRightInHbox) {
+            hboxAlignMargin = ' ml-auto';
+            seenRightInHbox = true;
+          }
+        } else if (childHboxAlign === 'center') {
+          hboxAlignMargin = ' mx-auto';
+        }
+      }
       return (
         <div
           key={child.id}
@@ -2012,7 +1986,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const showUnderlay = p.showStatUnderlay !== false;
       const sAlign = resolveStatCounterAlign(p.statAlign, p.textAlign);
       const statAlignCls = inHbox
-        ? `w-fit${sAlign === 'right' ? ' ml-auto' : sAlign === 'center' ? ' mx-auto' : ''}`
+        ? 'w-fit'
         : p.statAlign === 'right'
           ? 'w-fit ml-auto self-end'
           : p.statAlign === 'center'

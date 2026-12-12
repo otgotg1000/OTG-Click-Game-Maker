@@ -91,6 +91,7 @@ import {
   resolveDynamicSelectOptions,
   resolveDynamicSortFieldFromData,
   resolveEffectiveListColumns,
+  resolveHboxChildAlign,
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
   resolveStatCounterAlign,
@@ -666,55 +667,36 @@ export function SceneEditor({
             {(w.children ?? []).length === 0 ? (
               <div className="text-[11px] text-slate-400 py-2 px-3">Empty HBox — drop widgets here or click widgets on the left.</div>
             ) : (
-              (w.children ?? []).map((child) => {
-                const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
-                const isNaturalSelect = child.type === 'select' && !child.props.fullWidth;
-                const isNaturalStat = child.type === 'stat_counter';
-                const childBtnAlign = isNaturalBtn
-                  ? (child.props.buttonAlign ??
-                      (child.props.textAlign === 'right' || child.props.textAlign === 'center'
-                        ? child.props.textAlign
-                        : undefined))
-                  : undefined;
-                const childSelectAlign = isNaturalSelect
-                  ? (child.props.textAlign === 'right' || child.props.textAlign === 'center'
-                      ? child.props.textAlign
-                      : undefined)
-                  : undefined;
-                const childStatAlign = isNaturalStat
-                  ? resolveStatCounterAlign(child.props.statAlign, child.props.textAlign)
-                  : undefined;
-                const hboxChildClass = isNaturalBtn
-                  ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'} ${
-                      childBtnAlign === 'right'
-                        ? 'ml-auto'
-                        : childBtnAlign === 'center'
-                          ? 'mx-auto'
-                          : ''
-                    }`
-                  : isNaturalSelect
-                    ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[180px] max-w-full'} ${
-                        childSelectAlign === 'right'
-                          ? 'ml-auto'
-                          : childSelectAlign === 'center'
-                            ? 'mx-auto'
-                            : ''
-                      }`
-                    : isNaturalStat
-                      ? `${cleanPreview ? 'w-fit' : 'min-w-[160px]'} ${
-                          childStatAlign === 'right'
-                            ? 'ml-auto'
-                            : childStatAlign === 'center'
-                              ? 'mx-auto'
-                              : ''
-                        }`
-                      : 'min-w-[210px] flex-1';
-                return (
-                  <div key={child.id} className={hboxChildClass}>
-                    {renderEditableWidget(child, depth + 1, true)}
-                  </div>
-                );
-              })
+              (() => {
+                let seenRightInHbox = false;
+                return (w.children ?? []).map((child) => {
+                  const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
+                  const isNaturalSelect = child.type === 'select' && !child.props.fullWidth;
+                  const isNaturalStat = child.type === 'stat_counter';
+                  const childAlign = resolveHboxChildAlign(child);
+                  let autoMarginCls = '';
+                  if (childAlign === 'right') {
+                    if (!seenRightInHbox) {
+                      autoMarginCls = ' ml-auto';
+                      seenRightInHbox = true;
+                    }
+                  } else if (childAlign === 'center') {
+                    autoMarginCls = ' mx-auto';
+                  }
+                  const hboxChildClass = isNaturalBtn
+                    ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'}${autoMarginCls}`
+                    : isNaturalSelect
+                      ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[180px] max-w-full'}${autoMarginCls}`
+                      : isNaturalStat
+                        ? `${cleanPreview ? 'w-fit' : 'min-w-[160px]'}${autoMarginCls}`
+                        : `min-w-[210px] flex-1${autoMarginCls}`;
+                  return (
+                    <div key={child.id} className={hboxChildClass}>
+                      {renderEditableWidget(child, depth + 1, true)}
+                    </div>
+                  );
+                });
+              })()
             )}
           </div>
         );
@@ -1443,7 +1425,7 @@ export function SceneEditor({
         const showUnderlay = p.showStatUnderlay !== false;
         const sAlign = resolveStatCounterAlign(p.statAlign, p.textAlign);
         const statAlignCls = inHbox
-          ? `w-fit${sAlign === 'right' ? ' ml-auto' : sAlign === 'center' ? ' mx-auto' : ''}`
+          ? 'w-fit'
           : p.statAlign === 'right'
             ? 'w-fit ml-auto'
             : p.statAlign === 'center'
