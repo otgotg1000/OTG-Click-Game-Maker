@@ -100,6 +100,7 @@ import {
   resolvePathValue,
   resolveRadioSegmentedColors,
   resolveSelectWidgetOptions,
+  resolveStatCounterAlign,
   resolveTemplateString,
   resolveWidgetSortDirection,
   sortArrayRecords,
@@ -1458,6 +1459,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               ? child.props.textAlign
               : undefined)
           : undefined;
+      const childStatAlign =
+        child.type === 'stat_counter'
+          ? resolveStatCounterAlign(child.props.statAlign, child.props.textAlign)
+          : undefined;
       const hboxAlignMargin =
         widget.type === 'hbox' && isNaturalBtn
           ? childBtnAlign === 'right'
@@ -1475,7 +1480,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               ? childSelectAlign === 'right'
                 ? ' ml-auto'
                 : ' mx-auto'
-              : '';
+              : widget.type === 'hbox' && childStatAlign && childStatAlign !== 'left'
+                ? childStatAlign === 'right'
+                  ? ' ml-auto'
+                  : ' mx-auto'
+                : '';
       return (
         <div
           key={child.id}
@@ -2001,6 +2010,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         p.fieldLabel !== undefined ? resolveTemplateString(p.fieldLabel, state, project) : widget.name;
       const showLabel = p.showStatLabel !== false && Boolean(rawLabel.trim());
       const showUnderlay = p.showStatUnderlay !== false;
+      const sAlign = resolveStatCounterAlign(p.statAlign, p.textAlign);
+      const statAlignCls = inHbox
+        ? `w-fit${sAlign === 'right' ? ' ml-auto' : sAlign === 'center' ? ' mx-auto' : ''}`
+        : p.statAlign === 'right'
+          ? 'w-fit ml-auto self-end'
+          : p.statAlign === 'center'
+            ? 'w-fit mx-auto self-center'
+            : 'w-full';
       const hasUnderlayOpacity = p.bgOpacity != null && p.bgOpacity < 100;
       const statUnderlayStyle: React.CSSProperties = !showUnderlay
         ? {
@@ -2026,6 +2043,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       return (
         <div
           data-testid="runtime-stat-counter"
+          data-stat-align={sAlign}
           data-show-underlay={showUnderlay ? 'true' : 'false'}
           data-bg-opacity={showUnderlay ? (p.bgOpacity ?? 100) : 0}
           onMouseEnter={hoverHandler}
@@ -2037,8 +2055,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...themeGlassSurface,
             ...customStyle,
             ...statUnderlayStyle,
+            ...(p.statAlign || inHbox ? { textAlign: sAlign } : {}),
           }}
-          className={`w-full ${showUnderlay ? 'rounded-xl border px-4 py-3.5 ' : ''}${animClass}`}
+          className={`${statAlignCls} ${showUnderlay ? 'rounded-xl border px-4 py-3.5 ' : ''}${animClass}`}
         >
           {showLabel && (
             <div className="text-xs font-semibold uppercase tracking-wide opacity-65">

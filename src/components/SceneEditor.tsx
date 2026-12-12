@@ -93,6 +93,7 @@ import {
   resolveEffectiveListColumns,
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
+  resolveStatCounterAlign,
   resolveWidgetSortDirection,
   SCROLL_BOX_MAX_HEIGHT_MAX,
   SCROLL_BOX_MAX_HEIGHT_MIN,
@@ -515,7 +516,7 @@ export function SceneEditor({
   };
 
   // Recursive WYSIWYG renderer for nested universal containers & widgets
-  const renderEditableWidget = (w: SceneWidget, depth = 0): React.ReactNode => {
+  const renderEditableWidget = (w: SceneWidget, depth = 0, inHbox = false): React.ReactNode => {
     const isSelected = selectedWidgetId === w.id;
     const isContainer = isContainerWidget(w.type);
     const matchingWidgetIds = getMatchingWidgetIdsForNode(w, project.prefabs);
@@ -668,6 +669,7 @@ export function SceneEditor({
               (w.children ?? []).map((child) => {
                 const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
                 const isNaturalSelect = child.type === 'select' && !child.props.fullWidth;
+                const isNaturalStat = child.type === 'stat_counter';
                 const childBtnAlign = isNaturalBtn
                   ? (child.props.buttonAlign ??
                       (child.props.textAlign === 'right' || child.props.textAlign === 'center'
@@ -678,6 +680,9 @@ export function SceneEditor({
                   ? (child.props.textAlign === 'right' || child.props.textAlign === 'center'
                       ? child.props.textAlign
                       : undefined)
+                  : undefined;
+                const childStatAlign = isNaturalStat
+                  ? resolveStatCounterAlign(child.props.statAlign, child.props.textAlign)
                   : undefined;
                 const hboxChildClass = isNaturalBtn
                   ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'} ${
@@ -695,10 +700,18 @@ export function SceneEditor({
                             ? 'mx-auto'
                             : ''
                       }`
-                    : 'min-w-[210px] flex-1';
+                    : isNaturalStat
+                      ? `${cleanPreview ? 'w-fit' : 'min-w-[160px]'} ${
+                          childStatAlign === 'right'
+                            ? 'ml-auto'
+                            : childStatAlign === 'center'
+                              ? 'mx-auto'
+                              : ''
+                        }`
+                      : 'min-w-[210px] flex-1';
                 return (
                   <div key={child.id} className={hboxChildClass}>
-                    {renderEditableWidget(child, depth + 1)}
+                    {renderEditableWidget(child, depth + 1, true)}
                   </div>
                 );
               })
@@ -1428,6 +1441,14 @@ export function SceneEditor({
         const showLabel = p.showStatLabel !== false && (p.fieldLabel === undefined || p.fieldLabel.trim() !== '');
         const showSubtext = p.showStatSubtext !== false && Boolean(p.statSubtext?.trim());
         const showUnderlay = p.showStatUnderlay !== false;
+        const sAlign = resolveStatCounterAlign(p.statAlign, p.textAlign);
+        const statAlignCls = inHbox
+          ? `w-fit${sAlign === 'right' ? ' ml-auto' : sAlign === 'center' ? ' mx-auto' : ''}`
+          : p.statAlign === 'right'
+            ? 'w-fit ml-auto'
+            : p.statAlign === 'center'
+              ? 'w-fit mx-auto'
+              : '';
         const hasUnderlayOpacity = p.bgOpacity != null && p.bgOpacity < 100;
         const statUnderlayStyle: React.CSSProperties = !showUnderlay
           ? {
@@ -1455,16 +1476,21 @@ export function SceneEditor({
         return (
           <div
             data-testid="canvas-stat-counter-preview"
+            data-stat-align={sAlign}
             data-show-underlay={showUnderlay ? 'true' : 'false'}
             data-bg-opacity={showUnderlay ? (p.bgOpacity ?? 100) : 0}
-            className={
+            className={`${statAlignCls ? `${statAlignCls} ` : ''}${
               showUnderlay
                 ? `rounded-lg border border-slate-200 dark:border-slate-800 ${
                     hasUnderlayOpacity ? '' : 'bg-white dark:bg-slate-900 '
                   }px-3.5 py-2.5`
                 : 'px-0 py-0'
-            }
-            style={{ ...customStyle, ...statUnderlayStyle }}
+            }`}
+            style={{
+              ...customStyle,
+              ...statUnderlayStyle,
+              ...(p.statAlign || inHbox ? { textAlign: sAlign } : {}),
+            }}
           >
             {showLabel && (
               <div className="text-[11px] font-medium opacity-70">{p.fieldLabel ?? 'Stat'}</div>
@@ -5219,6 +5245,55 @@ export function SceneEditor({
                         <option value="number">Number</option>
                         <option value="money">Money (Abbreviated)</option>
                       </select>
+                    </div>
+                    <div>
+                      <span className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Stat Counter Align
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-label="Stat Counter horizontal alignment"
+                        className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1 border border-slate-200 dark:border-slate-700"
+                      >
+                        {(
+                          [
+                            ['left', 'Left'],
+                            ['center', 'Center'],
+                            ['right', 'Right'],
+                          ] as const
+                        ).map(([alignId, alignLabel]) => {
+                          const currentAlign = resolveStatCounterAlign(
+                            selectedWidget.props.statAlign,
+                            selectedWidget.props.textAlign,
+                          );
+                          const isActive = currentAlign === alignId;
+                          return (
+                            <button
+                              key={alignId}
+                              type="button"
+                              role="radio"
+                              aria-checked={isActive}
+                              data-testid={`insp-stat-align-${alignId}`}
+                              onClick={() =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, statAlign: alignId },
+                                }))
+                              }
+                              className={`px-2 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                                isActive
+                                  ? 'bg-blue-600 text-white shadow-xs'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {alignLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                        Positions the Stat Counter and aligns its text Left, Center, or Right—both standalone and inside HBox.
+                      </p>
                     </div>
                     <div className="space-y-2">
                       <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">

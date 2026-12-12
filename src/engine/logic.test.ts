@@ -130,6 +130,7 @@ import {
   resolveSortableRecordValue,
   resolveWidgetSortDirection,
   resolveRadioSegmentedColors,
+  resolveStatCounterAlign,
   triggerAllEvents,
   triggerSceneEvents,
 } from './logic';
@@ -5024,13 +5025,65 @@ test('v2.43: Complete Stat Counter underlay removal (showStatUnderlay: false) re
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // Engine bumped to v2.43 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.43.0');
+  // Historical v2.43 changelog remains localized in EN & ID
+  const v243Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.43.0');
+  assert.ok(v243Entry);
+  assert.ok(v243Entry.title.includes('Underlay Removal'));
+  assert.ok(v243Entry.titleId?.includes('Hapus Total Underlay'));
+});
+
+test('v2.44: Stat Counter Align (Left/Center/Right) and HBox right/center positioning work across logic helper, HTML5 export & changelog', () => {
+  // 1. Pure alignment resolver prioritizes statAlign over textAlign fallback
+  assert.equal(resolveStatCounterAlign(undefined, undefined), 'left');
+  assert.equal(resolveStatCounterAlign(undefined, 'right'), 'right');
+  assert.equal(resolveStatCounterAlign(undefined, 'center'), 'center');
+  assert.equal(resolveStatCounterAlign('left', 'right'), 'left');
+  assert.equal(resolveStatCounterAlign('right', 'left'), 'right');
+  assert.equal(resolveStatCounterAlign('center', undefined), 'center');
+
+  // 2. HTML5 export positions stat_counter inside HBox with margin-left:auto & text-align:right
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push({
+    id: 'w_hbox_stat_align',
+    type: 'hbox',
+    name: 'Header HBox',
+    props: { gap: 12 },
+    children: [
+      {
+        id: 'w_hbox_title',
+        type: 'text',
+        name: 'Header Title',
+        props: { text: 'Stage 1' },
+      },
+      {
+        id: 'w_hbox_stat_right',
+        type: 'stat_counter',
+        name: 'Right Cash Stat',
+        props: {
+          fieldLabel: 'Cash',
+          valueExpr: '5000',
+          statFormat: 'money',
+          statAlign: 'right',
+        },
+      },
+    ],
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('inHbox'));
+  assert.ok(html.includes("width:fit-content;margin-left:auto;text-align:right;"));
+  assert.ok(html.includes('"statAlign":"right"'));
+  assert.ok(html.includes('data-stat-align="'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 3. Engine bumped to v2.44 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.44.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.43.0');
-  assert.ok(latestEn[0].title.includes('Underlay Removal'));
-  assert.ok(latestId[0].title.includes('Hapus Total Underlay'));
+  assert.equal(latestEn[0].version, '2.44.0');
+  assert.ok(latestEn[0].title.includes('Stat Counter Align'));
+  assert.ok(latestId[0].title.includes('Stat Counter Align'));
 });
 
 

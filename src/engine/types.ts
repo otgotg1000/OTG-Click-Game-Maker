@@ -402,6 +402,7 @@ export interface WidgetProps {
   showStatLabel?: boolean;
   showStatSubtext?: boolean;
   showStatUnderlay?: boolean;
+  statAlign?: 'left' | 'center' | 'right';
 
   // Choice Menu & Countdown Timer
   choiceOptions?: ChoiceMenuOption[];

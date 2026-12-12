@@ -4060,6 +4060,23 @@ export function applyBackgroundOpacity(color: string, bgOpacity?: number): strin
 }
 
 /**
+ * Resolves effective horizontal alignment for a Stat Counter widget (both inside
+ * HBox rows and standalone), prioritizing explicit statAlign over textAlign fallback.
+ */
+export function resolveStatCounterAlign(
+  statAlign?: 'left' | 'center' | 'right',
+  textAlign?: 'left' | 'center' | 'right',
+): 'left' | 'center' | 'right' {
+  if (statAlign === 'left' || statAlign === 'center' || statAlign === 'right') {
+    return statAlign;
+  }
+  if (textAlign === 'center' || textAlign === 'right') {
+    return textAlign;
+  }
+  return 'left';
+}
+
+/**
  * Button size class presets (Small / Medium / Large).
  */
 export function getButtonSizeClasses(size?: 'sm' | 'md' | 'lg'): string {

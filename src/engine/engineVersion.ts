@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.43.0';
-export const ENGINE_SHORT_VERSION = 'v2.43';
-export const ENGINE_RELEASE_SUMMARY = 'Complete Stat Counter Underlay Removal Toggle';
+export const ENGINE_VERSION = '2.44.0';
+export const ENGINE_SHORT_VERSION = 'v2.44';
+export const ENGINE_RELEASE_SUMMARY = 'Stat Counter Align (Left / Center / Right) & HBox Right-Align Fix';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.44.0',
+    shortVersion: 'v2.44',
+    title: 'Stat Counter Align & HBox Right/Center Positioning Fix',
+    titleId: 'Pengaturan Stat Counter Align & Perbaikan Posisi Kanan/Tengah di Dalam HBox',
+    highlights: [
+      'Stat Counter Align (Left / Center / Right): added a dedicated Stat Counter Align selector in Metric Counter and fixed Stat Counter positioning inside HBox containers (via both Stat Counter Align and Text Align fallback) across Canvas, Playtest, and HTML5 exports.',
+    ],
+    highlightsId: [
+      'Stat Counter Align (Kiri / Tengah / Kanan): menambahkan pemilih Stat Counter Align khusus di panel Metric Counter dan memperbaiki posisi Stat Counter di dalam HBox (termasuk fallback Text Align Right/Center) di Canvas, Playtest, dan Export HTML5.',
+    ],
+  },
   {
     version: '2.43.0',
     shortVersion: 'v2.43',
