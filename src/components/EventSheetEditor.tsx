@@ -26,7 +26,9 @@ import {
   type EventRecipeId,
 } from '../engine/eventRecipes';
 import {
+  ALL_PRESET_THEME_IDS,
   CARD_LAYOUT_STYLE_OPTIONS,
+  THEME_PRESET_LABELS,
   duplicateEventWithNewIds,
   getArrayFieldKeys,
   getMultiArrayFieldKeys,
@@ -125,6 +127,8 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   start_dialogue: 'Start Branching Dialogue Script',
   save_slot: 'Save Game to Slot',
   auto_save: 'Auto-Save Game (Silent Slot)',
+  load_slot: 'Load Game from Slot',
+  load_auto_save: 'Load Auto-Save Game (Silent Slot)',
   reset_game: 'Reset Game State (Restart)',
   show_notice: 'Show Notification Message',
   show_toast: 'Show Achievement / Reward Toast',
@@ -443,6 +447,8 @@ export function EventSheetEditor({
                       defaults.floatingSize = act.floatingSize || 'md';
                     } else if (nextType === 'set_game_theme') {
                       defaults.themeId = act.themeId || project.gameThemes?.[0]?.id || 'dark';
+                    } else if (nextType === 'save_slot' || nextType === 'load_slot') {
+                      defaults.slotId = act.slotId ?? 1;
                     }
                     updateAction(act.id, defaults);
                   }}
@@ -2051,6 +2057,38 @@ export function EventSheetEditor({
               />
             )}
 
+            {act.type === 'load_slot' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Slot (1–6):
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={6}
+                  aria-label="Save slot number to load"
+                  data-testid="action-load-slot-id"
+                  value={act.slotId ?? 1}
+                  onChange={(e) => updateAction(act.id, { slotId: Math.max(1, Math.min(6, Number(e.target.value))) })}
+                  className="w-20 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                />
+                <select
+                  aria-label="Scene to open after loading slot"
+                  data-testid="action-load-slot-scene"
+                  value={act.targetSceneId ?? ''}
+                  onChange={(e) => updateAction(act.id, { targetSceneId: e.target.value || undefined })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Keep Saved Scene (Default)</option>
+                  {project.scenes.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      After Load → {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {act.type === 'show_notice' && (
               <div className="flex items-center gap-1 min-w-0">
                 <input
@@ -2201,19 +2239,11 @@ export function EventSheetEditor({
                     </optgroup>
                   )}
                   <optgroup label="Built-In Theme Presets">
-                    <option value="dark">Midnight Dark</option>
-                    <option value="light">Clean Light</option>
-                    <option value="dark_edge">Dark Edge</option>
-                    <option value="twilight_amber">Twilight Amber</option>
-                    <option value="warm">Warm Paper</option>
-                    <option value="cyberpunk_volt">Cyberpunk Volt</option>
-                    <option value="velvet_gold">Velvet Noir & Gold</option>
-                    <option value="cotton_candy">Cotton Candy</option>
-                    <option value="sakura">Sakura Bloom</option>
-                    <option value="sunset">Amber Sunset</option>
-                    <option value="neon">Neon Cyan</option>
-                    <option value="forest">Forest Emerald</option>
-                    <option value="ocean">Deep Ocean</option>
+                    {ALL_PRESET_THEME_IDS.map((presetId) => (
+                      <option key={presetId} value={presetId}>
+                        {THEME_PRESET_LABELS[presetId]}
+                      </option>
+                    ))}
                   </optgroup>
                 </select>
               </div>
@@ -2223,6 +2253,28 @@ export function EventSheetEditor({
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Silently saves the current game state to the dedicated offline Auto-Save slot.
               </p>
+            )}
+
+            {act.type === 'load_auto_save' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Loads progress from the dedicated offline Auto-Save slot:
+                </span>
+                <select
+                  aria-label="Scene to open after loading auto-save"
+                  data-testid="action-load-autosave-scene"
+                  value={act.targetSceneId ?? ''}
+                  onChange={(e) => updateAction(act.id, { targetSceneId: e.target.value || undefined })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Keep Saved Scene (Default)</option>
+                  {project.scenes.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      After Load → {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
 
             {act.type === 'reset_game' && (

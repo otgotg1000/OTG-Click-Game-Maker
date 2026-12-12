@@ -524,46 +524,6 @@ export const DEFAULT_THEME_PRESETS: Record<ThemePresetId, GameThemeConfig> = {
     textColor: '#292524',
     borderRadius: 'rounded',
   },
-  neon: {
-    preset: 'neon',
-    accentColor: '#06b6d4',
-    backgroundColor: '#090d1a',
-    surfaceColor: '#131b2e',
-    textColor: '#e2e8f0',
-    borderRadius: 'sharp',
-  },
-  forest: {
-    preset: 'forest',
-    accentColor: '#10b981',
-    backgroundColor: '#071712',
-    surfaceColor: '#102820',
-    textColor: '#ecfdf5',
-    borderRadius: 'rounded',
-  },
-  ocean: {
-    preset: 'ocean',
-    accentColor: '#38bdf8',
-    backgroundColor: '#061526',
-    surfaceColor: '#0f2540',
-    textColor: '#f0f9ff',
-    borderRadius: 'rounded',
-  },
-  sakura: {
-    preset: 'sakura',
-    accentColor: '#e11d48',
-    backgroundColor: '#fdf2f4',
-    surfaceColor: '#ffffff',
-    textColor: '#31121c',
-    borderRadius: 'pill',
-  },
-  sunset: {
-    preset: 'sunset',
-    accentColor: '#f97316',
-    backgroundColor: '#1c120d',
-    surfaceColor: '#2d1d15',
-    textColor: '#fff7ed',
-    borderRadius: 'rounded',
-  },
   cotton_candy: {
     preset: 'cotton_candy',
     accentColor: '#db2777',
@@ -571,14 +531,6 @@ export const DEFAULT_THEME_PRESETS: Record<ThemePresetId, GameThemeConfig> = {
     surfaceColor: '#ffffff',
     textColor: '#2e1042',
     borderRadius: 'pill',
-  },
-  velvet_gold: {
-    preset: 'velvet_gold',
-    accentColor: '#eab308',
-    backgroundColor: '#0a0908',
-    surfaceColor: '#1a1714',
-    textColor: '#fef9c3',
-    borderRadius: 'rounded',
   },
   cyberpunk_volt: {
     preset: 'cyberpunk_volt',
@@ -632,13 +584,7 @@ export const THEME_PRESET_LABELS: Record<ThemePresetId, string> = {
   light: 'Clean Light',
   dark: 'Midnight Dark',
   warm: 'Warm Paper',
-  neon: 'Neon Cyan',
-  forest: 'Forest Emerald',
-  ocean: 'Deep Ocean',
-  sakura: 'Sakura Bloom',
-  sunset: 'Amber Sunset',
   cotton_candy: 'Cotton Candy',
-  velvet_gold: 'Velvet Noir & Gold',
   cyberpunk_volt: 'Cyberpunk Volt',
   glass_frost: 'Frosted Glass (Dark)',
   glass_aurora: 'Aurora Glass (Light)',
@@ -690,12 +636,8 @@ export function isDarkGameTheme(theme: GameThemeConfig): boolean {
   if (lum !== null) return lum < 0.35;
   return (
     theme.preset === 'dark' ||
-    theme.preset === 'neon' ||
-    theme.preset === 'forest' ||
-    theme.preset === 'ocean' ||
-    theme.preset === 'sunset' ||
-    theme.preset === 'velvet_gold' ||
     theme.preset === 'cyberpunk_volt' ||
+    theme.preset === 'glass_frost' ||
     theme.preset === 'dark_edge' ||
     theme.preset === 'twilight_amber'
   );
@@ -711,6 +653,62 @@ export function getProjectThemes(project: GameProject): NamedGameTheme[] {
       id: base.preset || 'default',
       name: THEME_PRESET_LABELS[base.preset] || 'Default Theme',
       theme: base,
+    },
+  ];
+}
+
+export const ALL_PRESET_THEME_IDS: ThemePresetId[] = Object.keys(
+  DEFAULT_THEME_PRESETS,
+) as ThemePresetId[];
+
+function matchesBuiltInPresetEntry(entry: NamedGameTheme, presetId: ThemePresetId): boolean {
+  if (entry.id === `thm_${presetId}`) return true;
+  const preset = DEFAULT_THEME_PRESETS[presetId];
+  return (
+    entry.theme?.preset === presetId &&
+    entry.theme.accentColor?.toLowerCase() === preset.accentColor.toLowerCase() &&
+    entry.theme.backgroundColor?.toLowerCase() === preset.backgroundColor.toLowerCase() &&
+    entry.theme.surfaceColor?.toLowerCase() === preset.surfaceColor.toLowerCase()
+  );
+}
+
+export function isPresetThemeSaved(
+  existing: NamedGameTheme[] | undefined,
+  presetId: ThemePresetId,
+): boolean {
+  return (existing ?? []).some((entry) => matchesBuiltInPresetEntry(entry, presetId));
+}
+
+export function addAllPresetThemes(
+  existing: NamedGameTheme[] | undefined,
+): NamedGameTheme[] {
+  const list = [...(existing ?? [])];
+  for (const presetId of ALL_PRESET_THEME_IDS) {
+    if (!isPresetThemeSaved(list, presetId)) {
+      list.push({
+        id: `thm_${presetId}`,
+        name: THEME_PRESET_LABELS[presetId] || presetId,
+        theme: { ...DEFAULT_THEME_PRESETS[presetId] },
+      });
+    }
+  }
+  return list;
+}
+
+export function togglePresetInGameThemes(
+  existing: NamedGameTheme[] | undefined,
+  presetId: ThemePresetId,
+): NamedGameTheme[] {
+  const list = [...(existing ?? [])];
+  if (isPresetThemeSaved(list, presetId)) {
+    return list.filter((entry) => !matchesBuiltInPresetEntry(entry, presetId));
+  }
+  return [
+    ...list,
+    {
+      id: `thm_${presetId}`,
+      name: THEME_PRESET_LABELS[presetId] || presetId,
+      theme: { ...DEFAULT_THEME_PRESETS[presetId] },
     },
   ];
 }
@@ -1534,6 +1532,9 @@ export interface EventExecutionResult {
   screenEffects: ScreenEffectCommand[];
   saveSlotId?: number;
   autoSave?: boolean;
+  loadSlotId?: number;
+  loadAutoSave?: boolean;
+  loadAfterSceneId?: string;
   resetGame?: boolean;
   traces: EventTraceEntry[];
   delayedContinuations: DelayedContinuation[];
@@ -1847,6 +1848,10 @@ function summarizeAction(action: EventAction): string {
       return `Save Slot ${action.slotId ?? 1}`;
     case 'auto_save':
       return `Auto-Save Game`;
+    case 'load_slot':
+      return `Load Slot ${action.slotId ?? 1}${action.targetSceneId ? ` → ${action.targetSceneId}` : ''}`;
+    case 'load_auto_save':
+      return `Load Auto-Save Game${action.targetSceneId ? ` → ${action.targetSceneId}` : ''}`;
     case 'reset_game':
       return `Reset Game State`;
     case 'show_toast':
@@ -1944,6 +1949,9 @@ export function executeEventActions(
   let audioCommand: EventExecutionResult['audioCommand'];
   let saveSlotId: number | undefined;
   let autoSave = false;
+  let loadSlotId: number | undefined;
+  let loadAutoSave = false;
+  let loadAfterSceneId: string | undefined;
   let resetGame = false;
 
   for (let i = 0; i < actions.length; i++) {
@@ -1970,6 +1978,9 @@ export function executeEventActions(
           screenEffects,
           saveSlotId,
           autoSave,
+          loadSlotId,
+          loadAutoSave,
+          loadAfterSceneId,
           resetGame,
           traces,
           delayedContinuations,
@@ -2477,6 +2488,9 @@ export function executeEventActions(
           if (chained.audioCommand) audioCommand = chained.audioCommand;
           if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
           if (chained.autoSave) autoSave = true;
+          if (chained.loadSlotId) loadSlotId = chained.loadSlotId;
+          if (chained.loadAutoSave) loadAutoSave = true;
+          if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
           if (chained.resetGame) resetGame = true;
         }
         break;
@@ -2513,6 +2527,9 @@ export function executeEventActions(
           if (chained.audioCommand) audioCommand = chained.audioCommand;
           if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
           if (chained.autoSave) autoSave = true;
+          if (chained.loadSlotId) loadSlotId = chained.loadSlotId;
+          if (chained.loadAutoSave) loadAutoSave = true;
+          if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
           if (chained.resetGame) resetGame = true;
         }
         break;
@@ -2549,6 +2566,9 @@ export function executeEventActions(
           if (chained.audioCommand) audioCommand = chained.audioCommand;
           if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
           if (chained.autoSave) autoSave = true;
+          if (chained.loadSlotId) loadSlotId = chained.loadSlotId;
+          if (chained.loadAutoSave) loadAutoSave = true;
+          if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
           if (chained.resetGame) resetGame = true;
         }
         break;
@@ -2677,6 +2697,20 @@ export function executeEventActions(
         break;
       }
 
+      case 'load_slot': {
+        loadSlotId = Math.max(1, Math.min(6, Number(action.slotId ?? 1) || 1));
+        loadAutoSave = false;
+        loadAfterSceneId = action.targetSceneId || undefined;
+        break;
+      }
+
+      case 'load_auto_save': {
+        loadAutoSave = true;
+        loadSlotId = undefined;
+        loadAfterSceneId = action.targetSceneId || undefined;
+        break;
+      }
+
       case 'show_notice': {
         const msg = resolveTemplateString(action.messageExpr ?? '', nextState, project, ctx);
         if (msg) notices.push(msg);
@@ -2720,6 +2754,9 @@ export function executeEventActions(
     screenEffects,
     saveSlotId,
     autoSave,
+    loadSlotId,
+    loadAutoSave,
+    loadAfterSceneId,
     resetGame,
     traces,
     delayedContinuations,
@@ -2787,6 +2824,9 @@ export function triggerAllEvents(
   let audioCommand: EventExecutionResult['audioCommand'];
   let saveSlotId: number | undefined;
   let autoSave = false;
+  let loadSlotId: number | undefined;
+  let loadAutoSave = false;
+  let loadAfterSceneId: string | undefined;
   let resetGame = false;
 
   const combined: Array<{ ev: GameEvent; scope: 'scene' | 'global' }> = [
@@ -2880,6 +2920,9 @@ export function triggerAllEvents(
     if (res.audioCommand) audioCommand = res.audioCommand;
     if (res.saveSlotId) saveSlotId = res.saveSlotId;
     if (res.autoSave) autoSave = true;
+    if (res.loadSlotId) loadSlotId = res.loadSlotId;
+    if (res.loadAutoSave) loadAutoSave = true;
+    if (res.loadAfterSceneId) loadAfterSceneId = res.loadAfterSceneId;
     if (res.resetGame) resetGame = true;
   }
 
@@ -2900,6 +2943,9 @@ export function triggerAllEvents(
     screenEffects,
     saveSlotId,
     autoSave,
+    loadSlotId,
+    loadAutoSave,
+    loadAfterSceneId,
     resetGame,
     traces,
     delayedContinuations,

@@ -30,19 +30,6 @@
     --color-blue-700: #be185d;
   }
 
-  html[data-studio-theme="velvet_gold"] {
-    --color-slate-950: #0a0908;
-    --color-slate-900: #141210;
-    --color-slate-800: #221e1a;
-    --color-slate-700: #383129;
-    --color-blue-400: #facc15;
-    --color-blue-500: #b47d17;
-    --color-blue-600: #9a6c0f;
-    --color-blue-700: #7c560b;
-    --color-blue-900: #422006;
-    --color-blue-950: #2b1806;
-  }
-
   html[data-studio-theme="cyberpunk_volt"] {
     --color-slate-950: #070812;
     --color-slate-900: #101223;

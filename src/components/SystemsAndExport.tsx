@@ -30,12 +30,14 @@ import {
   exportStandaloneHtmlFile,
 } from '../engine/itchExporter';
 import {
+  ALL_PRESET_THEME_IDS,
   BUILT_IN_FONTS,
   DEFAULT_EXPORT_POLISH,
   DEFAULT_LOCALIZATION,
   DEFAULT_OFFLINE_PROGRESS,
   DEFAULT_THEME_PRESETS,
   THEME_PRESET_LABELS,
+  addAllPresetThemes,
   calculateAgeFromDob,
   calculateOfflineProgress,
   createInitialRuntimeState,
@@ -48,7 +50,9 @@ import {
   getTodayIsoDate,
   isDarkGameTheme,
   isGlassTheme,
+  isPresetThemeSaved,
   resolveGameStageConfig,
+  togglePresetInGameThemes,
 } from '../engine/logic';
 import {
   type ProjectHealthIssue,
@@ -109,6 +113,7 @@ export function SystemsAndExport({
   const [newLangLabel, setNewLangLabel] = useState('');
   const [newLocKey, setNewLocKey] = useState('');
   const [newThemeName, setNewThemeName] = useState('');
+  const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [healthReport, setHealthReport] = useState<ProjectHealthReport | null>(null);
 
   const todayIso = getTodayIsoDate();
@@ -407,23 +412,9 @@ export function SystemsAndExport({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              {(
-                [
-                  ['light', 'Clean Light'],
-                  ['dark', 'Midnight Dark'],
-                  ['warm', 'Warm Paper'],
-                  ['cotton_candy', 'Cotton Candy'],
-                  ['velvet_gold', 'Velvet Noir & Gold'],
-                  ['cyberpunk_volt', 'Cyberpunk Volt'],
-                  ['dark_edge', 'Dark Edge'],
-                  ['twilight_amber', 'Twilight Amber'],
-                  ['glass_frost', 'Frosted Glass (Dark)'],
-                  ['glass_aurora', 'Aurora Glass (Light)'],
-                  ['sakura', 'Sakura Bloom'],
-                  ['sunset', 'Amber Sunset'],
-                ] as const
-              ).map(([presetId, label]) => {
+              {ALL_PRESET_THEME_IDS.map((presetId) => {
                 const preset = DEFAULT_THEME_PRESETS[presetId];
+                const label = THEME_PRESET_LABELS[presetId] || presetId;
                 return (
                   <button
                     key={presetId}
@@ -692,7 +683,7 @@ export function SystemsAndExport({
                   Multiple In-Game Color Themes ({savedGameThemes.length})
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Add multiple themes so players can switch palettes live in the Display (Aa) menu, Settings Reading Controls, or via Event Sheet actions.
+                  Add all {ALL_PRESET_THEME_IDS.length} built-in themes in one click (~2 KB export size) or pick only the specific themes you want players to switch in Display (Aa), Settings, or Events.
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -732,7 +723,155 @@ export function SystemsAndExport({
               </div>
             </div>
 
-            {savedGameThemes.length > 0 ? (
+            {(() => {
+              const savedPresetCount = ALL_PRESET_THEME_IDS.filter((id) =>
+                isPresetThemeSaved(savedGameThemes, id),
+              ).length;
+              const allPresetsAdded = savedPresetCount === ALL_PRESET_THEME_IDS.length;
+              return (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="add-all-themes-btn"
+                      disabled={allPresetsAdded}
+                      onClick={() =>
+                        onUpdateProject((p) => ({
+                          ...p,
+                          gameThemes: addAllPresetThemes(p.gameThemes),
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                        allPresetsAdded
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-default'
+                          : 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 cursor-pointer'
+                      }`}
+                    >
+                      {allPresetsAdded ? (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {allPresetsAdded
+                        ? `All ${ALL_PRESET_THEME_IDS.length} Themes Added`
+                        : `Add All ${ALL_PRESET_THEME_IDS.length} Themes`}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="toggle-pick-themes-btn"
+                      aria-expanded={themePickerOpen}
+                      onClick={() => setThemePickerOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                        themePickerOpen
+                          ? 'border-purple-500 bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                          : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+                      {themePickerOpen
+                        ? 'Hide Theme Picker'
+                        : `Pick Specific Themes (${savedPresetCount}/${ALL_PRESET_THEME_IDS.length})`}
+                    </button>
+
+                    {savedGameThemes.length === 0 && (
+                      <button
+                        type="button"
+                        data-testid="quick-add-theme-pack-btn"
+                        onClick={() =>
+                          onUpdateProject((p) => ({
+                            ...p,
+                            gameThemes: [
+                              { id: 'thm_dark', name: 'Midnight Dark', theme: { ...DEFAULT_THEME_PRESETS.dark } },
+                              { id: 'thm_light', name: 'Clean Light', theme: { ...DEFAULT_THEME_PRESETS.light } },
+                              { id: 'thm_dark_edge', name: 'Dark Edge', theme: { ...DEFAULT_THEME_PRESETS.dark_edge } },
+                              { id: 'thm_twilight', name: 'Twilight Amber', theme: { ...DEFAULT_THEME_PRESETS.twilight_amber } },
+                              { id: 'thm_cyber', name: 'Cyberpunk Volt', theme: { ...DEFAULT_THEME_PRESETS.cyberpunk_volt } },
+                            ],
+                          }))
+                        }
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        + 5-Theme Starter Pack
+                      </button>
+                    )}
+
+                    {savedGameThemes.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="clear-all-themes-btn"
+                        onClick={() =>
+                          onUpdateProject((p) => ({
+                            ...p,
+                            gameThemes: [],
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-500 hover:border-red-400/50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        Clear All
+                      </button>
+                    )}
+                  </div>
+
+                  {themePickerOpen && (
+                    <div
+                      data-testid="pick-themes-panel"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                        <span className="font-semibold">
+                          Click themes below to toggle them in or out of your game:
+                        </span>
+                        <span className="font-mono">
+                          {savedPresetCount}/{ALL_PRESET_THEME_IDS.length} selected
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {ALL_PRESET_THEME_IDS.map((presetId) => {
+                          const presetCfg = DEFAULT_THEME_PRESETS[presetId];
+                          const selected = isPresetThemeSaved(savedGameThemes, presetId);
+                          return (
+                            <button
+                              key={presetId}
+                              type="button"
+                              role="checkbox"
+                              aria-checked={selected}
+                              data-testid={`pick-theme-chip-${presetId}`}
+                              onClick={() =>
+                                onUpdateProject((p) => ({
+                                  ...p,
+                                  gameThemes: togglePresetInGameThemes(p.gameThemes, presetId),
+                                }))
+                              }
+                              className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                                selected
+                                  ? 'border-blue-500 bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                              }`}
+                            >
+                              <span
+                                className="h-4 w-4 rounded border border-black/15 dark:border-white/20 shrink-0"
+                                style={{
+                                  background: `linear-gradient(135deg, ${presetCfg.backgroundColor} 45%, ${presetCfg.surfaceColor} 45%, ${presetCfg.surfaceColor} 72%, ${presetCfg.accentColor} 72%)`,
+                                }}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate flex-1">{THEME_PRESET_LABELS[presetId]}</span>
+                              {selected && (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-blue-500" aria-hidden="true" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {savedGameThemes.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {savedGameThemes.map((entry) => {
                   const isDefault =
@@ -795,30 +934,6 @@ export function SystemsAndExport({
                     </div>
                   );
                 })}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span>Quick-add a starter theme pair:</span>
-                <button
-                  type="button"
-                  data-testid="quick-add-theme-pack-btn"
-                  onClick={() =>
-                    onUpdateProject((p) => ({
-                      ...p,
-                      gameThemes: [
-                        { id: 'thm_dark', name: 'Midnight Dark', theme: { ...DEFAULT_THEME_PRESETS.dark } },
-                        { id: 'thm_light', name: 'Clean Light', theme: { ...DEFAULT_THEME_PRESETS.light } },
-                        { id: 'thm_dark_edge', name: 'Dark Edge', theme: { ...DEFAULT_THEME_PRESETS.dark_edge } },
-                        { id: 'thm_twilight', name: 'Twilight Amber', theme: { ...DEFAULT_THEME_PRESETS.twilight_amber } },
-                        { id: 'thm_cyber', name: 'Cyberpunk Volt', theme: { ...DEFAULT_THEME_PRESETS.cyberpunk_volt } },
-                        { id: 'thm_velvet', name: 'Velvet Noir & Gold', theme: { ...DEFAULT_THEME_PRESETS.velvet_gold } },
-                      ],
-                    }))
-                  }
-                  className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  + Add 6-Theme Starter Pack (Dark, Light, Dark Edge, Twilight Amber, Volt, Gold)
-                </button>
               </div>
             )}
           </div>

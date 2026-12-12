@@ -262,7 +262,7 @@ function createIdleClickerTemplate(): GameProject {
     achievements: [],
     dialogueScripts: [],
     exportPolish: { ...DEFAULT_EXPORT_POLISH },
-    theme: { ...DEFAULT_THEME_PRESETS.neon },
+    theme: { ...DEFAULT_THEME_PRESETS.cyberpunk_volt },
     globalEvents: [
       {
         id: 'idle_gev_tick',
@@ -714,7 +714,7 @@ function createCardCollectorTemplate(): GameProject {
     ],
     dialogueScripts: [],
     exportPolish: { ...DEFAULT_EXPORT_POLISH },
-    theme: { ...DEFAULT_THEME_PRESETS.velvet_gold },
+    theme: { ...DEFAULT_THEME_PRESETS.twilight_amber },
     globalEvents: [],
     prefabs: [],
     scenes: [

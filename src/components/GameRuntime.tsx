@@ -120,6 +120,7 @@ import {
   deleteSaveSlot,
   exportSaveSlotsJson,
   importSaveSlotsJson,
+  loadAutoSaveSlot,
   loadPlaytestCheckpoints,
   loadSaveSlots,
   savePlaytestCheckpoint,
@@ -935,6 +936,42 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       if (res.autoSave) {
         writeAutoSaveSlot(res.nextState, project);
+      }
+
+      if (res.loadSlotId) {
+        const slot = loadSaveSlots(project)[res.loadSlotId - 1];
+        if (slot?.state) {
+          const loadedState = JSON.parse(JSON.stringify(slot.state)) as GameRuntimeState;
+          loadedState.activeTabs = loadedState.activeTabs ?? {};
+          loadedState.openModals = loadedState.openModals ?? {};
+          if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
+            loadedState.currentSceneId = res.loadAfterSceneId;
+          }
+          lastSceneEnteredRef.current = null;
+          setLocalInputValues({});
+          stateRef.current = loadedState;
+          setState(loadedState);
+          setNotice(`Loaded Save Slot ${res.loadSlotId} (${slot.title}).`);
+        } else {
+          setNotice(`No saved game in Slot ${res.loadSlotId}.`);
+        }
+      } else if (res.loadAutoSave) {
+        const autoSlot = loadAutoSaveSlot(project);
+        if (autoSlot?.state) {
+          const loadedState = JSON.parse(JSON.stringify(autoSlot.state)) as GameRuntimeState;
+          loadedState.activeTabs = loadedState.activeTabs ?? {};
+          loadedState.openModals = loadedState.openModals ?? {};
+          if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
+            loadedState.currentSceneId = res.loadAfterSceneId;
+          }
+          lastSceneEnteredRef.current = null;
+          setLocalInputValues({});
+          stateRef.current = loadedState;
+          setState(loadedState);
+          setNotice('Loaded Auto-Save.');
+        } else {
+          setNotice('No auto-save data found.');
+        }
       }
 
       for (const cont of res.delayedContinuations) {
@@ -1958,7 +1995,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       } else if (p.statFormat === 'number' && Number.isFinite(numVal)) {
         displayVal = numVal.toLocaleString('en-US');
       }
-      const subtext = p.statSubtext ? resolveTemplateString(p.statSubtext, state, project) : '';
+      const rawSubtext = p.statSubtext ? resolveTemplateString(p.statSubtext, state, project) : '';
+      const showSubtext = p.showStatSubtext !== false && Boolean(rawSubtext.trim());
+      const rawLabel =
+        p.fieldLabel !== undefined ? resolveTemplateString(p.fieldLabel, state, project) : widget.name;
+      const showLabel = p.showStatLabel !== false && Boolean(rawLabel.trim());
 
       return (
         <div
@@ -1973,13 +2014,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           }}
           className={`w-full rounded-xl border px-4 py-3.5 ${animClass}`}
         >
-          <div className="text-xs font-semibold uppercase tracking-wide opacity-65">
-            {p.fieldLabel || widget.name}
-          </div>
-          <div className="mt-1 text-2xl font-bold tabular-nums tracking-tight">
+          {showLabel && (
+            <div className="text-xs font-semibold uppercase tracking-wide opacity-65">
+              {rawLabel}
+            </div>
+          )}
+          <div className={`${showLabel ? 'mt-1 ' : ''}text-2xl font-bold tabular-nums tracking-tight`}>
             {displayVal}
           </div>
-          {subtext && <div className="mt-0.5 text-xs opacity-65">{subtext}</div>}
+          {showSubtext && <div className="mt-0.5 text-xs opacity-65">{rawSubtext}</div>}
         </div>
       );
     }

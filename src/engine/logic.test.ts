@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDefaultProject } from './defaultProject';
 import {
+  addAllPresetThemes,
   advanceCalendarDay,
+  ALL_PRESET_THEME_IDS,
   applyActionNumericLimits,
   applyBackgroundOpacity,
   applyOfflineProgressToState,
@@ -70,6 +72,7 @@ import {
   isDarkGameTheme,
   isDynamicCardLayoutExpr,
   isGlassTheme,
+  isPresetThemeSaved,
   isUnlockableItemUnlocked,
   isValidCardLayoutPreset,
   toHtmlDateInputValue,
@@ -111,6 +114,7 @@ import {
   sortArrayRecords,
   THEME_PRESET_LABELS,
   toggleItemDetailField,
+  togglePresetInGameThemes,
   buildImageDirectionalFadeCss,
   getDataListAlignLayout,
   formatDataTableCellValue,
@@ -1138,14 +1142,12 @@ test('new color theme presets, copyEventToTarget, duplicateDialogueScriptWithNew
     'light',
     'dark',
     'warm',
-    'neon',
-    'forest',
-    'ocean',
-    'sakura',
-    'sunset',
     'cotton_candy',
-    'velvet_gold',
     'cyberpunk_volt',
+    'glass_frost',
+    'glass_aurora',
+    'dark_edge',
+    'twilight_amber',
   ] as const) {
     const preset = DEFAULT_THEME_PRESETS[id];
     assert.ok(preset, `missing preset ${id}`);
@@ -1360,7 +1362,7 @@ test('Portrait RPG Clicker & Card Collector templates configure expected gamepla
   assert.ok(rpgHtml.includes('if (true) { try { if (navigator.vibrate) navigator.vibrate(14);'));
 
   const cards = createProjectFromTemplate('card_collector');
-  assert.equal(cards.theme?.preset, 'velvet_gold');
+  assert.equal(cards.theme?.preset, 'twilight_amber');
   assert.ok(Array.isArray(cards.data.arrays.myDeck));
   assert.ok(
     cards.scenes.some((s) =>
@@ -1427,9 +1429,9 @@ test('Inter & Space Grotesk built-in fonts, auto-contrast Cyberpunk Volt button 
   assert.ok(fontValues.includes('Inter'));
   assert.ok(fontValues.includes('Space Grotesk'));
 
-  // Bright accents like Cyberpunk Volt lime (#d9ff00) & Velvet Gold (#eab308) get crisp dark text
+  // Bright accents like Cyberpunk Volt lime (#d9ff00) & Twilight Amber (#F6B17A) get crisp dark text
   assert.equal(getContrastTextColor(DEFAULT_THEME_PRESETS.cyberpunk_volt.accentColor), '#0f172a');
-  assert.equal(getContrastTextColor(DEFAULT_THEME_PRESETS.velvet_gold.accentColor), '#0f172a');
+  assert.equal(getContrastTextColor(DEFAULT_THEME_PRESETS.twilight_amber.accentColor), '#0f172a');
   assert.equal(getContrastTextColor(DEFAULT_THEME_PRESETS.light.accentColor), '#ffffff');
   assert.equal(isDarkGameTheme(DEFAULT_THEME_PRESETS.cyberpunk_volt), true);
   assert.equal(isDarkGameTheme(DEFAULT_THEME_PRESETS.light), false);
@@ -4550,11 +4552,9 @@ test('v2.35: Slim non-overlapping scrollbar, compact HBox-aligned Dropdown, them
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 5. v2.35 changelog remains documented in latest 3 updates
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.ok(latestEn.some((e) => e.version === '2.35.0' && e.title.includes('Dropdown')));
-  assert.ok(latestId.some((e) => e.version === '2.35.0' && e.title.includes('Dropdown')));
+  // 5. v2.35 changelog remains documented in EN & ID
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.35.0' && e.title.includes('Dropdown')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.35.0' && (e.titleId ?? '').includes('Dropdown')));
 });
 
 test('v2.36: Mobile UI & Font Zoom slider, variable-driven Card Layout Style across Data List / Item Grid / Events, HTML5 export & changelog', () => {
@@ -4686,11 +4686,11 @@ test('v2.36: Mobile UI & Font Zoom slider, variable-driven Card Layout Style acr
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 5. v2.36 changelog remains documented in latest 3 updates
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.ok(latestEn.some((e) => e.version === '2.36.0' && e.title.includes('Slider')));
-  assert.ok(latestId.some((e) => e.version === '2.36.0' && e.title.includes('Slider')));
+  // 5. v2.36 changelog entry exists in EN & ID history
+  const v236Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.36.0');
+  assert.ok(v236Entry);
+  assert.ok(v236Entry.title.includes('Slider'));
+  assert.ok(v236Entry.titleId?.includes('Slider'));
 });
 
 test('v2.37: Scroll Box 1100px maxHeight ceiling, optional maxWidth across vertical & horizontal boxes, HTML5 export & changelog', () => {
@@ -4745,13 +4745,215 @@ test('v2.37: Scroll Box 1100px maxHeight ceiling, optional maxWidth across verti
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 3. Engine bumped to v2.37 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.37.0');
+  // 3. v2.37 changelog entry exists in EN & ID history
+  const v237Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.37.0');
+  assert.ok(v237Entry);
+  assert.ok(v237Entry.title.includes('1100px'));
+  assert.ok(v237Entry.titleId?.includes('Max Width'));
+});
+
+test('v2.38: One-click Add All Themes, selective Toggle Theme Picker, scrollable export theme modal & changelog', () => {
+  // 1. ALL_PRESET_THEME_IDS contains all curated built-in presets (9 after v2.40 cleanup)
+  assert.equal(ALL_PRESET_THEME_IDS.length, 9);
+
+  // 2. User can selectively toggle only a few desired themes
+  let themes = togglePresetInGameThemes(undefined, 'dark');
+  themes = togglePresetInGameThemes(themes, 'cotton_candy');
+  assert.equal(themes.length, 2);
+  assert.equal(isPresetThemeSaved(themes, 'dark'), true);
+  assert.equal(isPresetThemeSaved(themes, 'cotton_candy'), true);
+  assert.equal(isPresetThemeSaved(themes, 'cyberpunk_volt'), false);
+
+  // Toggling an existing theme removes it cleanly
+  themes = togglePresetInGameThemes(themes, 'dark');
+  assert.equal(themes.length, 1);
+  assert.equal(isPresetThemeSaved(themes, 'dark'), false);
+
+  // 3. Adding all themes preserves custom themes & avoids duplicating already-saved presets (even legacy starter IDs)
+  const customAndLegacy = [
+    {
+      id: 'thm_custom_studio',
+      name: 'My Custom Brand',
+      theme: {
+        preset: 'dark' as const,
+        accentColor: '#ff007f',
+        backgroundColor: '#12030e',
+        surfaceColor: '#23081c',
+        textColor: '#ffffff',
+        borderRadius: 'pill' as const,
+      },
+    },
+    {
+      id: 'thm_twilight',
+      name: 'Twilight Amber',
+      theme: { ...DEFAULT_THEME_PRESETS.twilight_amber },
+    },
+  ];
+  assert.equal(isPresetThemeSaved(customAndLegacy, 'twilight_amber'), true);
+  assert.equal(isPresetThemeSaved(customAndLegacy, 'dark'), false);
+
+  const mergedAll = addAllPresetThemes(customAndLegacy);
+  // 1 custom + 9 built-in presets (including legacy thm_twilight without duplicating twilight_amber)
+  assert.equal(mergedAll.length, 10);
+  assert.ok(mergedAll.some((t) => t.id === 'thm_custom_studio'));
+  for (const presetId of ALL_PRESET_THEME_IDS) {
+    assert.equal(isPresetThemeSaved(mergedAll, presetId), true);
+  }
+  // Idempotent if called again
+  assert.equal(addAllPresetThemes(mergedAll).length, 10);
+
+  // 4. Standalone HTML5 export embeds all 9 themes cleanly with scrollable modal container
+  const project = createDefaultProject();
+  project.gameThemes = addAllPresetThemes(undefined);
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('max-height: 88vh;'));
+  assert.ok(html.includes('padding:16px;overflow-y:auto;'));
+  assert.ok(html.includes('Twilight Amber'));
+  assert.ok(html.includes('Cotton Candy'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 5. v2.38 changelog entry exists in EN & ID history
+  const v238Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.38.0');
+  assert.ok(v238Entry);
+  assert.ok(v238Entry.title.includes('15 Themes'));
+  assert.ok(v238Entry.titleId?.includes('15 Theme'));
+});
+
+test('v2.39: Historical changelog entry remains localized in EN & ID', () => {
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.37.0');
-  assert.ok(latestEn[0].title.includes('1100px'));
-  assert.ok(latestId[0].title.includes('Max Width'));
+  assert.ok(latestEn.some((e) => e.version === '2.39.0'));
+  assert.ok(latestId.some((e) => e.version === '2.39.0'));
 });
+
+test('v2.40: Permanently removes 6 legacy themes (neon, forest, ocean, velvet_gold, sunset, sakura) across engine, studio & HTML5 export', () => {
+  const removedIds = ['neon', 'forest', 'ocean', 'velvet_gold', 'sunset', 'sakura'] as const;
+  assert.equal(ALL_PRESET_THEME_IDS.length, 9);
+
+  for (const deadId of removedIds) {
+    assert.equal(ALL_PRESET_THEME_IDS.includes(deadId as never), false);
+    assert.equal(deadId in DEFAULT_THEME_PRESETS, false);
+    assert.equal(deadId in THEME_PRESET_LABELS, false);
+  }
+
+  // Remaining 9 themes all exist cleanly with labels & presets
+  for (const presetId of ALL_PRESET_THEME_IDS) {
+    assert.ok(DEFAULT_THEME_PRESETS[presetId]);
+    assert.ok(THEME_PRESET_LABELS[presetId]);
+  }
+
+  // Velvet Noir & Gold removed from Studio Themes too
+  assert.equal(STUDIO_THEMES.some((t) => (t.id as string) === 'velvet_gold'), false);
+  assert.equal(isValidStudioThemeId('velvet_gold'), false);
+  assert.equal(STUDIO_THEMES.length, 7);
+
+  // Standalone HTML5 export does not include removed PRESET_THEMES entries
+  const project = createDefaultProject();
+  project.gameThemes = addAllPresetThemes(undefined);
+  const html = generateStandaloneHtml(project);
+  for (const deadId of removedIds) {
+    assert.equal(html.includes(`preset:'${deadId}'`), false, `HTML export still had ${deadId}`);
+  }
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // v2.40 changelog remains documented in latest 3 updates with localized EN & ID changelog
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.ok(latestEn.some((e) => e.version === '2.40.0' && e.title.includes('Removed 6')));
+  assert.ok(latestId.some((e) => e.version === '2.40.0' && e.title.includes('Hapus Total 6')));
+});
+
+test('v2.41: Hideable Stat Counter label/subtext (Live Balance), Event Sheet Load Game actions (load_slot & load_auto_save), HTML5 export & changelog', () => {
+  const project = createDefaultProject();
+  const state = createInitialRuntimeState(project);
+
+  // 1. Event Sheet load_slot returns loadSlotId + optional loadAfterSceneId cleanly
+  const loadSlotRes = executeEventActions(
+    [{ id: 'a_load_2', type: 'load_slot', slotId: 2, targetSceneId: 'scene_home' }],
+    state,
+    project,
+    [],
+  );
+  assert.equal(loadSlotRes.loadSlotId, 2);
+  assert.equal(loadSlotRes.loadAutoSave, false);
+  assert.equal(loadSlotRes.loadAfterSceneId, 'scene_home');
+
+  // Out-of-bounds slot clamps cleanly to 1..6
+  const clampedLoadRes = executeEventActions(
+    [{ id: 'a_load_99', type: 'load_slot', slotId: 99 }],
+    state,
+    project,
+    [],
+  );
+  assert.equal(clampedLoadRes.loadSlotId, 6);
+  assert.equal(clampedLoadRes.loadAfterSceneId, undefined);
+
+  // 2. Event Sheet load_auto_save returns loadAutoSave + optional targetSceneId cleanly
+  const loadAutoRes = executeEventActions(
+    [{ id: 'a_load_auto', type: 'load_auto_save', targetSceneId: 'scene_home' }],
+    state,
+    project,
+    [],
+  );
+  assert.equal(loadAutoRes.loadAutoSave, true);
+  assert.equal(loadAutoRes.loadSlotId, undefined);
+  assert.equal(loadAutoRes.loadAfterSceneId, 'scene_home');
+
+  // 3. triggerAllEvents propagates loadSlotId and loadAutoSave cleanly
+  const loadEvents: GameEvent[] = [
+    {
+      id: 'ev_load_btn',
+      name: 'Load Slot 3',
+      enabled: true,
+      trigger: { type: 'on_widget_click', widgetId: 'btn_load_game' },
+      conditions: [],
+      actions: [{ id: 'a_ls3', type: 'load_slot', slotId: 3 }],
+    },
+  ];
+  const trigRes = triggerAllEvents(
+    loadEvents,
+    [],
+    'on_widget_click',
+    { widgetId: 'btn_load_game' },
+    state,
+    project,
+  );
+  assert.equal(trigRes.loadSlotId, 3);
+
+  // 4. Stat Counter with hidden label & hidden subtext + Event Sheet Load actions export cleanly in HTML5
+  project.scenes[0].widgets.push({
+    id: 'w_stat_hidden',
+    type: 'stat_counter',
+    name: 'Hidden Label Counter',
+    props: {
+      fieldLabel: 'Stat',
+      valueExpr: '{{variables.money}}',
+      statFormat: 'money',
+      statSubtext: 'Live balance',
+      showStatLabel: false,
+      showStatSubtext: false,
+    },
+  });
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('p.showStatLabel !== false'));
+  assert.ok(html.includes('p.showStatSubtext !== false'));
+  assert.ok(html.includes("if (a.type === 'load_slot')"));
+  assert.ok(html.includes("if (a.type === 'load_auto_save')"));
+  assert.ok(html.includes('"showStatLabel":false'));
+  assert.ok(html.includes('"showStatSubtext":false'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 5. Engine bumped to v2.41 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.41.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.41.0');
+  assert.ok(latestEn[0].title.includes('Stat Counter'));
+  assert.ok(latestId[0].title.includes('Stat Counter'));
+});
+
 
 

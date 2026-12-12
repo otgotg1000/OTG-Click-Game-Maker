@@ -1,7 +1,7 @@
-export const ENGINE_VERSION = '2.37.0';
-export const ENGINE_SHORT_VERSION = 'v2.37';
+export const ENGINE_VERSION = '2.41.0';
+export const ENGINE_SHORT_VERSION = 'v2.41';
 export const ENGINE_RELEASE_SUMMARY =
-  'Scroll Box 1100px Max Height & Max Width Option';
+  'Hideable Stat Counter Label & Subtext + Event Sheet Load Game Actions';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -107,6 +107,58 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.41.0',
+    shortVersion: 'v2.41',
+    title: 'Hideable Stat Counter Label/Subtext & Event Sheet Load Game Actions',
+    titleId: 'Sembunyikan Label/Subtext Stat Counter & Action Load Game di Event Sheet',
+    highlights: [
+      'Stat Counter Visibility Controls: added "Show Metric Label" and "Show Subtext (Live Balance)" toggles (plus an editable Subtext input and blank-to-hide behavior) across the Inspector, Canvas preview, Playtest, and HTML5 export.',
+      'Event Sheet Load Game Actions: added "Load Game from Slot" (Slots 1–6) and "Load Auto-Save Game (Silent Slot)" actions with optional post-load scene routing directly alongside Save Game actions.',
+    ],
+    highlightsId: [
+      'Sembunyikan Label & Teks "Live Balance" di Stat Counter: menambah toggle "Show Metric Label" dan "Show Subtext (Live Balance)" serta kolom edit Subtext (mengosongkan atau mematikan centang akan menyembunyikannya sepenuhnya di Canvas, Playtest, dan Export HTML5).',
+      'Action Load Game di Event Sheet: menambahkan action "Load Game from Slot" (Slot 1–6) dan "Load Auto-Save Game (Silent Slot)" lengkap dengan opsi pindah scene setelah load langsung di bawah action Save Game.',
+    ],
+  },
+  {
+    version: '2.40.0',
+    shortVersion: 'v2.40',
+    title: 'Removed 6 Legacy Themes Completely (9 Curated Themes Remaining)',
+    titleId: 'Hapus Total 6 Theme Lama (Tersisa 9 Theme Pilihan)',
+    highlights: [
+      'Permanent Theme Cleanup: completely removed Neon Cyan, Forest Emerald, Deep Ocean, Velvet Noir & Gold, Amber Sunset, and Sakura Bloom from Systems, Multiple In-Game Color Themes, Event Sheet actions, Starter Templates, Studio UI Theme switcher, and HTML5 exports.',
+    ],
+    highlightsId: [
+      'Pembersihan Theme Permanen: menghapus sepenuhnya Neon Cyan, Forest Emerald, Deep Ocean, Velvet Noir & Gold, Amber Sunset, dan Sakura Bloom dari tab Systems, Multiple In-Game Color Themes, Event Sheet, Starter Template, tema Studio, hingga hasil export HTML5—kini tersisa 9 theme inti yang bersih.',
+    ],
+  },
+  {
+    version: '2.39.0',
+    shortVersion: 'v2.39',
+    title: 'Show All 15 Built-In Theme Presets in Systems',
+    titleId: 'Tampilkan Seluruh 15 Preset Theme di Tab Systems',
+    highlights: [
+      'All 15 Color Themes Visible in Systems: added Neon Cyan, Forest Emerald, and Deep Ocean directly to the Game Theme & Visual Palette Customizer preset bar so all 15 built-in themes match Multiple In-Game Color Themes.',
+    ],
+    highlightsId: [
+      'Seluruh 15 Theme Bawaan Muncul di Systems: menambahkan tombol preset Neon Cyan, Forest Emerald, dan Deep Ocean ke deretan Game Theme & Visual Palette Customizer sehingga cocok dengan daftar 15 theme di Multiple In-Game Color Themes.',
+    ],
+  },
+  {
+    version: '2.38.0',
+    shortVersion: 'v2.38',
+    title: 'One-Click Add All 15 Themes & Selective Theme Picker',
+    titleId: 'Tombol Tambah Semua 15 Theme Sekaligus & Pilihan Theme Satuan',
+    highlights: [
+      'Add All 15 Themes in One Click: added an "Add All 15 Themes" button under Multiple In-Game Color Themes (only ~3 KB raw / ~0.6 KB zipped) without overwriting your custom themes.',
+      'Selective Multi-Theme Picker: added a "Pick Specific Themes" grid so you can toggle just the exact themes you want on or off individually, plus Clear All.',
+    ],
+    highlightsId: [
+      'Tambah Semua 15 Theme Sekaligus: tombol "+ Add All 15 Themes" di bagian Multiple In-Game Color Themes menambah seluruh theme bawaan dalam 1 klik (hanya ~3 KB / ~0,6 KB saat ZIP) tanpa menimpa theme custom Anda.',
+      'Pilih Theme Tertentu Secara Bebas: tersedia panel "Pick Specific Themes" agar Anda tetap bisa mencentang/memilih beberapa theme tertentu saja sesuai keinginan, lengkap dengan tombol Clear All.',
+    ],
+  },
   {
     version: '2.37.0',
     shortVersion: 'v2.37',

@@ -268,7 +268,7 @@ export function computeSceneFlowGraph(project: GameProject): {
     for (const ev of scene.events) {
       const allActions = [...ev.actions, ...(ev.elseActions ?? [])];
       for (const act of allActions) {
-        if ((act.type === 'go_to_scene' || act.type === 'reset_game') && act.targetSceneId) {
+        if ((act.type === 'go_to_scene' || act.type === 'reset_game' || act.type === 'load_slot' || act.type === 'load_auto_save') && act.targetSceneId) {
           addEdge(scene.id, act.targetSceneId, ev.name);
         }
       }

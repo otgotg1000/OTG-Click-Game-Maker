@@ -286,7 +286,7 @@ export function generateStandaloneHtml(project: GameProject): string {
   .tab-btn { cursor: pointer; border: none; border-bottom: 2px solid transparent; background: transparent; padding: calc(8px * var(--sc-font-scale, 1)) calc(14px * var(--sc-font-scale, 1)); font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; color: var(--sc-text, #64748b); opacity: 0.72; font-family: inherit; }
   .tab-btn.active { border-bottom-color: var(--sc-accent, #2563eb); color: var(--sc-accent, #1d4ed8); opacity: 1; background: var(--sc-surface, #fff); border-radius: 6px 6px 0 0; }
   .modal-backdrop { position: fixed; inset: 0; width: 100vw; height: 100vh; background: rgba(2,6,23,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999; }
-  .modal-card { width: 100%; max-width: 520px; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: 14px; border: 1px solid var(--sc-border, #e2e8f0); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
+  .modal-card { width: 100%; max-width: 520px; max-height: 88vh; display: flex; flex-direction: column; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: 14px; border: 1px solid var(--sc-border, #e2e8f0); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
   .modal-head { padding: 12px 16px; border-bottom: 1px solid var(--sc-border, #e2e8f0); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: calc(14px * var(--sc-font-scale, 1)); }
   .dialogue-box { border: 1px solid var(--sc-border, #e2e8f0); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: var(--sc-radius, 12px); padding: 16px; cursor: pointer; }
   .dialogue-speaker { font-size: calc(12px * var(--sc-font-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sc-accent, #1d4ed8); margin-bottom: 6px; }
@@ -606,13 +606,7 @@ ${
     light: { preset:'light', accentColor:'#2563eb', backgroundColor:'#f1f5f9', surfaceColor:'#ffffff', textColor:'#0f172a', borderRadius:'rounded' },
     dark: { preset:'dark', accentColor:'#3b82f6', backgroundColor:'#0f172a', surfaceColor:'#1e293b', textColor:'#f8fafc', borderRadius:'rounded' },
     warm: { preset:'warm', accentColor:'#b45309', backgroundColor:'#f5f0e6', surfaceColor:'#fffdf9', textColor:'#292524', borderRadius:'rounded' },
-    neon: { preset:'neon', accentColor:'#06b6d4', backgroundColor:'#090d1a', surfaceColor:'#131b2e', textColor:'#e2e8f0', borderRadius:'sharp' },
-    forest: { preset:'forest', accentColor:'#10b981', backgroundColor:'#071712', surfaceColor:'#102820', textColor:'#ecfdf5', borderRadius:'rounded' },
-    ocean: { preset:'ocean', accentColor:'#38bdf8', backgroundColor:'#061526', surfaceColor:'#0f2540', textColor:'#f0f9ff', borderRadius:'rounded' },
-    sakura: { preset:'sakura', accentColor:'#e11d48', backgroundColor:'#fdf2f4', surfaceColor:'#ffffff', textColor:'#31121c', borderRadius:'pill' },
-    sunset: { preset:'sunset', accentColor:'#f97316', backgroundColor:'#1c120d', surfaceColor:'#2d1d15', textColor:'#fff7ed', borderRadius:'rounded' },
     cotton_candy: { preset:'cotton_candy', accentColor:'#db2777', backgroundColor:'#fdf2f8', surfaceColor:'#ffffff', textColor:'#2e1042', borderRadius:'pill' },
-    velvet_gold: { preset:'velvet_gold', accentColor:'#eab308', backgroundColor:'#0a0908', surfaceColor:'#1a1714', textColor:'#fef9c3', borderRadius:'rounded' },
     cyberpunk_volt: { preset:'cyberpunk_volt', accentColor:'#d9ff00', backgroundColor:'#070812', surfaceColor:'#13162b', textColor:'#f8fafc', borderRadius:'sharp' },
     glass_frost: { preset:'glass_frost', accentColor:'#38bdf8', backgroundColor:'#070d1f', surfaceColor:'#16233d', textColor:'#f1f5f9', borderRadius:'rounded', glassmorphism:true, glassBlurPx:18 },
     glass_aurora: { preset:'glass_aurora', accentColor:'#2563eb', backgroundColor:'#dcecff', surfaceColor:'#ffffff', textColor:'#0f172a', borderRadius:'rounded', glassmorphism:true, glassBlurPx:16 },
@@ -658,7 +652,7 @@ ${
     }
     THEME = resolved;
     const bgLum = hexLuminance(THEME.backgroundColor);
-    IS_DARK_THEME = bgLum !== null ? bgLum < 0.35 : (THEME.preset === 'dark' || THEME.preset === 'neon' || THEME.preset === 'velvet_gold' || THEME.preset === 'cyberpunk_volt' || THEME.preset === 'glass_frost' || THEME.preset === 'dark_edge' || THEME.preset === 'twilight_amber');
+    IS_DARK_THEME = bgLum !== null ? bgLum < 0.35 : (THEME.preset === 'dark' || THEME.preset === 'cyberpunk_volt' || THEME.preset === 'glass_frost' || THEME.preset === 'dark_edge' || THEME.preset === 'twilight_amber');
     IS_GLASS_THEME = Boolean(THEME.glassmorphism || THEME.preset === 'glass_frost' || THEME.preset === 'glass_aurora');
     GLASS_BLUR_PX = Math.max(4, Math.min(32, Number(THEME.glassBlurPx || 16)));
     THEME_RADIUS = THEME.borderRadius === 'sharp' ? '4px' : THEME.borderRadius === 'pill' ? '18px' : '12px';
@@ -1404,6 +1398,30 @@ ${
       if (a.type === 'auto_save') {
         try { localStorage.setItem(SAVE_KEY + '_auto', JSON.stringify({ title: PROJECT.title, state: state, savedAtIso: new Date().toISOString() })); } catch(e){}
       }
+      if (a.type === 'load_slot') {
+        const sid = Math.max(1, Math.min(6, Number(a.slotId || 1) || 1));
+        const s = loadSlots()[sid - 1];
+        if (s && s.state) {
+          state = Object.assign({ activeTabs: {}, openModals: {} }, JSON.parse(JSON.stringify(s.state)));
+          if (a.targetSceneId && (PROJECT.scenes || []).some(sc => sc.id === a.targetSceneId)) state.currentSceneId = a.targetSceneId;
+          lastSceneId = null;
+          notice = 'Loaded Save Slot ' + sid + '.';
+        } else {
+          notice = 'No saved game in Slot ' + sid + '.';
+        }
+      }
+      if (a.type === 'load_auto_save') {
+        let s = null;
+        try { const raw = localStorage.getItem(SAVE_KEY + '_auto'); if (raw) s = JSON.parse(raw); } catch(e){}
+        if (s && s.state) {
+          state = Object.assign({ activeTabs: {}, openModals: {} }, JSON.parse(JSON.stringify(s.state)));
+          if (a.targetSceneId && (PROJECT.scenes || []).some(sc => sc.id === a.targetSceneId)) state.currentSceneId = a.targetSceneId;
+          lastSceneId = null;
+          notice = 'Loaded Auto-Save.';
+        } else {
+          notice = 'No auto-save data found.';
+        }
+      }
       if (a.type === 'reset_game') {
         state = freshState(); lastSceneId = null; notice = 'Game reset.';
       }
@@ -1976,7 +1994,10 @@ ${
       const raw = tpl(p.valueExpr || '0');
       const num = Number(raw);
       const val = p.statFormat === 'money' && Number.isFinite(num) ? formatMoney(num) : p.statFormat === 'number' && Number.isFinite(num) ? num.toLocaleString('en-US') : raw;
-      return '<div class="stat-counter'+anim+'" style="background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'" data-hover-widget="'+w.id+'"'+pfAttr+'><div class="stat-label">'+esc(p.fieldLabel||w.name)+'</div><div class="stat-val" style="color:inherit;">'+esc(val)+'</div>'+(p.statSubtext?'<div style="font-size:12px;opacity:0.7;margin-top:2px;">'+esc(tpl(p.statSubtext))+'</div>':'')+'</div>';
+      const lblTxt = p.fieldLabel !== undefined ? tpl(p.fieldLabel) : w.name;
+      const showLbl = p.showStatLabel !== false && String(lblTxt).trim() !== '';
+      const subTxt = (p.showStatSubtext !== false && p.statSubtext) ? tpl(p.statSubtext) : '';
+      return '<div class="stat-counter'+anim+'" style="background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'" data-hover-widget="'+w.id+'"'+pfAttr+'>'+(showLbl?'<div class="stat-label">'+esc(lblTxt)+'</div>':'')+'<div class="stat-val" style="color:inherit;">'+esc(val)+'</div>'+(subTxt && String(subTxt).trim()?'<div style="font-size:12px;opacity:0.7;margin-top:2px;">'+esc(subTxt)+'</div>':'')+'</div>';
     }
     if (w.type === 'button') {
       const isPrimary = !p.buttonVariant || p.buttonVariant === 'primary';
@@ -3074,7 +3095,7 @@ ${
     const toastHtml = toasts.length ? '<div class="toast-stack">'+toasts.map(t=>'<div class="toast-card sc-anim-slide"><div style="font-size:13px;font-weight:700;">'+esc(t.title)+'</div>'+(t.subtitle?'<div style="font-size:11px;color:#cbd5e1;margin-top:3px;">'+esc(t.subtitle)+'</div>':'')+'</div>').join('')+'</div>' : '';
     const flashHtml = activeFlash ? '<div class="sc-flash-overlay" style="background:'+esc(activeFlash.color)+';animation-duration:'+activeFlash.durationMs+'ms;"></div>' : '';
     const historyModalHtml = historyOpen ? '<div class="modal-backdrop"><div class="modal-card sc-anim-pop"><div class="modal-head"><span>Dialogue &amp; Activity History</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-toggle-history="1">Close</button></div><div style="max-height:420px;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px;">'+((state.historyLog||[]).length ? (state.historyLog||[]).slice().reverse().map(e => '<div style="border-bottom:1px solid '+(IS_DARK_THEME?'#1e293b':'#f1f5f9')+';padding-bottom:8px;"><div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:'+THEME.accentColor+';"><span>'+esc(e.speaker || e.kind)+'</span><span style="opacity:0.6;font-weight:400;">'+esc(e.timestamp)+'</span></div><div style="font-size:13px;margin-top:2px;">'+esc(e.text)+'</div></div>').join('') : '<p style="font-size:13px;opacity:0.7;">No conversation or activity history yet.</p>')+'</div></div></div>' : '';
-    const a11yModalHtml = a11yOpen ? '<div class="modal-backdrop" id="sc-a11y-modal"><div class="modal-card sc-anim-pop"><div class="modal-head"><span>Reading &amp; Accessibility</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-toggle-a11y="1">Close</button></div><div style="padding:16px;">'+renderReadingControlsHtml(false)+'</div></div></div>' : '';
+    const a11yModalHtml = a11yOpen ? '<div class="modal-backdrop" id="sc-a11y-modal"><div class="modal-card sc-anim-pop"><div class="modal-head"><span>Reading &amp; Accessibility</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-toggle-a11y="1">Close</button></div><div style="padding:16px;overflow-y:auto;">'+renderReadingControlsHtml(false)+'</div></div></div>' : '';
     const lightboxModalHtml = lightboxItem ? '<div class="modal-backdrop" data-cg-close="1"><div class="modal-card sc-anim-pop" style="max-width:760px;" onclick="event.stopPropagation()"><div class="modal-head"><span>'+esc(lightboxItem.title)+'</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-cg-close="1">Close</button></div>'+(lightboxItem.imageUrl?'<img src="'+lightboxItem.imageUrl+'" alt="'+esc(lightboxItem.title)+'" style="width:100%;max-height:70vh;object-fit:contain;background:#020617;display:block;"/>':'')+(lightboxItem.caption?'<div style="padding:12px 16px;font-size:13px;opacity:0.85;">'+esc(lightboxItem.caption)+'</div>':'')+'</div></div>' : '';
 
     // Collect full-screen image underlays and open scene modals

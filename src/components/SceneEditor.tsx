@@ -1425,13 +1425,17 @@ export function SceneEditor({
       }
 
       if (w.type === 'stat_counter') {
+        const showLabel = p.showStatLabel !== false && (p.fieldLabel === undefined || p.fieldLabel.trim() !== '');
+        const showSubtext = p.showStatSubtext !== false && Boolean(p.statSubtext?.trim());
         return (
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5" style={customStyle}>
-            <div className="text-[11px] font-medium opacity-70">{p.fieldLabel || 'Stat'}</div>
-            <div className="text-lg font-bold font-mono tabular-nums mt-0.5">
+            {showLabel && (
+              <div className="text-[11px] font-medium opacity-70">{p.fieldLabel ?? 'Stat'}</div>
+            )}
+            <div className={`${showLabel ? 'mt-0.5 ' : ''}text-lg font-bold font-mono tabular-nums`}>
               {p.valueExpr || '0'}
             </div>
-            {p.statSubtext && <div className="text-[11px] opacity-65">{p.statSubtext}</div>}
+            {showSubtext && <div className="text-[11px] opacity-65">{p.statSubtext}</div>}
           </div>
         );
       }
@@ -5066,19 +5070,75 @@ export function SceneEditor({
                 {selectedWidget.type === 'stat_counter' && (
                   <div className={INSPECTOR_SECTION_WRAP}>
                     <div className={INSPECTOR_SECTION_HEADING}>Metric Counter</div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Metric Label</label>
-                      <input
-                        type="text"
-                        value={selectedWidget.props.fieldLabel ?? ''}
-                        onChange={(e) =>
-                          updateSelectedWidget((w) => ({
-                            ...w,
-                            props: { ...w.props, fieldLabel: e.target.value },
-                          }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-                      />
+                    <div className="space-y-2">
+                      <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <span>Show Metric Label</span>
+                        <input
+                          type="checkbox"
+                          data-testid="stat-show-label-toggle"
+                          checked={selectedWidget.props.showStatLabel !== false}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, showStatLabel: e.target.checked },
+                            }))
+                          }
+                          className="rounded border-slate-300 dark:border-slate-700"
+                        />
+                      </label>
+                      {selectedWidget.props.showStatLabel !== false && (
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Metric Label</label>
+                          <input
+                            type="text"
+                            data-testid="stat-metric-label-input"
+                            value={selectedWidget.props.fieldLabel ?? ''}
+                            placeholder="Leave blank or uncheck above to hide"
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, fieldLabel: e.target.value },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <span>Show Subtext (Live Balance)</span>
+                        <input
+                          type="checkbox"
+                          data-testid="stat-show-subtext-toggle"
+                          checked={selectedWidget.props.showStatSubtext !== false}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, showStatSubtext: e.target.checked },
+                            }))
+                          }
+                          className="rounded border-slate-300 dark:border-slate-700"
+                        />
+                      </label>
+                      {selectedWidget.props.showStatSubtext !== false && (
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Subtext</label>
+                          <input
+                            type="text"
+                            data-testid="stat-subtext-input"
+                            value={selectedWidget.props.statSubtext ?? ''}
+                            placeholder="e.g. Live balance (leave blank to hide)"
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, statSubtext: e.target.value },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">

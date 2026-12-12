@@ -69,13 +69,7 @@ export type ThemePresetId =
   | 'light'
   | 'dark'
   | 'warm'
-  | 'neon'
-  | 'forest'
-  | 'ocean'
-  | 'sakura'
-  | 'sunset'
   | 'cotton_candy'
-  | 'velvet_gold'
   | 'cyberpunk_volt'
   | 'glass_frost'
   | 'glass_aurora'
@@ -85,7 +79,6 @@ export type StudioThemeId =
   | 'dark'
   | 'light'
   | 'cotton_candy'
-  | 'velvet_gold'
   | 'cyberpunk_volt'
   | 'dark_edge'
   | 'twilight_amber'
@@ -406,6 +399,8 @@ export interface WidgetProps {
   typeSpeedMs?: number;
   statFormat?: 'text' | 'number' | 'money';
   statSubtext?: string;
+  showStatLabel?: boolean;
+  showStatSubtext?: boolean;
 
   // Choice Menu & Countdown Timer
   choiceOptions?: ChoiceMenuOption[];
@@ -696,6 +691,8 @@ export type EventActionType =
   | 'start_dialogue'
   | 'save_slot'
   | 'auto_save'
+  | 'load_slot'
+  | 'load_auto_save'
   | 'reset_game'
   | 'show_toast'
   | 'show_notice'

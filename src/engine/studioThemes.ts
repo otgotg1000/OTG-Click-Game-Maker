@@ -32,13 +32,6 @@ export const STUDIO_THEMES: StudioThemeOption[] = [
     swatchAccent: '#38bdf8',
   },
   {
-    id: 'velvet_gold',
-    label: 'Velvet Noir & Gold',
-    mode: 'dark',
-    swatchBg: '#141210',
-    swatchAccent: '#eab308',
-  },
-  {
     id: 'cyberpunk_volt',
     label: 'Cyberpunk Volt',
     mode: 'dark',
