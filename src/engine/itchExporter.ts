@@ -1997,11 +1997,14 @@ ${
       const lblTxt = p.fieldLabel !== undefined ? tpl(p.fieldLabel) : w.name;
       const showLbl = p.showStatLabel !== false && String(lblTxt).trim() !== '';
       const subTxt = (p.showStatSubtext !== false && p.statSubtext) ? tpl(p.statSubtext) : '';
+      const showUnderlay = p.showStatUnderlay !== false;
       const hasBgOp = p.bgOpacity != null && Number(p.bgOpacity) < 100;
-      const underlayCss = hasBgOp
-        ? ('background:' + (Number(p.bgOpacity) <= 0 ? 'transparent' : esc(applyBgOpacity(p.bgColor || THEME.surfaceColor, p.bgOpacity))) + ';' + (Number(p.bgOpacity) <= 0 && !p.glassmorphism ? 'backdrop-filter:none;-webkit-backdrop-filter:none;' : ''))
-        : '';
-      return '<div class="stat-counter'+anim+'" style="background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+underlayCss+'" data-bg-opacity="'+(p.bgOpacity ?? 100)+'" data-hover-widget="'+w.id+'"'+pfAttr+'>'+(showLbl?'<div class="stat-label">'+esc(lblTxt)+'</div>':'')+'<div class="stat-val" style="color:inherit;">'+esc(val)+'</div>'+(subTxt && String(subTxt).trim()?'<div style="font-size:12px;opacity:0.7;margin-top:2px;">'+esc(subTxt)+'</div>':'')+'</div>';
+      const underlayCss = !showUnderlay
+        ? 'background:transparent;border:none!important;border-radius:0px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0px;'
+        : hasBgOp
+          ? ('background:' + (Number(p.bgOpacity) <= 0 ? 'transparent' : esc(applyBgOpacity(p.bgColor || THEME.surfaceColor, p.bgOpacity))) + ';' + (Number(p.bgOpacity) <= 0 && !p.glassmorphism ? 'backdrop-filter:none;-webkit-backdrop-filter:none;' : ''))
+          : '';
+      return '<div class="stat-counter'+anim+'" style="background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+underlayCss+'" data-show-underlay="'+(showUnderlay?'true':'false')+'" data-bg-opacity="'+(showUnderlay?(p.bgOpacity ?? 100):0)+'" data-hover-widget="'+w.id+'"'+pfAttr+'>'+(showLbl?'<div class="stat-label">'+esc(lblTxt)+'</div>':'')+'<div class="stat-val" style="color:inherit;">'+esc(val)+'</div>'+(subTxt && String(subTxt).trim()?'<div style="font-size:12px;opacity:0.7;margin-top:2px;">'+esc(subTxt)+'</div>':'')+'</div>';
     }
     if (w.type === 'button') {
       const isPrimary = !p.buttonVariant || p.buttonVariant === 'primary';

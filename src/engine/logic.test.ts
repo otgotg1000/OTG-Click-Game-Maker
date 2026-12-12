@@ -4858,11 +4858,11 @@ test('v2.40: Permanently removes 6 legacy themes (neon, forest, ocean, velvet_go
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // v2.40 changelog remains documented in latest 3 updates with localized EN & ID changelog
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.ok(latestEn.some((e) => e.version === '2.40.0' && e.title.includes('Removed 6')));
-  assert.ok(latestId.some((e) => e.version === '2.40.0' && e.title.includes('Hapus Total 6')));
+  // v2.40 changelog remains documented in EN & ID history
+  const v240Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.40.0');
+  assert.ok(v240Entry);
+  assert.ok(v240Entry.title.includes('Removed 6'));
+  assert.ok(v240Entry.titleId?.includes('Hapus Total 6'));
 });
 
 test('v2.41: Hideable Stat Counter label/subtext (Live Balance), Event Sheet Load Game actions (load_slot & load_auto_save), HTML5 export & changelog', () => {
@@ -4992,13 +4992,45 @@ test('v2.42: Stat Counter underlay transparency (bgOpacity) fades background acr
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 3. Engine bumped to v2.42 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.42.0');
+  // 3. Historical v2.42 changelog remains localized in EN & ID
+  const v242Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.42.0');
+  assert.ok(v242Entry);
+  assert.ok(v242Entry.title.includes('Underlay Transparency'));
+  assert.ok(v242Entry.titleId?.includes('Transparansi Underlay'));
+});
+
+test('v2.43: Complete Stat Counter underlay removal (showStatUnderlay: false) removes card box, background, border & padding in HTML5 export and bumps v2.43', () => {
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push({
+    id: 'w_stat_borderless',
+    type: 'stat_counter',
+    name: 'No Underlay Stat',
+    props: {
+      fieldLabel: 'Points',
+      valueExpr: '999',
+      statFormat: 'number',
+      showStatUnderlay: false,
+      bgColor: '#1e293b',
+      borderWidth: 2,
+      shadow: 'md',
+    },
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('p.showStatUnderlay !== false'));
+  assert.ok(html.includes('background:transparent;border:none!important;border-radius:0px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0px;'));
+  assert.ok(html.includes('"showStatUnderlay":false'));
+  assert.ok(html.includes('data-show-underlay="'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // Engine bumped to v2.43 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.43.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.42.0');
-  assert.ok(latestEn[0].title.includes('Underlay Transparency'));
-  assert.ok(latestId[0].title.includes('Transparansi Underlay'));
+  assert.equal(latestEn[0].version, '2.43.0');
+  assert.ok(latestEn[0].title.includes('Underlay Removal'));
+  assert.ok(latestId[0].title.includes('Hapus Total Underlay'));
 });
 
 

@@ -2000,20 +2000,34 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const rawLabel =
         p.fieldLabel !== undefined ? resolveTemplateString(p.fieldLabel, state, project) : widget.name;
       const showLabel = p.showStatLabel !== false && Boolean(rawLabel.trim());
+      const showUnderlay = p.showStatUnderlay !== false;
       const hasUnderlayOpacity = p.bgOpacity != null && p.bgOpacity < 100;
-      const statUnderlayStyle: React.CSSProperties = hasUnderlayOpacity
+      const statUnderlayStyle: React.CSSProperties = !showUnderlay
         ? {
-            backgroundColor: applyBackgroundOpacity(p.bgColor || theme.surfaceColor, p.bgOpacity),
-            ...(Number(p.bgOpacity) <= 0 && !p.glassmorphism
-              ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
-              : {}),
+            backgroundColor: 'transparent',
+            borderWidth: '0px',
+            borderStyle: 'none',
+            borderColor: 'transparent',
+            borderRadius: '0px',
+            boxShadow: 'none',
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+            padding: '0px',
           }
-        : {};
+        : hasUnderlayOpacity
+          ? {
+              backgroundColor: applyBackgroundOpacity(p.bgColor || theme.surfaceColor, p.bgOpacity),
+              ...(Number(p.bgOpacity) <= 0 && !p.glassmorphism
+                ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+                : {}),
+            }
+          : {};
 
       return (
         <div
           data-testid="runtime-stat-counter"
-          data-bg-opacity={p.bgOpacity ?? 100}
+          data-show-underlay={showUnderlay ? 'true' : 'false'}
+          data-bg-opacity={showUnderlay ? (p.bgOpacity ?? 100) : 0}
           onMouseEnter={hoverHandler}
           style={{
             backgroundColor: theme.surfaceColor,
@@ -2024,7 +2038,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...customStyle,
             ...statUnderlayStyle,
           }}
-          className={`w-full rounded-xl border px-4 py-3.5 ${animClass}`}
+          className={`w-full ${showUnderlay ? 'rounded-xl border px-4 py-3.5 ' : ''}${animClass}`}
         >
           {showLabel && (
             <div className="text-xs font-semibold uppercase tracking-wide opacity-65">

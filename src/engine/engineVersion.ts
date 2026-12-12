@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.42.0';
-export const ENGINE_SHORT_VERSION = 'v2.42';
-export const ENGINE_RELEASE_SUMMARY = 'Stat Counter Underlay Transparency Control';
+export const ENGINE_VERSION = '2.43.0';
+export const ENGINE_SHORT_VERSION = 'v2.43';
+export const ENGINE_RELEASE_SUMMARY = 'Complete Stat Counter Underlay Removal Toggle';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.43.0',
+    shortVersion: 'v2.43',
+    title: 'Complete Stat Counter Underlay Removal Toggle',
+    titleId: 'Opsi Hapus Total Underlay Stat Counter',
+    highlights: [
+      'Hide Underlay Completely: added a "Show Underlay (Background & Border)" toggle in the Metric Counter Inspector—unchecking removes the Stat Counter background, border, shadow, glass frost, and card padding completely across Canvas, Playtest, and HTML5 exports.',
+    ],
+    highlightsId: [
+      'Hapus Underlay Stat Counter Sepenuhnya: menambahkan toggle "Show Underlay (Background & Border)" di panel Metric Counter—bila dimatikan, kotak kartu, latar belakang, border, shadow, maupun padding Stat Counter dihilangkan total sehingga tampil sebagai teks angka murni tanpa bingkai di Canvas, Playtest, dan Export HTML5.',
+    ],
+  },
   {
     version: '2.42.0',
     shortVersion: 'v2.42',

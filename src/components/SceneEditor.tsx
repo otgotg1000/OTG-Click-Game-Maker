@@ -1427,25 +1427,43 @@ export function SceneEditor({
       if (w.type === 'stat_counter') {
         const showLabel = p.showStatLabel !== false && (p.fieldLabel === undefined || p.fieldLabel.trim() !== '');
         const showSubtext = p.showStatSubtext !== false && Boolean(p.statSubtext?.trim());
+        const showUnderlay = p.showStatUnderlay !== false;
         const hasUnderlayOpacity = p.bgOpacity != null && p.bgOpacity < 100;
-        const statUnderlayStyle: React.CSSProperties = hasUnderlayOpacity
+        const statUnderlayStyle: React.CSSProperties = !showUnderlay
           ? {
-              backgroundColor: applyBackgroundOpacity(
-                p.bgColor || project.theme?.surfaceColor || '#ffffff',
-                p.bgOpacity,
-              ),
-              ...(Number(p.bgOpacity) <= 0 && !p.glassmorphism
-                ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
-                : {}),
+              backgroundColor: 'transparent',
+              borderWidth: '0px',
+              borderStyle: 'none',
+              borderColor: 'transparent',
+              borderRadius: '0px',
+              boxShadow: 'none',
+              backdropFilter: 'none',
+              WebkitBackdropFilter: 'none',
+              padding: '0px',
             }
-          : {};
+          : hasUnderlayOpacity
+            ? {
+                backgroundColor: applyBackgroundOpacity(
+                  p.bgColor || project.theme?.surfaceColor || '#ffffff',
+                  p.bgOpacity,
+                ),
+                ...(Number(p.bgOpacity) <= 0 && !p.glassmorphism
+                  ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+                  : {}),
+              }
+            : {};
         return (
           <div
             data-testid="canvas-stat-counter-preview"
-            data-bg-opacity={p.bgOpacity ?? 100}
-            className={`rounded-lg border border-slate-200 dark:border-slate-800 ${
-              hasUnderlayOpacity ? '' : 'bg-white dark:bg-slate-900 '
-            }px-3.5 py-2.5`}
+            data-show-underlay={showUnderlay ? 'true' : 'false'}
+            data-bg-opacity={showUnderlay ? (p.bgOpacity ?? 100) : 0}
+            className={
+              showUnderlay
+                ? `rounded-lg border border-slate-200 dark:border-slate-800 ${
+                    hasUnderlayOpacity ? '' : 'bg-white dark:bg-slate-900 '
+                  }px-3.5 py-2.5`
+                : 'px-0 py-0'
+            }
             style={{ ...customStyle, ...statUnderlayStyle }}
           >
             {showLabel && (
@@ -5202,55 +5220,78 @@ export function SceneEditor({
                         <option value="money">Money (Abbreviated)</option>
                       </select>
                     </div>
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label
-                          htmlFor="stat-bg-opacity"
-                          className="font-semibold text-slate-700 dark:text-slate-300"
-                        >
-                          Underlay Opacity
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
-                            {selectedWidget.props.bgOpacity ?? 100}%
-                          </span>
-                          {(selectedWidget.props.bgOpacity ?? 100) !== 100 && (
-                            <button
-                              type="button"
-                              data-testid="stat-bg-opacity-reset"
-                              onClick={() =>
-                                updateSelectedWidget((w) => ({
-                                  ...w,
-                                  props: { ...w.props, bgOpacity: 100 },
-                                }))
-                              }
-                              className="text-[10px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    <div className="space-y-2">
+                      <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <span>Show Underlay (Background &amp; Border)</span>
+                        <input
+                          type="checkbox"
+                          data-testid="stat-show-underlay-toggle"
+                          checked={selectedWidget.props.showStatUnderlay !== false}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, showStatUnderlay: e.target.checked },
+                            }))
+                          }
+                          className="rounded border-slate-300 dark:border-slate-700"
+                        />
+                      </label>
+                      {selectedWidget.props.showStatUnderlay !== false ? (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              htmlFor="stat-bg-opacity"
+                              className="font-semibold text-slate-700 dark:text-slate-300"
                             >
-                              Reset
-                            </button>
-                          )}
+                              Underlay Opacity
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                                {selectedWidget.props.bgOpacity ?? 100}%
+                              </span>
+                              {(selectedWidget.props.bgOpacity ?? 100) !== 100 && (
+                                <button
+                                  type="button"
+                                  data-testid="stat-bg-opacity-reset"
+                                  onClick={() =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, bgOpacity: 100 },
+                                    }))
+                                  }
+                                  className="text-[10px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                >
+                                  Reset
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <input
+                            id="stat-bg-opacity"
+                            data-testid="stat-bg-opacity"
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={selectedWidget.props.bgOpacity ?? 100}
+                            onChange={(e) => {
+                              const nextOp = Number(e.target.value);
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, bgOpacity: nextOp },
+                              }));
+                            }}
+                            className="w-full accent-blue-600 cursor-pointer"
+                          />
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            Fades only the Stat Counter underlay — uncheck above to remove the card background, border &amp; padding completely.
+                          </p>
                         </div>
-                      </div>
-                      <input
-                        id="stat-bg-opacity"
-                        data-testid="stat-bg-opacity"
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={selectedWidget.props.bgOpacity ?? 100}
-                        onChange={(e) => {
-                          const nextOp = Number(e.target.value);
-                          updateSelectedWidget((w) => ({
-                            ...w,
-                            props: { ...w.props, bgOpacity: nextOp },
-                          }));
-                        }}
-                        className="w-full accent-blue-600 cursor-pointer"
-                      />
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        Fades only the Stat Counter underlay (0% = fully transparent) — numbers &amp; labels stay 100% crisp.
-                      </p>
+                      ) : (
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Underlay completely removed — Stat Counter renders as clean, borderless text with no background box or padding.
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}

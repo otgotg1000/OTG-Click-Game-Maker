@@ -401,6 +401,7 @@ export interface WidgetProps {
   statSubtext?: string;
   showStatLabel?: boolean;
   showStatSubtext?: boolean;
+  showStatUnderlay?: boolean;
 
   // Choice Menu & Countdown Timer
   choiceOptions?: ChoiceMenuOption[];
