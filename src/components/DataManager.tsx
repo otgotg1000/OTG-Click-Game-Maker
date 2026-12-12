@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -51,6 +51,7 @@ import {
   renameProjectVariable,
   reorderArrayRecordFields,
   reorderObjectKeys,
+  resolveImagePickerSelection,
   sanitizeDataIdentifier,
   sortArrayRecordFields,
   sortObjectKeys,
@@ -64,6 +65,7 @@ import type {
   PrimitiveValue,
 } from '../engine/types';
 import { SafeImage } from './SafeImage';
+import { FileUploadButton } from './FileUploadButton';
 
 interface DataManagerProps {
   project: GameProject;
@@ -71,6 +73,8 @@ interface DataManagerProps {
 }
 
 type DataSubTab = 'variables' | 'arrays' | 'dictionaries' | 'json';
+
+const GALLERY_URLS = ARTWORK_GALLERY.map((g) => g.url);
 
 function isImageField(fieldName: string): boolean {
   return /photo|banner|image|avatar|icon|poster|sprite|portrait|backdrop|thumb|cover|picture|img/i.test(
@@ -117,7 +121,20 @@ function sanitizeIdentifier(raw: string): string {
 
 export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const [subTab, setSubTab] = useState<DataSubTab>('arrays');
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const imageAssets = project.imageAssets ?? [];
+
+  const preserveScrollPosition = (fn: () => void) => {
+    const scroller = scrollContainerRef.current;
+    const savedTop = scroller?.scrollTop ?? 0;
+    fn();
+    requestAnimationFrame(() => {
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      if (scroller && Math.abs(scroller.scrollTop - savedTop) > 1) {
+        scroller.scrollTop = savedTop;
+      }
+    });
+  };
 
   // Variables creation state
   const [newVarKey, setNewVarKey] = useState('');
@@ -1154,11 +1171,9 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   };
 
   const handleUploadImageForCell = (rowIndex: number, field: string, file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      handleUpdateArrayCell(rowIndex, field, String(reader.result || ''));
-    };
-    reader.readAsDataURL(file);
+    readImageFileAsDataUrl(file, (dataUrl) => {
+      preserveScrollPosition(() => handleUpdateArrayCell(rowIndex, field, dataUrl));
+    });
   };
 
   // ---- Dictionary Operations ----
@@ -1353,7 +1368,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
       </div>
 
       {/* Sub-Tab Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-6">
+      <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto p-6">
         <div className="max-w-7xl mx-auto">
           {/* ===================== ARRAYS TAB ===================== */}
           {subTab === 'arrays' && (
@@ -1783,24 +1798,18 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           Export CSV
                         </button>
-                        <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
-                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                          Import CSV
-                          <input
-                            type="file"
-                            accept=".csv,text/csv"
-                            className="sr-only"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (!file || !activeArrayName) return;
-                              const reader = new FileReader();
-                              reader.onload = () => {
-                                const res = csvToArrayRecords(String(reader.result || ''), activeArrayName);
-                                if (!res.ok) {
-                                  setCsvNotice(`CSV import error: ${res.error}`);
-                                  return;
-                                }
+                        <FileUploadButton
+                          accept=".csv,text/csv"
+                          onSelectFile={(file) => {
+                            if (!activeArrayName) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              const res = csvToArrayRecords(String(reader.result || ''), activeArrayName);
+                              if (!res.ok) {
+                                setCsvNotice(`CSV import error: ${res.error}`);
+                                return;
+                              }
+                              preserveScrollPosition(() => {
                                 onUpdateProject((prev) => ({
                                   ...prev,
                                   data: {
@@ -1811,14 +1820,18 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                     },
                                   },
                                 }));
-                                setCsvNotice(
-                                  `Imported ${res.records.length} rows (${res.columns.length} columns) into arrays.${activeArrayName}.`,
-                                );
-                              };
-                              reader.readAsText(file);
-                            }}
-                          />
-                        </label>
+                              });
+                              setCsvNotice(
+                                `Imported ${res.records.length} rows (${res.columns.length} columns) into arrays.${activeArrayName}.`,
+                              );
+                            };
+                            reader.readAsText(file);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          Import CSV
+                        </FileUploadButton>
                         <button
                           type="button"
                           onClick={() => handleAddArrayRow()}
@@ -2589,36 +2602,49 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                                 {entries.map(([field, val]) => {
                                   const fieldId = `arr-${activeArrayName}-${rowIdx}-${field}`;
-                                  const isImg = isImageField(field);
+                                  const isImg = isImageField(field) || isImageValue(val);
                                   const isNum = typeof val === 'number';
                                   const isBool = typeof val === 'boolean';
+                                  const arrayImgSel = isImg
+                                    ? resolveImagePickerSelection(val, imageAssets, GALLERY_URLS)
+                                    : null;
 
                                   return (
                                     <div key={field} className="space-y-1">
-                                      <label
-                                        htmlFor={fieldId}
-                                        className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300"
-                                      >
-                                        <span className="font-mono">{field}</span>
+                                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                                        <label htmlFor={fieldId} className="font-mono">
+                                          {field}
+                                        </label>
                                         {isImg && (
-                                          <label className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline cursor-pointer">
-                                            <Upload className="h-3 w-3" aria-hidden="true" />
-                                            Upload
-                                            <input
-                                              type="file"
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            {arrayImgSel?.hasImage && (
+                                              <button
+                                                type="button"
+                                                data-testid={`array-photo-clear-${rowIdx}-${field}`}
+                                                aria-label={`Clear photo for ${field} in row ${rowIdx + 1}`}
+                                                title={`Clear photo for ${field}`}
+                                                onClick={() => handleUpdateArrayCell(rowIdx, field, '')}
+                                                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                                              >
+                                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                                Clear
+                                              </button>
+                                            )}
+                                            <FileUploadButton
                                               accept="image/*"
-                                              className="sr-only"
-                                              onChange={(e) => {
-                                                const f = e.target.files?.[0];
-                                                if (f) handleUploadImageForCell(rowIdx, field, f);
-                                                e.target.value = '';
-                                              }}
-                                            />
-                                          </label>
+                                              data-testid={`array-photo-upload-${rowIdx}-${field}`}
+                                              aria-label={`Upload photo for ${field} in row ${rowIdx + 1}`}
+                                              onSelectFile={(f) => handleUploadImageForCell(rowIdx, field, f)}
+                                              className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline cursor-pointer"
+                                            >
+                                              <Upload className="h-3 w-3" aria-hidden="true" />
+                                              Upload
+                                            </FileUploadButton>
+                                          </div>
                                         )}
-                                      </label>
+                                      </div>
 
-                                      {isImg ? (
+                                      {isImg && arrayImgSel ? (
                                         <div className="flex items-center gap-2">
                                           <div className="h-9 w-9 shrink-0 rounded-md overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800">
                                             {resolveAssetPreviewUrl(val, imageAssets) ? (
@@ -2635,12 +2661,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                           </div>
                                           <select
                                             id={fieldId}
-                                            value={
-                                              imageAssets.some((a) => `asset:${a.id}` === val) ||
-                                              ARTWORK_GALLERY.some((g) => g.url === val)
-                                                ? String(val)
-                                                : '__custom__'
-                                            }
+                                            value={arrayImgSel.selectValue}
                                             onChange={(e) => {
                                               if (e.target.value !== '__custom__') {
                                                 handleUpdateArrayCell(rowIdx, field, e.target.value);
@@ -2648,7 +2669,10 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                             }}
                                             className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                                           >
-                                            <option value="__custom__">Custom / Uploaded</option>
+                                            <option value="">None (No Image)</option>
+                                            {arrayImgSel.isCustomOrUploaded && (
+                                              <option value="__custom__">Custom / Uploaded</option>
+                                            )}
                                             {imageAssets.length > 0 && (
                                               <optgroup label="Project Media Assets">
                                                 {imageAssets.map((a) => (
@@ -3391,20 +3415,16 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           <div className="flex items-center gap-1.5">
                             <select
                               id="dict-entry-val"
-                              value={
-                                imageAssets.some((a) => `asset:${a.id}` === newEntryValue) ||
-                                ARTWORK_GALLERY.some((g) => g.url === newEntryValue)
-                                  ? newEntryValue
-                                  : '__custom__'
-                              }
+                              value={resolveImagePickerSelection(newEntryValue, imageAssets, GALLERY_URLS).selectValue}
                               onChange={(e) => {
                                 if (e.target.value !== '__custom__') setNewEntryValue(e.target.value);
                               }}
                               className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                             >
-                              <option value="__custom__">
-                                {newEntryValue ? 'Uploaded / Custom' : 'Pick Media Asset…'}
-                              </option>
+                              <option value="">None (No Photo)</option>
+                              {resolveImagePickerSelection(newEntryValue, imageAssets, GALLERY_URLS).isCustomOrUploaded && (
+                                <option value="__custom__">Uploaded / Custom</option>
+                              )}
                               {imageAssets.length > 0 && (
                                 <optgroup label="Project Media Assets">
                                   {imageAssets.map((a) => (
@@ -3422,22 +3442,26 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 ))}
                               </optgroup>
                             </select>
-                            <label
+                            {newEntryValue.trim() && (
+                              <button
+                                type="button"
+                                aria-label="Clear new dictionary photo"
+                                title="Clear photo"
+                                onClick={() => setNewEntryValue('')}
+                                className="inline-flex items-center px-2 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 shrink-0 cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                            <FileUploadButton
+                              accept="image/*"
                               title="Upload photo file"
+                              aria-label="Upload new dictionary photo"
+                              onSelectFile={(f) => readImageFileAsDataUrl(f, setNewEntryValue)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 cursor-pointer"
                             >
                               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="sr-only"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) readImageFileAsDataUrl(f, setNewEntryValue);
-                                  e.target.value = '';
-                                }}
-                              />
-                            </label>
+                            </FileUploadButton>
                           </div>
                         ) : (
                           <input
@@ -3530,7 +3554,9 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                     }
                                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs tabular-nums"
                                   />
-                                ) : showAsImage ? (
+                                ) : showAsImage ? (() => {
+                                  const dictImgSel = resolveImagePickerSelection(entryVal, imageAssets, GALLERY_URLS);
+                                  return (
                                   <div className="flex flex-wrap items-center gap-2" data-testid={`dict-photo-editor-${entryKey}`}>
                                     <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
                                       {previewUrl ? (
@@ -3547,12 +3573,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                     </div>
                                     <select
                                       aria-label={`Pick photo asset for ${activeDictName}.${entryKey}`}
-                                      value={
-                                        imageAssets.some((a) => `asset:${a.id}` === entryVal) ||
-                                        ARTWORK_GALLERY.some((g) => g.url === entryVal)
-                                          ? String(entryVal)
-                                          : '__custom__'
-                                      }
+                                      value={dictImgSel.selectValue}
                                       onChange={(e) => {
                                         if (e.target.value !== '__custom__') {
                                           handleUpdateDictEntry(entryKey, e.target.value);
@@ -3560,7 +3581,10 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                       }}
                                       className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                                     >
-                                      <option value="__custom__">Custom / Uploaded Photo</option>
+                                      <option value="">None (No Photo)</option>
+                                      {dictImgSel.isCustomOrUploaded && (
+                                        <option value="__custom__">Custom / Uploaded Photo</option>
+                                      )}
                                       {imageAssets.length > 0 && (
                                         <optgroup label="Project Media Assets">
                                           {imageAssets.map((a) => (
@@ -3578,26 +3602,35 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                         ))}
                                       </optgroup>
                                     </select>
-                                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
+                                    <FileUploadButton
+                                      accept="image/*"
+                                      aria-label={`Upload photo for ${activeDictName}.${entryKey}`}
+                                      onSelectFile={(f) =>
+                                        readImageFileAsDataUrl(f, (dataUrl) =>
+                                          preserveScrollPosition(() => handleUpdateDictEntry(entryKey, dataUrl)),
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0"
+                                    >
                                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                                       Upload
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        className="sr-only"
-                                        onChange={(e) => {
-                                          const f = e.target.files?.[0];
-                                          if (f) {
-                                            readImageFileAsDataUrl(f, (dataUrl) =>
-                                              handleUpdateDictEntry(entryKey, dataUrl),
-                                            );
-                                          }
-                                          e.target.value = '';
-                                        }}
-                                      />
-                                    </label>
+                                    </FileUploadButton>
+                                    {dictImgSel.hasImage && (
+                                      <button
+                                        type="button"
+                                        data-testid={`dict-photo-clear-${entryKey}`}
+                                        aria-label={`Clear photo for ${activeDictName}.${entryKey}`}
+                                        title={`Clear photo for ${entryKey}`}
+                                        onClick={() => handleUpdateDictEntry(entryKey, '')}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer shrink-0"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                        Clear
+                                      </button>
+                                    )}
                                   </div>
-                                ) : (
+                                  );
+                                })() : (
                                   <div className="flex items-center gap-2">
                                     <input
                                       type="text"
@@ -3606,27 +3639,20 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                       onChange={(e) => handleUpdateDictEntry(entryKey, e.target.value)}
                                       className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
                                     />
-                                    <label
+                                    <FileUploadButton
+                                      accept="image/*"
                                       title={`Upload photo for ${entryKey}`}
+                                      aria-label={`Upload photo for ${activeDictName}.${entryKey}`}
+                                      onSelectFile={(f) =>
+                                        readImageFileAsDataUrl(f, (dataUrl) =>
+                                          preserveScrollPosition(() => handleUpdateDictEntry(entryKey, dataUrl)),
+                                        )
+                                      }
                                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
                                     >
                                       <Upload className="h-3 w-3" aria-hidden="true" />
                                       Photo
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        className="sr-only"
-                                        onChange={(e) => {
-                                          const f = e.target.files?.[0];
-                                          if (f) {
-                                            readImageFileAsDataUrl(f, (dataUrl) =>
-                                              handleUpdateDictEntry(entryKey, dataUrl),
-                                            );
-                                          }
-                                          e.target.value = '';
-                                        }}
-                                      />
-                                    </label>
+                                    </FileUploadButton>
                                   </div>
                                 )}
                               </div>
@@ -3716,20 +3742,16 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                     <div className="flex items-center gap-1.5">
                       <select
                         id="new-var-val"
-                        value={
-                          imageAssets.some((a) => `asset:${a.id}` === newVarValue) ||
-                          ARTWORK_GALLERY.some((g) => g.url === newVarValue)
-                            ? newVarValue
-                            : '__custom__'
-                        }
+                        value={resolveImagePickerSelection(newVarValue, imageAssets, GALLERY_URLS).selectValue}
                         onChange={(e) => {
                           if (e.target.value !== '__custom__') setNewVarValue(e.target.value);
                         }}
                         className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs"
                       >
-                        <option value="__custom__">
-                          {newVarValue ? 'Uploaded / Custom' : 'Pick Media Asset…'}
-                        </option>
+                        <option value="">None (No Photo)</option>
+                        {resolveImagePickerSelection(newVarValue, imageAssets, GALLERY_URLS).isCustomOrUploaded && (
+                          <option value="__custom__">Uploaded / Custom</option>
+                        )}
                         {imageAssets.length > 0 && (
                           <optgroup label="Project Media Assets">
                             {imageAssets.map((a) => (
@@ -3747,22 +3769,26 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           ))}
                         </optgroup>
                       </select>
-                      <label
+                      {newVarValue.trim() && (
+                        <button
+                          type="button"
+                          aria-label="Clear new variable photo"
+                          title="Clear photo"
+                          onClick={() => setNewVarValue('')}
+                          className="inline-flex items-center px-2 py-2 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 shrink-0 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                      <FileUploadButton
+                        accept="image/*"
                         title="Upload photo file"
+                        aria-label="Upload new variable photo"
+                        onSelectFile={(f) => readImageFileAsDataUrl(f, setNewVarValue)}
                         className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 cursor-pointer"
                       >
                         <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) readImageFileAsDataUrl(f, setNewVarValue);
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
+                      </FileUploadButton>
                     </div>
                   ) : (
                     <input
@@ -4030,7 +4056,9 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
                                 className="w-full sm:w-56 md:w-64 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
                               />
-                            ) : showAsImage ? (
+                            ) : showAsImage ? (() => {
+                              const varImgSel = resolveImagePickerSelection(val, imageAssets, GALLERY_URLS);
+                              return (
                               <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto" data-testid={`var-photo-editor-${key}`}>
                                 <div className="h-9 w-9 shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
                                   {previewUrl ? (
@@ -4047,12 +4075,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 </div>
                                 <select
                                   aria-label={`Pick photo asset for variable ${key}`}
-                                  value={
-                                    imageAssets.some((a) => `asset:${a.id}` === val) ||
-                                    ARTWORK_GALLERY.some((g) => g.url === val)
-                                      ? String(val)
-                                      : '__custom__'
-                                  }
+                                  value={varImgSel.selectValue}
                                   onChange={(e) => {
                                     if (e.target.value !== '__custom__') {
                                       handleUpdateVariable(key, e.target.value);
@@ -4060,7 +4083,10 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                   }}
                                   className="flex-1 sm:w-48 md:w-56 min-w-[140px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                                 >
-                                  <option value="__custom__">Custom / Uploaded Photo</option>
+                                  <option value="">None (No Photo)</option>
+                                  {varImgSel.isCustomOrUploaded && (
+                                    <option value="__custom__">Custom / Uploaded Photo</option>
+                                  )}
                                   {imageAssets.length > 0 && (
                                     <optgroup label="Project Media Assets">
                                       {imageAssets.map((a) => (
@@ -4078,26 +4104,35 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                     ))}
                                   </optgroup>
                                 </select>
-                                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0">
+                                <FileUploadButton
+                                  accept="image/*"
+                                  aria-label={`Upload photo for variable ${key}`}
+                                  onSelectFile={(f) =>
+                                    readImageFileAsDataUrl(f, (dataUrl) =>
+                                      preserveScrollPosition(() => handleUpdateVariable(key, dataUrl)),
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer shrink-0"
+                                >
                                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                                   Upload
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="sr-only"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) {
-                                        readImageFileAsDataUrl(f, (dataUrl) =>
-                                          handleUpdateVariable(key, dataUrl),
-                                        );
-                                      }
-                                      e.target.value = '';
-                                    }}
-                                  />
-                                </label>
+                                </FileUploadButton>
+                                {varImgSel.hasImage && (
+                                  <button
+                                    type="button"
+                                    data-testid={`var-photo-clear-${key}`}
+                                    aria-label={`Clear photo for variable ${key}`}
+                                    title={`Clear photo for ${key}`}
+                                    onClick={() => handleUpdateVariable(key, '')}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer shrink-0"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Clear
+                                  </button>
+                                )}
                               </div>
-                            ) : (
+                              );
+                            })() : (
                               <div className="flex items-center gap-2 w-full sm:w-auto">
                                 <input
                                   type="text"
@@ -4106,28 +4141,21 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                   onChange={(e) => handleUpdateVariable(key, e.target.value)}
                                   className="flex-1 sm:w-56 md:w-64 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm"
                                 />
-                                <label
+                                <FileUploadButton
+                                  accept="image/*"
                                   title={`Upload photo for ${key}`}
                                   data-testid={`var-photo-upload-${key}`}
+                                  aria-label={`Upload photo for variable ${key}`}
+                                  onSelectFile={(f) =>
+                                    readImageFileAsDataUrl(f, (dataUrl) =>
+                                      preserveScrollPosition(() => handleUpdateVariable(key, dataUrl)),
+                                    )
+                                  }
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-400 cursor-pointer shrink-0"
                                 >
                                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                                   Photo
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="sr-only"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) {
-                                        readImageFileAsDataUrl(f, (dataUrl) =>
-                                          handleUpdateVariable(key, dataUrl),
-                                        );
-                                      }
-                                      e.target.value = '';
-                                    }}
-                                  />
-                                </label>
+                                </FileUploadButton>
                               </div>
                             )}
                           </div>

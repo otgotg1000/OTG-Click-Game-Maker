@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.47.0';
-export const ENGINE_SHORT_VERSION = 'v2.47';
-export const ENGINE_RELEASE_SUMMARY = 'Extra Large (XL) Button Size Option';
+export const ENGINE_VERSION = '2.49.0';
+export const ENGINE_SHORT_VERSION = 'v2.49';
+export const ENGINE_RELEASE_SUMMARY = 'Scroll-Preserving File Upload Fix in Data & Arrays and Editor';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,30 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.49.0',
+    shortVersion: 'v2.49',
+    title: 'Scroll-Preserving File Upload Fix in Arrays, Dictionaries & Editor',
+    titleId: 'Perbaikan Scroll Melompat ke Bawah Saat Klik Upload Foto di Arrays',
+    highlights: [
+      'Fixed Upload Scroll Jump: replaced off-screen sr-only <input type="file"> wrappers inside scrollable containers with scroll-safe native <button> + hidden file input triggers (plus scroll position preservation after image loading), so clicking Upload on photo fields in Arrays, Dictionaries, Variables, and Scene Inspector keeps your exact scroll position.',
+    ],
+    highlightsId: [
+      'Perbaikan Scroll Melompat ke Bawah saat Upload Foto: mengganti pemicu file upload sr-only di dalam panel scroll dengan tombol upload yang aman serta menjaga posisi scroll saat memuat gambar, sehingga mengklik Upload pada field photo/banner di Arrays, Dictionaries, Variables, maupun Inspector tidak lagi membuat layar melompat ke paling bawah.',
+    ],
+  },
+  {
+    version: '2.48.0',
+    shortVersion: 'v2.48',
+    title: 'One-Click Clear Photo & None Option Across Data, Inspector & Dialogue',
+    titleId: 'Tombol Hapus/Kosongkan Foto di Arrays, Data & Widget Inspector',
+    highlights: [
+      'Easy Photo Removal Everywhere: added a one-click Clear Photo button and "None (No Image)" option inside Array cells, Dictionaries, Variables, Scene Inspector (Image, Banner, Image Map, Button Custom Icon), and Dialogue Speaker Portraits—making it effortless to remove or reset uploaded images without deleting rows.',
+    ],
+    highlightsId: [
+      'Hapus Foto Lebih Mudah di Mana Saja: menambahkan tombol Clear / Hapus Foto serta opsi "None (No Image)" pada sel Arrays, Dictionaries, Variables, Widget Inspector (Image, Banner, Image Map, Custom Icon Button), dan Speaker Portrait di Dialogue—sehingga foto yang sudah di-upload dapat langsung dihapus tanpa harus menghapus baris data.',
+    ],
+  },
   {
     version: '2.47.0',
     shortVersion: 'v2.47',

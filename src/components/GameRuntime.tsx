@@ -38,6 +38,7 @@ import {
 import { audioEngine } from '../engine/audioEngine';
 import { getStockButtonIcon } from '../engine/buttonIcons';
 import { AutoFitCardText } from './AutoFitCardText';
+import { FileUploadButton } from './FileUploadButton';
 import {
   advanceCalendarDay,
   applyBackgroundOpacity,
@@ -5717,7 +5718,21 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 <Download className="h-3 w-3" aria-hidden="true" />
                 Export Saves
               </button>
-              <label
+              <FileUploadButton
+                accept=".json,application/json"
+                onSelectFile={(file) => {
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const res = importSaveSlotsJson(String(reader.result || ''), project);
+                    if (!res.ok) {
+                      setNotice(res.error);
+                      return;
+                    }
+                    setSaveSlots(res.slots);
+                    setNotice('Restored offline save slots from backup file.');
+                  };
+                  reader.readAsText(file);
+                }}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
                   isDarkTheme
                     ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
@@ -5726,28 +5741,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               >
                 <Upload className="h-3 w-3" aria-hidden="true" />
                 Import Saves
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      const res = importSaveSlotsJson(String(reader.result || ''), project);
-                      if (!res.ok) {
-                        setNotice(res.error);
-                        return;
-                      }
-                      setSaveSlots(res.slots);
-                      setNotice('Restored offline save slots from backup file.');
-                    };
-                    reader.readAsText(file);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
+              </FileUploadButton>
             </div>
           </div>
 

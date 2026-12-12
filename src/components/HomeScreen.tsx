@@ -37,6 +37,7 @@ import {
   isPwaUpdateAvailable,
   type EngineUpdateCheckStatus,
 } from '../engine/pwaController';
+import { FileUploadButton } from './FileUploadButton';
 import { PWAInstallButton } from './PWAControls';
 import {
   cloneProjectWithNewId,
@@ -699,20 +700,14 @@ export function HomeScreen({
                   </h2>
                 </div>
 
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors cursor-pointer">
+                <FileUploadButton
+                  accept=".json,application/json"
+                  onSelectFile={(file) => handleImportJsonFile(file)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors cursor-pointer"
+                >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   Import .JSON File
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    className="sr-only"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleImportJsonFile(file);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                </FileUploadButton>
               </div>
 
               {errorMessage && (

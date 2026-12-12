@@ -92,6 +92,7 @@ import {
   renameProjectDictionary,
   renameProjectVariable,
   resolveGameStageConfig,
+  resolveImagePickerSelection,
   reorderArrayRecordFields,
   reorderObjectKeys,
   removeFieldFromArrayRecords,
@@ -5247,14 +5248,67 @@ test('v2.47: Button supports Extra Large (XL) size across helpers, hover scale, 
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 3. Engine bumped to v2.47 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.47.0');
+  // 3. Historical v2.47 changelog remains localized in EN & ID
+  const v247Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.47.0');
+  assert.ok(v247Entry);
+  assert.ok(v247Entry.title.includes('Extra Large (XL)'));
+  assert.ok(v247Entry.titleId?.includes('Extra Large (XL)'));
+});
+
+test('v2.48: resolveImagePickerSelection handles empty/cleared photos, asset tokens, gallery URLs, uploaded data URLs & v2.48 changelog', () => {
+  const assets = [{ id: 'ast_hana' }, { id: 'ast_ren' }];
+  const gallery = ['preset:stage', 'preset:concert'];
+
+  // Cleared or empty values resolve cleanly to None ('')
+  assert.deepEqual(resolveImagePickerSelection('', assets, gallery), {
+    hasImage: false,
+    selectValue: '',
+    isCustomOrUploaded: false,
+  });
+  assert.deepEqual(resolveImagePickerSelection('   ', assets, gallery), {
+    hasImage: false,
+    selectValue: '',
+    isCustomOrUploaded: false,
+  });
+
+  // Asset tokens & gallery URLs match directly
+  assert.deepEqual(resolveImagePickerSelection('asset:ast_hana', assets, gallery), {
+    hasImage: true,
+    selectValue: 'asset:ast_hana',
+    isCustomOrUploaded: false,
+  });
+  assert.deepEqual(resolveImagePickerSelection('preset:concert', assets, gallery), {
+    hasImage: true,
+    selectValue: 'preset:concert',
+    isCustomOrUploaded: false,
+  });
+
+  // Uploaded base64 data URLs resolve to '__custom__' with hasImage: true
+  assert.deepEqual(
+    resolveImagePickerSelection('data:image/png;base64,iVBORw0KGgo=', assets, gallery),
+    {
+      hasImage: true,
+      selectValue: '__custom__',
+      isCustomOrUploaded: true,
+    },
+  );
+
+  // Historical v2.48 changelog remains localized in EN & ID
+  const v248Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.48.0');
+  assert.ok(v248Entry);
+  assert.ok(v248Entry.title.includes('Clear Photo'));
+  assert.ok(v248Entry.titleId?.includes('Hapus/Kosongkan Foto'));
+});
+
+test('v2.49: Engine bumped to 2.49.0 with bilingual EN & ID Upload scroll-fix changelog and scroll-safe FileUploadButton coverage', () => {
+  assert.equal(ENGINE_VERSION, '2.49.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.47.0');
-  assert.ok(latestEn[0].title.includes('Extra Large (XL)'));
-  assert.ok(latestId[0].title.includes('Extra Large (XL)'));
+  assert.equal(latestEn[0].version, '2.49.0');
+  assert.ok(latestEn[0].title.includes('Scroll-Preserving File Upload'));
+  assert.ok(latestId[0].titleId?.includes('Perbaikan Scroll Melompat ke Bawah'));
 });
+
 
 
 

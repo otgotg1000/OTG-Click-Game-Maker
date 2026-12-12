@@ -6493,5 +6493,32 @@ export function formatDataTableCellValue(
   return String(rawVal);
 }
 
+export interface ResolvedImagePickerSelection {
+  hasImage: boolean;
+  selectValue: string;
+  isCustomOrUploaded: boolean;
+}
+
+/**
+ * Resolves the active dropdown value and empty/custom state for a photo cell or variable picker.
+ */
+export function resolveImagePickerSelection(
+  val: unknown,
+  imageAssets: ReadonlyArray<{ id: string }> | undefined,
+  galleryUrls: ReadonlyArray<string>,
+): ResolvedImagePickerSelection {
+  const trimmed = typeof val === 'string' ? val.trim() : '';
+  if (!trimmed) {
+    return { hasImage: false, selectValue: '', isCustomOrUploaded: false };
+  }
+  const matchesAsset = (imageAssets ?? []).some((a) => `asset:${a.id}` === trimmed);
+  const matchesGallery = galleryUrls.includes(trimmed);
+  if (matchesAsset || matchesGallery) {
+    return { hasImage: true, selectValue: trimmed, isCustomOrUploaded: false };
+  }
+  return { hasImage: true, selectValue: '__custom__', isCustomOrUploaded: true };
+}
+
+
 
 

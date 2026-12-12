@@ -899,13 +899,28 @@ export function DialogueTreeEditor({ project, onUpdateProject }: DialogueTreeEdi
                   </option>
                 ))}
               </select>
-              <input
-                type="text"
-                value={activeNode.portraitUrl ?? ''}
-                onChange={(e) => handleUpdateNode(activeNode.id, { portraitUrl: e.target.value })}
-                placeholder="asset:ast_hana or image URL"
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-mono text-[11px]"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={activeNode.portraitUrl ?? ''}
+                  onChange={(e) => handleUpdateNode(activeNode.id, { portraitUrl: e.target.value })}
+                  placeholder="asset:ast_hana or image URL"
+                  className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-mono text-[11px]"
+                />
+                {activeNode.portraitUrl?.trim() && (
+                  <button
+                    type="button"
+                    data-testid="dialogue-portrait-clear"
+                    aria-label="Clear speaker portrait"
+                    title="Clear speaker portrait"
+                    onClick={() => handleUpdateNode(activeNode.id, { portraitUrl: '' })}
+                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="text-xs">

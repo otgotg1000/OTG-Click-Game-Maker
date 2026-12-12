@@ -3,6 +3,7 @@ import { Copy, Image as ImageIcon, Music, Play, Plus, Search, Square, Trash2, Ty
 import { audioEngine } from '../engine/audioEngine';
 import { countMediaAssetUsage } from '../engine/logic';
 import type { AudioTrack, CustomFontAsset, GameProject, ImageAsset, SfxPresetId, SynthPresetId } from '../engine/types';
+import { FileUploadButton } from './FileUploadButton';
 import { SafeImage } from './SafeImage';
 import { StorageUsageBar } from './StorageUsageBar';
 
@@ -270,20 +271,14 @@ export function AudioManager({ project, onUpdateProject }: AudioManagerProps) {
                   <option value="bgm">Upload as: BGM Song</option>
                   <option value="sfx">Upload as: One-Shot SFX</option>
                 </select>
-                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer">
+                <FileUploadButton
+                  accept="audio/*"
+                  onSelectFile={(file) => handleUploadAudio(file)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   Upload Audio (MP3, WAV, OGG)
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    className="sr-only"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadAudio(file);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                </FileUploadButton>
               </div>
             </div>
 
@@ -579,20 +574,14 @@ export function AudioManager({ project, onUpdateProject }: AudioManagerProps) {
                   <option value="icon">Category: Icon / Item</option>
                   <option value="ui">Category: UI Artwork</option>
                 </select>
-                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors cursor-pointer">
+                <FileUploadButton
+                  accept="image/*"
+                  onSelectFile={(file) => handleUploadImage(file)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors cursor-pointer"
+                >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   Upload Image / Sprite
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadImage(file);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                </FileUploadButton>
               </div>
             </div>
 
@@ -724,20 +713,14 @@ export function AudioManager({ project, onUpdateProject }: AudioManagerProps) {
                   Upload any <code className="font-mono">.ttf</code>, <code className="font-mono">.woff2</code>, <code className="font-mono">.woff</code>, or <code className="font-mono">.otf</code> font file. Uploaded fonts appear immediately in every widget’s Font Type picker and are embedded offline inside your itch.io ZIP.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors cursor-pointer shrink-0">
+              <FileUploadButton
+                accept=".ttf,.woff,.woff2,.otf,font/ttf,font/woff,font/woff2,font/otf"
+                onSelectFile={(file) => handleUploadFont(file)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors cursor-pointer shrink-0"
+              >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                 Upload Font (.ttf / .woff2 / .otf)
-                <input
-                  type="file"
-                  accept=".ttf,.woff,.woff2,.otf,font/ttf,font/woff,font/woff2,font/otf"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleUploadFont(file);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
+              </FileUploadButton>
             </div>
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">

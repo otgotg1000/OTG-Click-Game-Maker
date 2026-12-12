@@ -43,6 +43,7 @@ import {
 import { ARTWORK_GALLERY } from '../engine/assets';
 import { getStockButtonIcon, STOCK_BUTTON_ICONS } from '../engine/buttonIcons';
 import { AutoFitCardText } from './AutoFitCardText';
+import { FileUploadButton } from './FileUploadButton';
 import { HotspotVisualEditor } from './HotspotVisualEditor';
 import {
   applyBackgroundOpacity,
@@ -5979,26 +5980,40 @@ export function SceneEditor({
                               }
                               className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
                             />
-                            <label className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0">
+                            <FileUploadButton
+                              accept="image/*"
+                              aria-label="Upload custom button icon"
+                              onSelectFile={(f) =>
+                                handleImageUpload(f, (url) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, buttonIconUrl: url, buttonStockIcon: undefined },
+                                  })),
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+                            >
                               <Upload className="h-3 w-3" aria-hidden="true" />
                               Upload
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="sr-only"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) {
-                                    handleImageUpload(f, (url) =>
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: { ...w.props, buttonIconUrl: url, buttonStockIcon: undefined },
-                                      })),
-                                    );
-                                  }
-                                }}
-                              />
-                            </label>
+                            </FileUploadButton>
+                            {selectedWidget.props.buttonIconUrl?.trim() && (
+                              <button
+                                type="button"
+                                data-testid="insp-btn-icon-url-clear"
+                                aria-label="Clear custom icon"
+                                title="Clear custom icon"
+                                onClick={() =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, buttonIconUrl: undefined },
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                Clear
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -6347,8 +6362,28 @@ export function SceneEditor({
                   <div className={INSPECTOR_SECTION_WRAP}>
                     <div className={INSPECTOR_SECTION_HEADING}>Image &amp; Media</div>
                     <div>
-                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Image URL or Dynamic Path</label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label htmlFor="insp-image-url" className="block font-semibold text-slate-700 dark:text-slate-300">
+                          Image URL or Dynamic Path
+                        </label>
+                        {selectedWidget.props.imageUrl?.trim() && (
+                          <button
+                            type="button"
+                            data-testid="insp-image-url-clear"
+                            aria-label="Clear image URL"
+                            title="Clear image URL"
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({ ...w, props: { ...w.props, imageUrl: '' } }))
+                            }
+                            className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            Clear
+                          </button>
+                        )}
+                      </div>
                       <input
+                        id="insp-image-url"
                         type="text"
                         value={selectedWidget.props.imageUrl ?? ''}
                         onChange={(e) =>
@@ -6401,23 +6436,19 @@ export function SceneEditor({
                           <SafeImage src={art.url} alt={art.label} className="h-full w-full object-cover" />
                         </button>
                       ))}
-                      <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                      <FileUploadButton
+                        accept="image/*"
+                        aria-label="Upload image file"
+                        onSelectFile={(f) =>
+                          handleImageUpload(f, (url) =>
+                            updateSelectedWidget((w) => ({ ...w, props: { ...w.props, imageUrl: url } })),
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
                         <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                         Upload
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) {
-                              handleImageUpload(f, (url) =>
-                                updateSelectedWidget((w) => ({ ...w, props: { ...w.props, imageUrl: url } })),
-                              );
-                            }
-                          }}
-                        />
-                      </label>
+                      </FileUploadButton>
                     </div>
 
                     {selectedWidget.type === 'image' && (() => {
