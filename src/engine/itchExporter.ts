@@ -1887,7 +1887,13 @@ ${
       return '<div class="banner'+anim+'" data-banner-underlay="false" style="width:100%;min-height:'+bH+'px;padding:'+(p.padding||24)+'px;border-radius:'+THEME_RADIUS+';'+fadeNoBorder+cs+'">'+(img?'<img src="'+img+'" alt=""/>':'')+'<div class="banner-scrim"></div>'+fadeOverlay+'<div class="banner-inner">'+childrenHtml+'</div></div>';
     }
     if (w.type === 'spacer') {
-      return '<div style="width:100%;height:'+(p.spacerHeight||20)+'px;display:flex;align-items:center;'+cs+'">'+(p.showDivider?'<hr style="width:100%;border:none;border-top:1px solid #e2e8f0;"/>':'')+'</div>';
+      if (p.spacerDirection === 'vertical') {
+        const spW = Math.max(4, Math.min(800, Number(p.spacerWidth != null ? p.spacerWidth : 24) || 24));
+        const divColV = p.borderColor ? esc(p.borderColor) : 'rgba(148,163,184,0.45)';
+        return '<div data-spacer-direction="vertical" aria-hidden="true" style="width:'+spW+'px;flex:0 0 '+spW+'px;align-self:stretch;min-height:20px;display:flex;align-items:center;justify-content:center;'+cs+'">'+(p.showDivider?'<div style="width:1px;align-self:stretch;min-height:20px;background:'+divColV+';"></div>':'')+'</div>';
+      }
+      const divColH = p.borderColor ? esc(p.borderColor) : '#e2e8f0';
+      return '<div data-spacer-direction="horizontal" aria-hidden="true" style="width:100%;height:'+(p.spacerHeight||20)+'px;display:flex;align-items:center;'+cs+'">'+(p.showDivider?'<hr style="width:100%;border:none;border-top:1px solid '+divColH+';"/>':'')+'</div>';
     }
     if (w.type === 'text') {
       const t = esc(tpl(p.text));

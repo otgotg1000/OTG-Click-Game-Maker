@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.45.0';
-export const ENGINE_SHORT_VERSION = 'v2.45';
-export const ENGINE_RELEASE_SUMMARY = 'Group Multiple Right-Aligned Widgets Together Inside HBox';
+export const ENGINE_VERSION = '2.46.0';
+export const ENGINE_SHORT_VERSION = 'v2.46';
+export const ENGINE_RELEASE_SUMMARY = 'Vertical Orientation & Width Control for Spacer / Divider';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.46.0',
+    shortVersion: 'v2.46',
+    title: 'Vertical Orientation & Width Control for Spacer / Divider',
+    titleId: 'Opsi Vertical & Pengaturan Lebar untuk Spacer / Divider',
+    highlights: [
+      'Vertical Spacer / Divider: added an Orientation toggle (Horizontal | Vertical) and Width (px) setting to Spacer / Divider—making it easy to add side-to-side horizontal spacing or a crisp vertical hairline divider between widgets inside HBox across Canvas, Playtest, and HTML5 exports.',
+    ],
+    highlightsId: [
+      'Spacer / Divider Vertikal: menambahkan pilihan Orientation (Horizontal | Vertical) dan pengaturan Width (px) pada widget Spacer / Divider—memudahkan menambah jarak ruang ke samping ataupun garis pemisah vertikal di antara widget dalam HBox di Canvas, Playtest, dan Export HTML5.',
+    ],
+  },
   {
     version: '2.45.0',
     shortVersion: 'v2.45',

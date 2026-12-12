@@ -101,6 +101,7 @@ import {
   resolveEffectiveListColumns,
   resolveEffectiveMobileUiZoom,
   resolveHboxChildAlign,
+  resolveSpacerConfig,
   SCENE_NAV_NEXT,
   SCENE_NAV_PREV,
   SCROLL_BOX_MAX_HEIGHT_MAX,
@@ -5127,14 +5128,84 @@ test('v2.45: Multiple right-aligned widgets inside an HBox group together on the
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 3. Engine bumped to v2.45 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.45.0');
+  // 3. Historical v2.45 changelog remains localized in EN & ID
+  const v245Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.45.0');
+  assert.ok(v245Entry);
+  assert.ok(v245Entry.title.includes('Grouped Right-Aligned'));
+  assert.ok(v245Entry.titleId?.includes('Widget Rata Kanan'));
+});
+
+test('v2.46: Spacer / Divider supports Vertical orientation & horizontal Width (px) across logic helper, HTML5 export & changelog', () => {
+  // 1. Pure helper resolves horizontal defaults, vertical defaults, clamping, and showDivider
+  const defH = resolveSpacerConfig(undefined);
+  assert.equal(defH.direction, 'horizontal');
+  assert.equal(defH.isVertical, false);
+  assert.equal(defH.heightPx, 16);
+  assert.equal(defH.widthPx, 24);
+  assert.equal(defH.showDivider, false);
+
+  const vert = resolveSpacerConfig({
+    spacerDirection: 'vertical',
+    spacerWidth: 64,
+    showDivider: true,
+  });
+  assert.equal(vert.direction, 'vertical');
+  assert.equal(vert.isVertical, true);
+  assert.equal(vert.widthPx, 64);
+  assert.equal(vert.showDivider, true);
+
+  const clamped = resolveSpacerConfig({
+    spacerDirection: 'vertical',
+    spacerWidth: 1500,
+    spacerHeight: 2,
+    showDivider: false,
+  });
+  assert.equal(clamped.widthPx, 800);
+  assert.equal(clamped.heightPx, 4);
+  assert.equal(clamped.showDivider, false);
+
+  // 2. Standalone HTML5 export renders vertical spacer width (flex: 0 0 Npx) & optional vertical hairline
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push({
+    id: 'w_hbox_vert_spacer',
+    type: 'hbox',
+    name: 'Spaced Header HBox',
+    props: { gap: 8 },
+    children: [
+      { id: 'w_sp_txt_l', type: 'text', name: 'Left', props: { text: 'Left Label' } },
+      {
+        id: 'w_sp_vertical_gap',
+        type: 'spacer',
+        name: 'Wide Side Spacer',
+        props: { spacerDirection: 'vertical', spacerWidth: 64, showDivider: false },
+      },
+      {
+        id: 'w_sp_vertical_line',
+        type: 'spacer',
+        name: 'Vertical Hairline',
+        props: { spacerDirection: 'vertical', spacerWidth: 20, showDivider: true },
+      },
+      { id: 'w_sp_txt_r', type: 'text', name: 'Right', props: { text: 'Right Label' } },
+    ],
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('data-spacer-direction="vertical"'));
+  assert.ok(html.includes('data-spacer-direction="horizontal"'));
+  assert.ok(html.includes('"spacerDirection":"vertical"'));
+  assert.ok(html.includes('flex:0 0 \'+spW+\'px'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 3. Engine bumped to v2.46 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.46.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.45.0');
-  assert.ok(latestEn[0].title.includes('Grouped Right-Aligned'));
-  assert.ok(latestId[0].title.includes('Widget Rata Kanan'));
+  assert.equal(latestEn[0].version, '2.46.0');
+  assert.ok(latestEn[0].title.includes('Vertical Orientation'));
+  assert.ok(latestId[0].title.includes('Opsi Vertical'));
 });
+
 
 
 

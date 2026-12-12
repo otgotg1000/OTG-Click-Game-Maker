@@ -419,13 +419,20 @@ export const WIDGET_CATALOG: WidgetTemplate[] = [
     type: 'spacer',
     label: 'Spacer / Divider',
     category: 'Basic Widgets',
-    description: 'Adds clean vertical breathing room or a subtle horizontal hairline rule.',
+    description: 'Adds clean vertical or horizontal breathing room, or a subtle hairline rule.',
     isContainer: false,
     create: () => ({
       id: uid('spc'),
       type: 'spacer',
       name: 'Spacer / Divider',
-      props: { spacerHeight: 16, showDivider: true, opacity: 100, visible: true },
+      props: {
+        spacerDirection: 'horizontal',
+        spacerHeight: 16,
+        spacerWidth: 24,
+        showDivider: true,
+        opacity: 100,
+        visible: true,
+      },
     }),
   },
 

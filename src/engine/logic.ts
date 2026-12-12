@@ -4105,6 +4105,42 @@ export function resolveHboxChildAlign(
   return 'left';
 }
 
+export interface ResolvedSpacerConfig {
+  direction: 'horizontal' | 'vertical';
+  isVertical: boolean;
+  heightPx: number;
+  widthPx: number;
+  showDivider: boolean;
+}
+
+/**
+ * Resolves Spacer / Divider direction, clamped dimensions, and divider visibility
+ * so horizontal and vertical spacers behave consistently across Canvas, Runtime, and HTML5 export.
+ */
+export function resolveSpacerConfig(
+  props: Partial<WidgetProps> | undefined,
+  defaultHeight = 16,
+  defaultWidth = 24,
+): ResolvedSpacerConfig {
+  const direction: 'horizontal' | 'vertical' =
+    props?.spacerDirection === 'vertical' ? 'vertical' : 'horizontal';
+  const rawH = Number(props?.spacerHeight);
+  const rawW = Number(props?.spacerWidth);
+  const heightPx = Number.isFinite(rawH) && rawH > 0
+    ? Math.max(4, Math.min(600, Math.round(rawH)))
+    : defaultHeight;
+  const widthPx = Number.isFinite(rawW) && rawW > 0
+    ? Math.max(4, Math.min(800, Math.round(rawW)))
+    : defaultWidth;
+  return {
+    direction,
+    isVertical: direction === 'vertical',
+    heightPx,
+    widthPx,
+    showDivider: Boolean(props?.showDivider),
+  };
+}
+
 /**
  * Button size class presets (Small / Medium / Large).
  */

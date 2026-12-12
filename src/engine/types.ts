@@ -389,7 +389,9 @@ export interface WidgetProps {
   modalTitle?: string;
   modalAlign?: 'center' | 'top' | 'bottom';
   openByDefault?: boolean;
+  spacerDirection?: 'horizontal' | 'vertical';
   spacerHeight?: number;
+  spacerWidth?: number;
   showDivider?: boolean;
 
   // Text & Heading & Dialogue Box & Stat Counter

@@ -101,6 +101,7 @@ import {
   resolvePathValue,
   resolveRadioSegmentedColors,
   resolveSelectWidgetOptions,
+  resolveSpacerConfig,
   resolveStatCounterAlign,
   resolveTemplateString,
   resolveWidgetSortDirection,
@@ -1459,10 +1460,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           hboxAlignMargin = ' mx-auto';
         }
       }
+      const isVerticalSpacerChild =
+        widget.type === 'hbox' &&
+        child.type === 'spacer' &&
+        child.props.spacerDirection === 'vertical';
       return (
         <div
           key={child.id}
-          className={`${widget.type === 'hbox' ? 'min-w-0' : 'w-full min-w-0'}${hboxAlignMargin}`}
+          className={`${
+            widget.type === 'hbox'
+              ? isVerticalSpacerChild
+                ? 'min-w-0 shrink-0 self-stretch flex items-center'
+                : 'min-w-0'
+              : 'w-full min-w-0'
+          }${hboxAlignMargin}`}
         >
           {renderedChild}
         </div>
@@ -1822,13 +1833,37 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     // ---- BASIC WIDGETS ----
     if (widget.type === 'spacer') {
+      const spacerCfg = resolveSpacerConfig(p, 20, 24);
+      if (spacerCfg.isVertical) {
+        return (
+          <div
+            className="shrink-0 self-stretch flex items-center justify-center"
+            style={{ width: `${spacerCfg.widthPx}px`, minHeight: '20px', ...customStyle }}
+            data-spacer-direction="vertical"
+            aria-hidden="true"
+          >
+            {spacerCfg.showDivider && (
+              <div
+                className="w-px self-stretch min-h-[20px] bg-slate-300/75 dark:bg-slate-600/75"
+                style={p.borderColor ? { backgroundColor: p.borderColor } : undefined}
+              />
+            )}
+          </div>
+        );
+      }
       return (
         <div
           className="w-full flex items-center"
-          style={{ height: `${p.spacerHeight ?? 20}px`, ...customStyle }}
+          style={{ height: `${spacerCfg.heightPx}px`, ...customStyle }}
+          data-spacer-direction="horizontal"
           aria-hidden="true"
         >
-          {p.showDivider && <hr className="w-full border-t border-slate-200" />}
+          {spacerCfg.showDivider && (
+            <hr
+              className="w-full border-t border-slate-200"
+              style={p.borderColor ? { borderTopColor: p.borderColor } : undefined}
+            />
+          )}
         </div>
       );
     }

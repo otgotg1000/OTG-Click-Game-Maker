@@ -94,6 +94,7 @@ import {
   resolveHboxChildAlign,
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
+  resolveSpacerConfig,
   resolveStatCounterAlign,
   resolveWidgetSortDirection,
   SCROLL_BOX_MAX_HEIGHT_MAX,
@@ -673,6 +674,8 @@ export function SceneEditor({
                   const isNaturalBtn = child.type === 'button' && !child.props.fullWidth;
                   const isNaturalSelect = child.type === 'select' && !child.props.fullWidth;
                   const isNaturalStat = child.type === 'stat_counter';
+                  const isVerticalSpacer =
+                    child.type === 'spacer' && child.props.spacerDirection === 'vertical';
                   const childAlign = resolveHboxChildAlign(child);
                   let autoMarginCls = '';
                   if (childAlign === 'right') {
@@ -683,13 +686,15 @@ export function SceneEditor({
                   } else if (childAlign === 'center') {
                     autoMarginCls = ' mx-auto';
                   }
-                  const hboxChildClass = isNaturalBtn
-                    ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'}${autoMarginCls}`
-                    : isNaturalSelect
-                      ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[180px] max-w-full'}${autoMarginCls}`
-                      : isNaturalStat
-                        ? `${cleanPreview ? 'w-fit' : 'min-w-[160px]'}${autoMarginCls}`
-                        : `min-w-[210px] flex-1${autoMarginCls}`;
+                  const hboxChildClass = isVerticalSpacer
+                    ? `${cleanPreview ? 'w-fit shrink-0 self-stretch flex items-center' : 'min-w-[140px] shrink-0'}${autoMarginCls}`
+                    : isNaturalBtn
+                      ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'}${autoMarginCls}`
+                      : isNaturalSelect
+                        ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[180px] max-w-full'}${autoMarginCls}`
+                        : isNaturalStat
+                          ? `${cleanPreview ? 'w-fit' : 'min-w-[160px]'}${autoMarginCls}`
+                          : `min-w-[210px] flex-1${autoMarginCls}`;
                   return (
                     <div key={child.id} className={hboxChildClass}>
                       {renderEditableWidget(child, depth + 1, true)}
@@ -1486,9 +1491,39 @@ export function SceneEditor({
       }
 
       if (w.type === 'spacer') {
+        const spacerCfg = resolveSpacerConfig(p, 16, 24);
+        if (spacerCfg.isVertical) {
+          return (
+            <div
+              className={`flex items-center justify-center self-stretch shrink-0 ${cleanPreview ? '' : 'mx-auto border border-dashed border-slate-300/70 dark:border-slate-700/70 rounded'}`}
+              style={{
+                width: `${spacerCfg.widthPx}px`,
+                minHeight: 24,
+                ...customStyle,
+              }}
+              data-spacer-direction="vertical"
+            >
+              {spacerCfg.showDivider && (
+                <div
+                  className="w-px self-stretch min-h-[20px] bg-slate-300 dark:bg-slate-600"
+                  style={p.borderColor ? { backgroundColor: p.borderColor } : undefined}
+                />
+              )}
+            </div>
+          );
+        }
         return (
-          <div className="flex items-center" style={{ height: Math.max(8, p.spacerHeight ?? 16), ...customStyle }}>
-            {p.showDivider && <div className="w-full border-t border-slate-200 dark:border-slate-800" />}
+          <div
+            className="flex items-center"
+            style={{ height: Math.max(8, spacerCfg.heightPx), ...customStyle }}
+            data-spacer-direction="horizontal"
+          >
+            {spacerCfg.showDivider && (
+              <div
+                className="w-full border-t border-slate-200 dark:border-slate-800"
+                style={p.borderColor ? { borderTopColor: p.borderColor } : undefined}
+              />
+            )}
           </div>
         );
       }
@@ -5006,41 +5041,116 @@ export function SceneEditor({
                   </div>
                 )}
 
-                {selectedWidget.type === 'spacer' && (
-                  <div className={INSPECTOR_SECTION_WRAP}>
-                    <div className={INSPECTOR_SECTION_HEADING}>Spacer &amp; Divider</div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Height (px)</label>
-                      <input
-                        type="number"
-                        min={4}
-                        max={120}
-                        value={selectedWidget.props.spacerHeight ?? 16}
-                        onChange={(e) =>
-                          updateSelectedWidget((w) => ({
-                            ...w,
-                            props: { ...w.props, spacerHeight: Number(e.target.value) || 16 },
-                          }))
-                        }
-                        className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
-                      />
+                {selectedWidget.type === 'spacer' && (() => {
+                  const spacerCfg = resolveSpacerConfig(selectedWidget.props, 16, 24);
+                  return (
+                    <div className={INSPECTOR_SECTION_WRAP}>
+                      <div className={INSPECTOR_SECTION_HEADING}>Spacer &amp; Divider</div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Orientation
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Spacer orientation">
+                          {(['horizontal', 'vertical'] as const).map((dir) => {
+                            const active = spacerCfg.direction === dir;
+                            return (
+                              <label
+                                key={dir}
+                                className={`flex items-center justify-center rounded-md border px-2 py-1.5 text-[11px] font-semibold capitalize cursor-pointer transition ${
+                                  active
+                                    ? 'border-blue-500 bg-blue-600 text-white'
+                                    : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`spacer-dir-${selectedWidget.id}`}
+                                  value={dir}
+                                  checked={active}
+                                  onChange={() =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: {
+                                        ...w.props,
+                                        spacerDirection: dir,
+                                        spacerWidth: w.props.spacerWidth ?? 24,
+                                        spacerHeight: w.props.spacerHeight ?? 16,
+                                      },
+                                    }))
+                                  }
+                                  data-testid={`insp-spacer-dir-${dir}`}
+                                  className="sr-only"
+                                />
+                                {dir === 'horizontal' ? 'Horizontal' : 'Vertical'}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      {spacerCfg.isVertical ? (
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Width (px)
+                          </label>
+                          <input
+                            type="number"
+                            min={4}
+                            max={800}
+                            value={selectedWidget.props.spacerWidth ?? 24}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, spacerWidth: Number(e.target.value) || 24 },
+                              }))
+                            }
+                            data-testid="insp-spacer-width"
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                          />
+                          <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                            Adds side-to-side horizontal space between widgets (ideal inside HBox).
+                          </p>
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Height (px)
+                          </label>
+                          <input
+                            type="number"
+                            min={4}
+                            max={600}
+                            value={selectedWidget.props.spacerHeight ?? 16}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, spacerHeight: Number(e.target.value) || 16 },
+                              }))
+                            }
+                            data-testid="insp-spacer-height"
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                          />
+                        </div>
+                      )}
+                      <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedWidget.props.showDivider)}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, showDivider: e.target.checked },
+                            }))
+                          }
+                          data-testid="insp-spacer-divider-toggle"
+                          className="accent-blue-600"
+                        />
+                        {spacerCfg.isVertical
+                          ? 'Show vertical hairline divider'
+                          : 'Show horizontal hairline divider'}
+                      </label>
                     </div>
-                    <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedWidget.props.showDivider)}
-                        onChange={(e) =>
-                          updateSelectedWidget((w) => ({
-                            ...w,
-                            props: { ...w.props, showDivider: e.target.checked },
-                          }))
-                        }
-                        className="accent-blue-600"
-                      />
-                      Show horizontal hairline divider
-                    </label>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {selectedWidget.type === 'dialogue_box' && (
                   <div className={INSPECTOR_SECTION_WRAP}>
