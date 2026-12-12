@@ -4821,10 +4821,10 @@ test('v2.38: One-click Add All Themes, selective Toggle Theme Picker, scrollable
 });
 
 test('v2.39: Historical changelog entry remains localized in EN & ID', () => {
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.ok(latestEn.some((e) => e.version === '2.39.0'));
-  assert.ok(latestId.some((e) => e.version === '2.39.0'));
+  const entry = ENGINE_CHANGELOG.find((e) => e.version === '2.39.0');
+  assert.ok(entry);
+  assert.ok(entry.title.includes('15 Built-In Theme'));
+  assert.ok(entry.titleId?.includes('15 Preset Theme'));
 });
 
 test('v2.40: Permanently removes 6 legacy themes (neon, forest, ocean, velvet_gold, sunset, sakura) across engine, studio & HTML5 export', () => {
@@ -4946,13 +4946,59 @@ test('v2.41: Hideable Stat Counter label/subtext (Live Balance), Event Sheet Loa
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 5. Engine bumped to v2.41 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.41.0');
+  // 5. Historical v2.41 changelog remains localized in EN & ID
+  const v241Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.41.0');
+  assert.ok(v241Entry);
+  assert.ok(v241Entry.title.includes('Stat Counter'));
+  assert.ok(v241Entry.titleId?.includes('Stat Counter'));
+});
+
+test('v2.42: Stat Counter underlay transparency (bgOpacity) fades background across CSS helper, HTML5 export & changelog', () => {
+  // 1. Background opacity helper preserves numbers/text by returning background-only colors
+  assert.equal(applyBackgroundOpacity('#0f172a', 0), 'transparent');
+  assert.equal(applyBackgroundOpacity('#0f172a', 35), 'color-mix(in srgb, #0f172a 35%, transparent)');
+  assert.equal(applyBackgroundOpacity('#0f172a', 100), '#0f172a');
+
+  // 2. HTML5 export emits underlay opacity for stat_counter with both custom bgColor and theme default surface
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_stat_semi',
+      type: 'stat_counter',
+      name: 'Semi-Transparent Stat',
+      props: {
+        fieldLabel: 'Cash',
+        valueExpr: '2500',
+        statFormat: 'money',
+        bgOpacity: 35,
+      },
+    },
+    {
+      id: 'w_stat_clear',
+      type: 'stat_counter',
+      name: 'Clear Stat',
+      props: {
+        fieldLabel: 'Stamina',
+        valueExpr: '80',
+        bgOpacity: 0,
+      },
+    },
+  );
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('applyBgOpacity(p.bgColor || THEME.surfaceColor, p.bgOpacity)'));
+  assert.ok(html.includes('"bgOpacity":35'));
+  assert.ok(html.includes('"bgOpacity":0'));
+  assert.ok(html.includes('data-bg-opacity="'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 3. Engine bumped to v2.42 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.42.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.41.0');
-  assert.ok(latestEn[0].title.includes('Stat Counter'));
-  assert.ok(latestId[0].title.includes('Stat Counter'));
+  assert.equal(latestEn[0].version, '2.42.0');
+  assert.ok(latestEn[0].title.includes('Underlay Transparency'));
+  assert.ok(latestId[0].title.includes('Transparansi Underlay'));
 });
 
 

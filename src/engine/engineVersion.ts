@@ -1,7 +1,6 @@
-export const ENGINE_VERSION = '2.41.0';
-export const ENGINE_SHORT_VERSION = 'v2.41';
-export const ENGINE_RELEASE_SUMMARY =
-  'Hideable Stat Counter Label & Subtext + Event Sheet Load Game Actions';
+export const ENGINE_VERSION = '2.42.0';
+export const ENGINE_SHORT_VERSION = 'v2.42';
+export const ENGINE_RELEASE_SUMMARY = 'Stat Counter Underlay Transparency Control';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -107,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.42.0',
+    shortVersion: 'v2.42',
+    title: 'Stat Counter Underlay Transparency Control',
+    titleId: 'Pengaturan Transparansi Underlay Stat Counter',
+    highlights: [
+      'Stat Counter Underlay Opacity Slider: added an Underlay Opacity (0–100%) slider directly in the Metric Counter Inspector—fading only the Stat Counter background/underlay across Canvas, Playtest, and HTML5 exports while keeping numbers, labels, and subtext 100% crisp.',
+    ],
+    highlightsId: [
+      'Slider Transparansi Underlay Stat Counter: menambahkan pengaturan Underlay Opacity (0–100%) di panel Metric Counter untuk mengatur transparansi latar belakang Stat Counter di Canvas, Playtest, dan Export HTML5—hingga transparan penuh (0%) tanpa memudarkan angka atau teks.',
+    ],
+  },
   {
     version: '2.41.0',
     shortVersion: 'v2.41',

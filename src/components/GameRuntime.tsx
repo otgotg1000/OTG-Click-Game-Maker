@@ -2000,9 +2000,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const rawLabel =
         p.fieldLabel !== undefined ? resolveTemplateString(p.fieldLabel, state, project) : widget.name;
       const showLabel = p.showStatLabel !== false && Boolean(rawLabel.trim());
+      const hasUnderlayOpacity = p.bgOpacity != null && p.bgOpacity < 100;
+      const statUnderlayStyle: React.CSSProperties = hasUnderlayOpacity
+        ? {
+            backgroundColor: applyBackgroundOpacity(p.bgColor || theme.surfaceColor, p.bgOpacity),
+            ...(Number(p.bgOpacity) <= 0 && !p.glassmorphism
+              ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+              : {}),
+          }
+        : {};
 
       return (
         <div
+          data-testid="runtime-stat-counter"
+          data-bg-opacity={p.bgOpacity ?? 100}
           onMouseEnter={hoverHandler}
           style={{
             backgroundColor: theme.surfaceColor,
@@ -2011,6 +2022,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             borderRadius: themeRadius,
             ...themeGlassSurface,
             ...customStyle,
+            ...statUnderlayStyle,
           }}
           className={`w-full rounded-xl border px-4 py-3.5 ${animClass}`}
         >
