@@ -77,6 +77,8 @@ import {
   moveItemInList,
   navigateToSceneInState,
   normalizeBindPath,
+  normalizeScrollBoxMaxHeight,
+  normalizeScrollBoxMaxWidth,
   parseItemDetailFields,
   pickDefaultGroupByField,
   renameArrayRowFolder,
@@ -97,6 +99,8 @@ import {
   resolveEffectiveMobileUiZoom,
   SCENE_NAV_NEXT,
   SCENE_NAV_PREV,
+  SCROLL_BOX_MAX_HEIGHT_MAX,
+  SCROLL_BOX_MAX_WIDTH_MAX,
   sortArrayRecordFields,
   sortObjectKeys,
   updateMatchingArrayRecords,
@@ -4482,10 +4486,8 @@ test('v2.34: Mobile UI/Font Zoom helper, position:fixed render preservation, rot
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
   // 3. v2.34 changelog entry remains documented in both EN & ID
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.ok(latestEn.some((e) => e.version === '2.34.0' && e.title.includes('Mobile UI')));
-  assert.ok(latestId.some((e) => e.version === '2.34.0' && e.title.includes('Mobile UI Zoom')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.34.0' && e.title.includes('Mobile UI')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.34.0' && (e.titleId ?? '').includes('Mobile UI Zoom')));
 });
 
 test('v2.35: Slim non-overlapping scrollbar, compact HBox-aligned Dropdown, themed landscape dropdown popup & changelog', () => {
@@ -4684,12 +4686,72 @@ test('v2.36: Mobile UI & Font Zoom slider, variable-driven Card Layout Style acr
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
 
-  // 5. Engine bumped to v2.36 with localized EN & ID changelog
-  assert.equal(ENGINE_VERSION, '2.36.0');
+  // 5. v2.36 changelog remains documented in latest 3 updates
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.36.0');
-  assert.ok(latestEn[0].title.includes('Slider'));
-  assert.ok(latestId[0].title.includes('Slider'));
+  assert.ok(latestEn.some((e) => e.version === '2.36.0' && e.title.includes('Slider')));
+  assert.ok(latestId.some((e) => e.version === '2.36.0' && e.title.includes('Slider')));
 });
+
+test('v2.37: Scroll Box 1100px maxHeight ceiling, optional maxWidth across vertical & horizontal boxes, HTML5 export & changelog', () => {
+  // 1. Bounds & normalizers
+  assert.equal(SCROLL_BOX_MAX_HEIGHT_MAX, 1100);
+  assert.equal(SCROLL_BOX_MAX_WIDTH_MAX, 2400);
+  assert.equal(normalizeScrollBoxMaxHeight(1100, 240), 1100);
+  assert.equal(normalizeScrollBoxMaxHeight(950, 240), 950);
+  assert.equal(normalizeScrollBoxMaxHeight(1500, 240), 1100);
+  assert.equal(normalizeScrollBoxMaxHeight(40, 240), 80);
+  assert.equal(normalizeScrollBoxMaxHeight(undefined, 240), 240);
+
+  assert.equal(normalizeScrollBoxMaxWidth(undefined), undefined);
+  assert.equal(normalizeScrollBoxMaxWidth(''), undefined);
+  assert.equal(normalizeScrollBoxMaxWidth(0), undefined);
+  assert.equal(normalizeScrollBoxMaxWidth(640), 640);
+  assert.equal(normalizeScrollBoxMaxWidth(80), 120);
+  assert.equal(normalizeScrollBoxMaxWidth(3000), 2400);
+
+  // 2. HTML5 export emits clamped 1100px max-height & optional max-width on vertical & horizontal scroll_box
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push(
+    {
+      id: 'sb_vert_tall',
+      type: 'scroll_box',
+      name: 'Tall Scroll Box',
+      props: {
+        scrollDirection: 'vertical',
+        maxHeight: 1100,
+        maxWidth: 680,
+      },
+      children: [],
+    },
+    {
+      id: 'sb_horiz_capped',
+      type: 'scroll_box',
+      name: 'Capped Horizontal Scroll Box',
+      props: {
+        scrollDirection: 'horizontal',
+        maxWidth: 920,
+      },
+      children: [],
+    },
+  );
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('Math.min(1100,'));
+  assert.ok(html.includes("const sbMaxWCss = sbMaxW ? ('max-width:' + sbMaxW + 'px;') : '';"));
+  assert.ok(html.includes('"maxHeight":1100'));
+  assert.ok(html.includes('"maxWidth":680'));
+  assert.ok(html.includes('"maxWidth":920'));
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+
+  // 3. Engine bumped to v2.37 with localized EN & ID changelog
+  assert.equal(ENGINE_VERSION, '2.37.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.37.0');
+  assert.ok(latestEn[0].title.includes('1100px'));
+  assert.ok(latestId[0].title.includes('Max Width'));
+});
+
 

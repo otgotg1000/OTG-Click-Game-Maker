@@ -1705,6 +1705,24 @@ export function resolveEffectiveListColumns(
   return Math.max(1, Math.min(maxCols, baseColumns ?? defaultCols));
 }
 
+export const SCROLL_BOX_MAX_HEIGHT_MIN = 80;
+export const SCROLL_BOX_MAX_HEIGHT_MAX = 1100;
+export const SCROLL_BOX_MAX_WIDTH_MIN = 120;
+export const SCROLL_BOX_MAX_WIDTH_MAX = 2400;
+
+export function normalizeScrollBoxMaxHeight(rawValue: unknown, fallback = 240): number {
+  const n = Number(rawValue);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.max(SCROLL_BOX_MAX_HEIGHT_MIN, Math.min(SCROLL_BOX_MAX_HEIGHT_MAX, Math.round(n)));
+}
+
+export function normalizeScrollBoxMaxWidth(rawValue: unknown): number | undefined {
+  if (rawValue === undefined || rawValue === null || rawValue === '') return undefined;
+  const n = Number(rawValue);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.max(SCROLL_BOX_MAX_WIDTH_MIN, Math.min(SCROLL_BOX_MAX_WIDTH_MAX, Math.round(n)));
+}
+
 function formatActionLimitSuffix(action: Pick<EventAction, 'minVal' | 'maxVal'>): string {
   const hasMin = typeof action.minVal === 'number' && Number.isFinite(action.minVal);
   const hasMax = typeof action.maxVal === 'number' && Number.isFinite(action.maxVal);

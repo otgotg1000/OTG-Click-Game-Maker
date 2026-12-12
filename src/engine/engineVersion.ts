@@ -1,7 +1,7 @@
-export const ENGINE_VERSION = '2.36.0';
-export const ENGINE_SHORT_VERSION = 'v2.36';
+export const ENGINE_VERSION = '2.37.0';
+export const ENGINE_SHORT_VERSION = 'v2.37';
 export const ENGINE_RELEASE_SUMMARY =
-  'Mobile UI Zoom Slider & Variable-Driven Card Layout Style';
+  'Scroll Box 1100px Max Height & Max Width Option';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -107,6 +107,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.37.0',
+    shortVersion: 'v2.37',
+    title: 'Scroll Box 1100px Max Height & Custom Max Width',
+    titleId: 'Batas Max Height Scroll Box 1100px & Opsi Max Width',
+    highlights: [
+      'Higher Scroll Box Max Height Limit: raised the Scroll Box Max Height ceiling from 800 px to 1100 px across the Widget Inspector, Canvas preview, Playtest, and HTML5 export.',
+      'New Scroll Box Max Width Option: added an optional Max Width (120–2400 px, or blank for 100% Auto) setting for both Vertical and Horizontal Scroll Boxes.',
+    ],
+    highlightsId: [
+      'Batas Max Height Scroll Box Lebih Tinggi: menaikkan batas maksimal Max Height pada Scroll Box dari 800 px menjadi 1100 px di Inspector, Canvas, Playtest, dan hasil export HTML5.',
+      'Opsi Max Width Baru pada Scroll Box: menambahkan pengaturan Max Width opsional (120–2400 px, atau kosongkan untuk 100% Auto) baik untuk Scroll Box Vertikal maupun Horizontal.',
+    ],
+  },
   {
     version: '2.36.0',
     shortVersion: 'v2.36',

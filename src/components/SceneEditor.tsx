@@ -81,6 +81,8 @@ import {
   isGlassTheme,
   isValidCardLayoutPreset,
   moveItemInList,
+  normalizeScrollBoxMaxHeight,
+  normalizeScrollBoxMaxWidth,
   resolveDataTableCellValue,
   resolveMultiArrayRecords,
   parseItemDetailFields,
@@ -92,6 +94,10 @@ import {
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
   resolveWidgetSortDirection,
+  SCROLL_BOX_MAX_HEIGHT_MAX,
+  SCROLL_BOX_MAX_HEIGHT_MIN,
+  SCROLL_BOX_MAX_WIDTH_MAX,
+  SCROLL_BOX_MAX_WIDTH_MIN,
   sortArrayRecords,
   toggleItemDetailField,
 } from '../engine/logic';
@@ -782,6 +788,8 @@ export function SceneEditor({
 
       if (w.type === 'scroll_box') {
         const isHoriz = p.scrollDirection === 'horizontal';
+        const maxH = normalizeScrollBoxMaxHeight(p.maxHeight, 240);
+        const maxW = normalizeScrollBoxMaxWidth(p.maxWidth);
         return (
           <div
             data-scroll-direction={isHoriz ? 'horizontal' : 'vertical'}
@@ -791,15 +799,16 @@ export function SceneEditor({
                 : 'overflow-y-auto space-y-2'
             }`}
             style={{
-              ...(isHoriz ? { gap: p.gap ?? 10 } : { maxHeight: p.maxHeight ?? 200 }),
+              ...(isHoriz ? { gap: p.gap ?? 10 } : { maxHeight: maxH }),
+              ...(maxW ? { width: '100%', maxWidth: `${maxW}px` } : {}),
               ...customStyle,
             }}
           >
             {(w.children ?? []).length === 0 ? (
               <div className="text-[11px] text-slate-400 text-center py-3 w-full">
                 {isHoriz
-                  ? 'Horizontal Scroll Box — nest cards, images, or buttons side by side.'
-                  : `Scrollable container (max ${p.maxHeight ?? 240}px) — nest lists or cards inside.`}
+                  ? `Horizontal Scroll Box${maxW ? ` (max ${maxW}px wide)` : ''} — nest cards, images, or buttons side by side.`
+                  : `Scrollable container (max ${maxW ? `${maxW}px W × ` : ''}${maxH}px H) — nest lists or cards inside.`}
               </div>
             ) : isHoriz ? (
               (w.children ?? []).map((child) => (
@@ -4830,26 +4839,119 @@ export function SceneEditor({
                             <option value="horizontal">Horizontal Only</option>
                           </select>
                         </div>
-                        {(selectedWidget.props.scrollDirection ?? 'vertical') === 'vertical' && (
-                          <div>
-                            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                              Max Height (px)
-                            </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(selectedWidget.props.scrollDirection ?? 'vertical') === 'vertical' && (
+                            <div>
+                              <label
+                                htmlFor="insp-scroll-max-height"
+                                className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                              >
+                                Max Height (px)
+                              </label>
+                              <input
+                                id="insp-scroll-max-height"
+                                data-testid="insp-scroll-max-height"
+                                type="number"
+                                min={SCROLL_BOX_MAX_HEIGHT_MIN}
+                                max={SCROLL_BOX_MAX_HEIGHT_MAX}
+                                value={selectedWidget.props.maxHeight ?? 240}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const num = Number(raw);
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: {
+                                      ...w.props,
+                                      maxHeight:
+                                        raw === ''
+                                          ? 240
+                                          : Number.isFinite(num)
+                                            ? Math.min(SCROLL_BOX_MAX_HEIGHT_MAX, Math.round(num))
+                                            : 240,
+                                    },
+                                  }));
+                                }}
+                                onBlur={(e) => {
+                                  const clamped = normalizeScrollBoxMaxHeight(e.target.value, 240);
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, maxHeight: clamped },
+                                  }));
+                                }}
+                                className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                              />
+                            </div>
+                          )}
+                          <div
+                            className={
+                              (selectedWidget.props.scrollDirection ?? 'vertical') === 'horizontal'
+                                ? 'col-span-2'
+                                : ''
+                            }
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-1">
+                              <label
+                                htmlFor="insp-scroll-max-width"
+                                className="block font-semibold text-slate-700 dark:text-slate-300"
+                              >
+                                Max Width (px)
+                              </label>
+                              {selectedWidget.props.maxWidth != null && (
+                                <button
+                                  type="button"
+                                  data-testid="insp-scroll-max-width-clear"
+                                  onClick={() =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, maxWidth: undefined },
+                                    }))
+                                  }
+                                  className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                >
+                                  Auto
+                                </button>
+                              )}
+                            </div>
                             <input
+                              id="insp-scroll-max-width"
+                              data-testid="insp-scroll-max-width"
                               type="number"
-                              min={80}
-                              max={800}
-                              value={selectedWidget.props.maxHeight ?? 240}
-                              onChange={(e) =>
+                              min={SCROLL_BOX_MAX_WIDTH_MIN}
+                              max={SCROLL_BOX_MAX_WIDTH_MAX}
+                              placeholder="Auto (100%)"
+                              value={selectedWidget.props.maxWidth ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const num = Number(raw);
                                 updateSelectedWidget((w) => ({
                                   ...w,
-                                  props: { ...w.props, maxHeight: Number(e.target.value) || 240 },
-                                }))
-                              }
-                              className="w-full rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 tabular-nums"
+                                  props: {
+                                    ...w.props,
+                                    maxWidth:
+                                      raw === ''
+                                        ? undefined
+                                        : Number.isFinite(num) && num > 0
+                                          ? Math.min(SCROLL_BOX_MAX_WIDTH_MAX, Math.round(num))
+                                          : undefined,
+                                  },
+                                }));
+                              }}
+                              onBlur={(e) => {
+                                const clamped = normalizeScrollBoxMaxWidth(e.target.value);
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, maxWidth: clamped },
+                                }));
+                              }}
+                              className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
                             />
                           </div>
-                        )}
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {(selectedWidget.props.scrollDirection ?? 'vertical') === 'vertical'
+                            ? `Max Height: ${SCROLL_BOX_MAX_HEIGHT_MIN}–${SCROLL_BOX_MAX_HEIGHT_MAX}px · Max Width: ${SCROLL_BOX_MAX_WIDTH_MIN}–${SCROLL_BOX_MAX_WIDTH_MAX}px (blank = 100%)`
+                            : `Max Width: ${SCROLL_BOX_MAX_WIDTH_MIN}–${SCROLL_BOX_MAX_WIDTH_MAX}px (leave blank for 100% width)`}
+                        </p>
                       </div>
                     )}
                   </div>

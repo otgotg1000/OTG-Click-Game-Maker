@@ -1805,14 +1805,17 @@ ${
       return '<div class="'+(p.surface==='subtle'?'panel-subtle':'panel')+anim+'" data-hover-widget="'+w.id+'"'+pfAttr+' style="width:100%;gap:'+(p.gap||12)+'px;padding:'+(p.padding||16)+'px;'+containerUnderlayCss(p,'white')+cs+'">'+childrenHtml+'</div>';
     }
     if (w.type === 'scroll_box') {
+      const sbMaxH = Math.max(80, Math.min(1100, Math.round(Number(p.maxHeight) || 260)));
+      const sbMaxW = (p.maxWidth !== undefined && p.maxWidth !== null && Number(p.maxWidth) > 0) ? Math.max(120, Math.min(2400, Math.round(Number(p.maxWidth)))) : 0;
+      const sbMaxWCss = sbMaxW ? ('max-width:' + sbMaxW + 'px;') : '';
       if (p.scrollDirection === 'horizontal') {
         const horizKids = (w.children || []).map(c => {
           const isContainerChild = c.type === 'vbox' || c.type === 'panel' || c.type === 'banner' || c.type === 'grid';
           return '<div style="flex:0 0 auto;'+(isContainerChild?'min-width:260px;':'')+'">'+renderWidget(c, false)+'</div>';
         }).join('');
-        return '<div class="panel'+anim+'" data-scroll-direction="horizontal" style="width:100%;display:flex;flex-direction:row;flex-wrap:nowrap;align-items:stretch;gap:'+(p.gap||10)+'px;padding:'+(p.padding||12)+'px;overflow-x:auto;overflow-y:hidden;'+containerUnderlayCss(p,'white')+cs+'">'+horizKids+'</div>';
+        return '<div class="panel'+anim+'" data-scroll-direction="horizontal" style="width:100%;'+sbMaxWCss+'display:flex;flex-direction:row;flex-wrap:nowrap;align-items:stretch;gap:'+(p.gap||10)+'px;padding:'+(p.padding||12)+'px;overflow-x:auto;overflow-y:hidden;'+containerUnderlayCss(p,'white')+cs+'">'+horizKids+'</div>';
       }
-      return '<div class="panel'+anim+'" data-scroll-direction="vertical" style="width:100%;gap:'+(p.gap||10)+'px;padding:'+(p.padding||12)+'px;max-height:'+(p.maxHeight||260)+'px;overflow-y:auto;'+containerUnderlayCss(p,'white')+cs+'">'+childrenHtml+'</div>';
+      return '<div class="panel'+anim+'" data-scroll-direction="vertical" style="width:100%;'+sbMaxWCss+'gap:'+(p.gap||10)+'px;padding:'+(p.padding||12)+'px;max-height:'+sbMaxH+'px;overflow-y:auto;'+containerUnderlayCss(p,'white')+cs+'">'+childrenHtml+'</div>';
     }
     if (w.type === 'tabs') {
       const kids = w.children || [];

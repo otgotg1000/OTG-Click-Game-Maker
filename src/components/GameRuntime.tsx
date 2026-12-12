@@ -84,6 +84,8 @@ import {
   isWidgetDisabled,
   navigateToSceneInState,
   normalizeBindPath,
+  normalizeScrollBoxMaxHeight,
+  normalizeScrollBoxMaxWidth,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveDataTableCellValue,
@@ -1569,6 +1571,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     if (widget.type === 'scroll_box') {
       const isHoriz = p.scrollDirection === 'horizontal';
+      const maxH = normalizeScrollBoxMaxHeight(p.maxHeight, 260);
+      const maxW = normalizeScrollBoxMaxWidth(p.maxWidth);
       return (
         <div
           data-scroll-direction={isHoriz ? 'horizontal' : 'vertical'}
@@ -1580,7 +1584,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           style={{
             gap: `${p.gap ?? 10}px`,
             padding: `${p.padding ?? 12}px`,
-            ...(isHoriz ? {} : { maxHeight: `${p.maxHeight ?? 260}px` }),
+            ...(isHoriz ? {} : { maxHeight: `${maxH}px` }),
+            ...(maxW ? { maxWidth: `${maxW}px` } : {}),
             ...getRuntimeContainerUnderlay('white'),
             borderRadius: themeRadius,
             ...customStyle,

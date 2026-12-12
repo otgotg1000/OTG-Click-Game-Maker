@@ -383,6 +383,7 @@ export interface WidgetProps {
   surface?: 'transparent' | 'white' | 'subtle' | 'dark';
   minHeight?: number;
   maxHeight?: number;
+  maxWidth?: number;
   scrollDirection?: 'vertical' | 'horizontal';
   visible?: boolean;
   enterAnimation?: WidgetAnimationType;
