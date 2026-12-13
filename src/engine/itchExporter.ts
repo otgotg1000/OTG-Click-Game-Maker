@@ -279,9 +279,10 @@ export function generateStandaloneHtml(project: GameProject): string {
   .modal-backdrop { position: fixed; inset: 0; width: 100vw; height: 100vh; background: rgba(2,6,23,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999; }
   .modal-card { width: 100%; max-width: 520px; max-height: 88vh; display: flex; flex-direction: column; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: 14px; border: 1px solid var(--sc-border, #e2e8f0); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
   .modal-head { padding: 12px 16px; border-bottom: 1px solid var(--sc-border, #e2e8f0); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: calc(14px * var(--sc-font-scale, 1)); }
-  .sidebar-backdrop { position: fixed; inset: 0; width: 100vw; height: 100vh; background: rgba(2,6,23,0.62); display: flex; align-items: stretch; z-index: 9999; }
+  .sc-sidebar-stage-anchor { position: sticky; top: 0; left: 0; width: 100%; height: 0; overflow: visible; z-index: 80; flex-shrink: 0; pointer-events: none; }
+  .sidebar-backdrop { position: absolute; top: 0; left: 0; width: 100%; height: var(--sc-stage-h, 100vh); overflow: hidden; background: rgba(2,6,23,0.62); display: flex; align-items: stretch; pointer-events: auto; }
   .sidebar-backdrop.no-dim { background: transparent; pointer-events: none; }
-  .sidebar-panel { pointer-events: auto; height: 100%; max-width: min(92vw, 100%); display: flex; flex-direction: column; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
+  .sidebar-panel { pointer-events: auto; height: 100%; max-width: 92%; display: flex; flex-direction: column; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
   .sidebar-panel.side-left { border-right: 1px solid var(--sc-border, #e2e8f0); }
   .sidebar-panel.side-right { border-left: 1px solid var(--sc-border, #e2e8f0); }
   .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--sc-border, #e2e8f0); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 700; font-size: calc(14px * var(--sc-font-scale, 1)); flex-shrink: 0; }
@@ -360,9 +361,7 @@ export function generateStandaloneHtml(project: GameProject): string {
   .sc-reduced-motion *, .sc-reduced-motion *::before, .sc-reduced-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .sc-mobile-rotated-landscape #sc-modal-layer { position: fixed; left: 50%; top: 50%; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); z-index: 9999; pointer-events: none; }
   .sc-mobile-rotated-landscape #sc-modal-layer .modal-backdrop,
-  .sc-mobile-rotated-landscape #sc-modal-layer .sidebar-backdrop,
   .sc-mobile-rotated-landscape #sc-modal-layer .sc-select-backdrop { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
-  .sc-mobile-rotated-landscape #sc-modal-layer .sidebar-backdrop.no-dim { pointer-events: none; }
   .sc-mobile-rotated-landscape #sc-splash-screen,
   .sc-mobile-rotated-landscape #sc-offline-modal,
   .sc-mobile-rotated-landscape #sc-exit-modal { position: fixed; left: 50%; top: 50%; right: auto; bottom: auto; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); }
@@ -3315,6 +3314,7 @@ ${
       }
     }
     root.classList.toggle('sc-custom-touch-scroll', rotateStage || scaleMode === 'scale');
+    if (root.clientHeight > 0) root.style.setProperty('--sc-stage-h', root.clientHeight + 'px');
     window.__scStageView = {
       rotated: rotateStage,
       scale: activeScale,
@@ -3425,12 +3425,14 @@ ${
         '</aside></div>';
     }).join('');
 
+    const sidebarAnchorHtml = sceneSidebarsHtml ? '<div class="sc-sidebar-stage-anchor">' + sceneSidebarsHtml + '</div>' : '';
     const particlesHtml = '<canvas id="sc-particles-canvas"></canvas>';
     const viewDeskZoom = (window.__scStageView && window.__scStageView.deskZoom) || 1;
     const viewScaleMode = (window.__scStageView && window.__scStageView.scaleMode) || 'fit';
     const deskZoomCss = (viewScaleMode !== 'scale' && Math.abs(viewDeskZoom - 1) > 0.001) ? ('zoom:' + viewDeskZoom + ';') : '';
     const sceneClass = 'sc-scene-content' + (transClass ? ' ' + transClass : '');
-    root.innerHTML = underlayHtml + particlesHtml + flashHtml + toastHtml + (notice ? '<div class="notice" style="position:relative;z-index:2;margin:16px 26px 0;">'+esc(notice)+'</div>' : '') + '<div class="'+sceneClass+'" data-desktop-zoom="'+((viewScaleMode !== 'scale' && Math.abs(viewDeskZoom - 1) > 0.001) ? viewDeskZoom.toFixed(2) : '1')+'" style="position:relative;z-index:1;width:100%;flex-shrink:0;display:flex;flex-direction:column;gap:16px;padding:24px 26px;'+deskZoomCss+'">' + widgets.map(w => renderWidget(w, false, '')).join('') + '</div>';
+    root.innerHTML = sidebarAnchorHtml + underlayHtml + particlesHtml + flashHtml + toastHtml + (notice ? '<div class="notice" style="position:relative;z-index:2;margin:16px 26px 0;">'+esc(notice)+'</div>' : '') + '<div class="'+sceneClass+'" data-desktop-zoom="'+((viewScaleMode !== 'scale' && Math.abs(viewDeskZoom - 1) > 0.001) ? viewDeskZoom.toFixed(2) : '1')+'" style="position:relative;z-index:1;width:100%;flex-shrink:0;display:flex;flex-direction:column;gap:16px;padding:24px 26px;'+deskZoomCss+'">' + widgets.map(w => renderWidget(w, false, '')).join('') + '</div>';
+    if (root.clientHeight > 0) root.style.setProperty('--sc-stage-h', root.clientHeight + 'px');
     root.scrollTop = sceneChanged ? 0 : prevScrollTop;
 
     const modalLayer = document.getElementById('sc-modal-layer');
@@ -3446,7 +3448,7 @@ ${
         }).join('') +
         '</div></div></div>'
       : '';
-    const allModalsHtml = sceneModalsHtml + sceneSidebarsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml;
+    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml;
     if (modalLayer) {
       modalLayer.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
       modalLayer.style.setProperty('--sc-accent', THEME.accentColor);
@@ -3880,6 +3882,7 @@ ${
 
   function syncStageScrollbar() {
     const root = document.getElementById('stage-frame');
+    if (root && root.clientHeight > 0) root.style.setProperty('--sc-stage-h', root.clientHeight + 'px');
     const bar = document.getElementById('sc-stage-scrollbar');
     const thumb = document.getElementById('sc-stage-scrollbar-thumb');
     if (!root || !bar || !thumb) return;

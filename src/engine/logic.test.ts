@@ -5820,8 +5820,10 @@ test('v2.54: Slide-Out Sidebar Drawer widget (Left or Right) across catalog, pur
   st = executeEventActions([{ id: 'e4', type: 'toggle_sidebar', targetWidgetId: 'sb_right' }], st, project, project.scenes[0].events).nextState;
   assert.equal(st.openSidebars?.sb_right, true);
 
-  // 4. Standalone HTML5 export parity & valid JS
+  // 4. Standalone HTML5 export parity & valid JS (Sidebar anchored strictly inside #stage-frame)
   const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('.sc-sidebar-stage-anchor'));
+  assert.ok(html.includes('--sc-stage-h'));
   assert.ok(html.includes('.sidebar-backdrop'));
   assert.ok(html.includes('.sidebar-panel.side-left'));
   assert.ok(html.includes('.sidebar-panel.side-right'));

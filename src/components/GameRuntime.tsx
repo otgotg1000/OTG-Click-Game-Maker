@@ -636,6 +636,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const pendingWaitTimersRef = useRef<number[]>([]);
   const lastPointerPctRef = useRef<{ xPct: number; yPct: number }>({ xPct: 50, yPct: 42 });
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const stageFrameRef = useRef<HTMLDivElement | null>(null);
   const stageCfg = useMemo(
     () => resolveGameStageConfig(project, state.settings.resolution, state.settings.screenScaleMode),
     [project, state.settings.resolution, state.settings.screenScaleMode],
@@ -703,6 +704,24 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     window.addEventListener('resize', syncSize);
     return () => window.removeEventListener('resize', syncSize);
   }, [previewFrame, activeDrawer, hideToolbar]);
+
+  useEffect(() => {
+    const stageEl = stageFrameRef.current;
+    if (!stageEl) return;
+    const syncStageH = () => {
+      if (stageEl.clientHeight > 0) {
+        stageEl.style.setProperty('--sc-stage-h', `${stageEl.clientHeight}px`);
+      }
+    };
+    syncStageH();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncStageH);
+      ro.observe(stageEl);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncStageH);
+    return () => window.removeEventListener('resize', syncStageH);
+  }, [previewFrame, stageCfg, activeDrawer, hideToolbar, state.currentSceneId, state.openSidebars]);
 
   // Lightweight 100ms ticker only while at least one button cooldown is active
   const hasActiveCooldowns = Object.keys(buttonCooldowns).length > 0;
@@ -6761,11 +6780,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
             return (
               <div
+                ref={stageFrameRef}
                 data-testid="game-runtime-stage"
                 data-preview-frame={previewFrame}
                 data-scale-mode={stageCfg.scaleMode}
                 data-glass-theme={glassActive ? 'true' : 'false'}
-                className={`sc-stage-root relative min-h-0 overflow-y-auto ${state.settings.reducedMotion ? '' : shakeClass} ${
+                className={`sc-stage-root relative min-h-0 overflow-x-hidden overflow-y-auto ${state.settings.reducedMotion ? '' : shakeClass} ${
                   state.settings.highContrast ? 'sc-high-contrast' : ''
                 } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${stageFrameClass}`}
                 style={
@@ -6788,6 +6808,132 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   } as React.CSSProperties
                 }
               >
+                {/* Stage-Contained Slide-Out Sidebar Drawer Layer (stays strictly inside Game UI layout) */}
+                {(() => {
+                  const openSidebarWidgets: Array<{ widget: SceneWidget; effectiveWrap?: TextWrapMode }> = [];
+                  const collectOpenSidebars = (list: SceneWidget[], inheritedWrap?: TextWrapMode) => {
+                    for (const w of list) {
+                      const ov = state.widgetOverrides[w.id] ?? {};
+                      const wp = { ...w.props, ...ov };
+                      if (wp.visible === false) continue;
+                      if (
+                        wp.visibleCondition?.leftPath &&
+                        !evaluateSingleCondition(wp.visibleCondition, state, project)
+                      ) {
+                        continue;
+                      }
+                      const nextWrap: TextWrapMode | undefined = wp.textWrap ?? inheritedWrap;
+                      if (w.type === 'sidebar') {
+                        const isOpen = resolveSidebarOpenState(w.id, state.openSidebars, Boolean(wp.openByDefault));
+                        if (isOpen) {
+                          openSidebarWidgets.push({ widget: { ...w, props: wp }, effectiveWrap: nextWrap });
+                        }
+                      }
+                      if (w.children?.length) {
+                        collectOpenSidebars(w.children, nextWrap);
+                      }
+                    }
+                  };
+                  collectOpenSidebars(resolvedWidgets);
+                  if (openSidebarWidgets.length === 0) return null;
+
+                  return (
+                    <div
+                      data-testid="runtime-sidebar-stage-anchor"
+                      className="sticky top-0 left-0 w-full h-0 overflow-visible z-[80] pointer-events-none"
+                    >
+                      {openSidebarWidgets.map(({ widget: sw, effectiveWrap }) => {
+                        const sp = sw.props;
+                        const sbCfg = resolveSidebarLayoutConfig(sp);
+                        const sidebarTitle =
+                          sp.sidebarTitle !== undefined
+                            ? resolveTemplateString(sp.sidebarTitle, state, project)
+                            : sw.name;
+                        const sidebarCustomStyle = getCustomWidgetStyle(
+                          sp,
+                          { isDark: isDarkTheme, blurPx: glassBlurPx },
+                          effectiveWrap,
+                          true,
+                        );
+                        const closeSidebar = () => {
+                          audioEngine.playSfx('click');
+                          setState((prev) => ({
+                            ...prev,
+                            openSidebars: { ...(prev.openSidebars ?? {}), [sw.id]: false },
+                          }));
+                        };
+                        return (
+                          <div
+                            key={`sidebar-portal-${sw.id}`}
+                            data-testid="runtime-sidebar-backdrop"
+                            data-sidebar-id={sw.id}
+                            data-sidebar-side={sbCfg.side}
+                            data-text-wrap={effectiveWrap || 'default'}
+                            onClick={sbCfg.showBackdrop ? closeSidebar : undefined}
+                            className={`absolute top-0 left-0 w-full overflow-hidden flex items-stretch ${sbCfg.justifyClass} ${
+                              sbCfg.showBackdrop ? 'bg-slate-950/60 pointer-events-auto' : 'pointer-events-none'
+                            }`}
+                            style={{ height: 'var(--sc-stage-h, 100%)' }}
+                          >
+                            <aside
+                              role="dialog"
+                              aria-modal={sbCfg.showBackdrop ? 'true' : 'false'}
+                              aria-label={sidebarTitle || sw.name}
+                              data-testid="runtime-sidebar-panel"
+                              data-sidebar-id={sw.id}
+                              data-sidebar-side={sbCfg.side}
+                              onClick={(e) => e.stopPropagation()}
+                              className={`${sbCfg.animClass} pointer-events-auto h-full flex flex-col shadow-2xl overflow-hidden ${
+                                sbCfg.borderEdge === 'left' ? 'border-l' : 'border-r'
+                              }`}
+                              style={{
+                                width: `${sbCfg.widthPx}px`,
+                                maxWidth: '92%',
+                                backgroundColor: theme.surfaceColor,
+                                color: theme.textColor,
+                                borderColor: themeBorder,
+                                fontFamily: `"${state.settings.fontFamily}", sans-serif`,
+                                '--sc-font-scale': String(getFontSizeScale(state.settings.fontSize)),
+                                ...sidebarCustomStyle,
+                              } as React.CSSProperties}
+                            >
+                              <div
+                                className="px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0"
+                                style={{ borderColor: themeBorder }}
+                              >
+                                <h3 className="text-sm font-bold truncate">{sidebarTitle}</h3>
+                                <button
+                                  type="button"
+                                  data-testid="runtime-sidebar-close"
+                                  aria-label="Close sidebar"
+                                  onClick={closeSidebar}
+                                  className="p-1.5 rounded-md opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+                                >
+                                  <X className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                              </div>
+                              <div
+                                className="flex-1 overflow-y-auto flex flex-col min-h-0"
+                                style={{ gap: `${sp.gap ?? 12}px`, padding: `${sp.padding ?? 16}px` }}
+                              >
+                                {(sw.children ?? []).map((child) => {
+                                  const renderedChild = renderWidget(child, false, effectiveWrap);
+                                  if (renderedChild === null) return null;
+                                  return (
+                                    <div key={child.id} className="w-full min-w-0">
+                                      {renderedChild}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </aside>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+
                 {underlayImages.map((uw) => {
                   const up = uw.props;
                   const uSrc = resolveTemplateString(up.imageUrl, state, project);
@@ -6997,119 +7143,6 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     })}
                   </div>
                 </div>
-              </div>
-            );
-          });
-        })()}
-
-        {/* Full-Viewport Slide-Out Sidebar Drawer Portal (Left or Right) */}
-        {(() => {
-          const openSidebarWidgets: Array<{ widget: SceneWidget; effectiveWrap?: TextWrapMode }> = [];
-          const collectOpenSidebars = (list: SceneWidget[], inheritedWrap?: TextWrapMode) => {
-            for (const w of list) {
-              const ov = state.widgetOverrides[w.id] ?? {};
-              const wp = { ...w.props, ...ov };
-              if (wp.visible === false) continue;
-              if (wp.visibleCondition?.leftPath && !evaluateSingleCondition(wp.visibleCondition, state, project)) {
-                continue;
-              }
-              const nextWrap: TextWrapMode | undefined = wp.textWrap ?? inheritedWrap;
-              if (w.type === 'sidebar') {
-                const isOpen = resolveSidebarOpenState(w.id, state.openSidebars, Boolean(wp.openByDefault));
-                if (isOpen) {
-                  openSidebarWidgets.push({ widget: { ...w, props: wp }, effectiveWrap: nextWrap });
-                }
-              }
-              if (w.children?.length) {
-                collectOpenSidebars(w.children, nextWrap);
-              }
-            }
-          };
-          collectOpenSidebars(resolvedWidgets);
-
-          return openSidebarWidgets.map(({ widget: sw, effectiveWrap }) => {
-            const sp = sw.props;
-            const sbCfg = resolveSidebarLayoutConfig(sp);
-            const sidebarTitle = sp.sidebarTitle !== undefined
-              ? resolveTemplateString(sp.sidebarTitle, state, project)
-              : sw.name;
-            const sidebarCustomStyle = getCustomWidgetStyle(
-              sp,
-              { isDark: isDarkTheme, blurPx: glassBlurPx },
-              effectiveWrap,
-              true,
-            );
-            const closeSidebar = () => {
-              audioEngine.playSfx('click');
-              setState((prev) => ({
-                ...prev,
-                openSidebars: { ...(prev.openSidebars ?? {}), [sw.id]: false },
-              }));
-            };
-            return (
-              <div
-                key={`sidebar-portal-${sw.id}`}
-                data-testid="runtime-sidebar-backdrop"
-                data-sidebar-id={sw.id}
-                data-sidebar-side={sbCfg.side}
-                data-text-wrap={effectiveWrap || 'default'}
-                onClick={sbCfg.showBackdrop ? closeSidebar : undefined}
-                className={`fixed inset-0 z-50 flex items-stretch ${sbCfg.justifyClass} ${
-                  sbCfg.showBackdrop ? 'bg-slate-950/60' : 'pointer-events-none'
-                }`}
-              >
-                <aside
-                  role="dialog"
-                  aria-modal={sbCfg.showBackdrop ? 'true' : 'false'}
-                  aria-label={sidebarTitle || sw.name}
-                  data-testid="runtime-sidebar-panel"
-                  data-sidebar-id={sw.id}
-                  data-sidebar-side={sbCfg.side}
-                  onClick={(e) => e.stopPropagation()}
-                  className={`${sbCfg.animClass} pointer-events-auto h-full flex flex-col shadow-2xl overflow-hidden ${
-                    sbCfg.borderEdge === 'left' ? 'border-l' : 'border-r'
-                  }`}
-                  style={{
-                    width: `${sbCfg.widthPx}px`,
-                    maxWidth: 'min(92vw, 100%)',
-                    backgroundColor: theme.surfaceColor,
-                    color: theme.textColor,
-                    borderColor: themeBorder,
-                    fontFamily: `"${state.settings.fontFamily}", sans-serif`,
-                    '--sc-font-scale': String(getFontSizeScale(state.settings.fontSize)),
-                    ...sidebarCustomStyle,
-                  } as React.CSSProperties}
-                >
-                  <div
-                    className="px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0"
-                    style={{ borderColor: themeBorder }}
-                  >
-                    <h3 className="text-sm font-bold truncate">{sidebarTitle}</h3>
-                    <button
-                      type="button"
-                      data-testid="runtime-sidebar-close"
-                      aria-label="Close sidebar"
-                      onClick={closeSidebar}
-                      className="p-1.5 rounded-md opacity-75 hover:opacity-100 cursor-pointer shrink-0"
-                    >
-                      <X className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div
-                    className="flex-1 overflow-y-auto flex flex-col min-h-0"
-                    style={{ gap: `${sp.gap ?? 12}px`, padding: `${sp.padding ?? 16}px` }}
-                  >
-                    {(sw.children ?? []).map((child) => {
-                      const renderedChild = renderWidget(child, false, effectiveWrap);
-                      if (renderedChild === null) return null;
-                      return (
-                        <div key={child.id} className="w-full min-w-0">
-                          {renderedChild}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </aside>
               </div>
             );
           });
