@@ -143,6 +143,11 @@ import {
   normalizeStickyOffsetPx,
   resolveEffectiveDesktopUiZoom,
   normalizeSidebarWidth,
+  evaluateSingleCondition,
+  getStateViewportMode,
+  isViewportConditionOperator,
+  resolvePathValue,
+  resolveRuntimeViewportMode,
   resolveSidebarLayoutConfig,
   resolveSidebarOpenState,
   resolveSidebarSide,
@@ -5713,18 +5718,9 @@ test('v2.53: Sticky On-Top widgets on scroll + Desktop UI & Font Zoom in Reading
 });
 
 test('v2.54–v2.57: Slide-Out Sidebar Drawer, topmost Dropdown popup z-index, and 9-column Card Layout Style across helpers, events, and HTML5 export', () => {
-  assert.equal(ENGINE_VERSION, '2.57.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.57.0');
-  assert.ok(latestEn[0].title.includes('9 Columns'));
-  assert.ok(latestId[0].titleId?.includes('9 Kolom'));
-  assert.equal(latestEn[1].version, '2.56.0');
-  assert.ok(latestEn[1].title.includes('Dropdown'));
-  assert.ok(latestId[1].titleId?.includes('Dropdown'));
-  assert.equal(latestEn[2].version, '2.55.0');
-  assert.ok(latestEn[2].title.includes('Sidebar'));
-  assert.ok(latestId[2].titleId?.includes('Sidebar'));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.57.0' && e.title.includes('9 Columns') && (e.titleId ?? '').includes('9 Kolom')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.56.0' && e.title.includes('Dropdown') && (e.titleId ?? '').includes('Dropdown')));
+  assert.ok(ENGINE_CHANGELOG.some((e) => e.version === '2.55.0' && e.title.includes('Sidebar') && (e.titleId ?? '').includes('Sidebar')));
 
   // v2.57: 7–9 columns across pure helpers, alignment layout, and widget prop overrides
   assert.equal(coerceWidgetPropOverride('itemColumns', '7'), 7);
@@ -5866,6 +5862,133 @@ test('v2.54–v2.57: Slide-Out Sidebar Drawer, topmost Dropdown popup z-index, a
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.58: Desktop/Landscape and Mobile/Portrait Event Sheet conditions, viewport detection, and HTML5 export parity', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.58.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.58.0');
+  assert.ok(latestEn[0].title.includes('Desktop / Landscape') && latestEn[0].title.includes('Mobile / Portrait'));
+  assert.ok((latestId[0].titleId ?? '').includes('Desktop / Landscape') && (latestId[0].titleId ?? '').includes('Mobile / Portrait'));
+
+  // 2. Pure viewport operator and mode detection helpers
+  assert.equal(isViewportConditionOperator('is_desktop_landscape'), true);
+  assert.equal(isViewportConditionOperator('is_mobile_portrait'), true);
+  assert.equal(isViewportConditionOperator('equals'), false);
+
+  assert.equal(resolveRuntimeViewportMode({ width: 1440, height: 900 }), 'desktop_landscape');
+  assert.equal(resolveRuntimeViewportMode({ width: 1280, height: 720, previewFrame: 'itch_1280' }), 'desktop_landscape');
+  assert.equal(resolveRuntimeViewportMode({ width: 844, height: 390 }), 'desktop_landscape');
+  assert.equal(resolveRuntimeViewportMode({ width: 390, height: 844, isRotatedLandscape: true }), 'desktop_landscape');
+
+  assert.equal(resolveRuntimeViewportMode({ width: 390, height: 844 }), 'mobile_portrait');
+  assert.equal(resolveRuntimeViewportMode({ width: 540, height: 960 }), 'mobile_portrait');
+  assert.equal(resolveRuntimeViewportMode({ width: 1440, height: 900, previewFrame: 'mobile' }), 'mobile_portrait');
+  assert.equal(resolveRuntimeViewportMode({ width: 1440, height: 900, previewFrame: 'portrait' }), 'mobile_portrait');
+  assert.equal(
+    resolveRuntimeViewportMode({ width: 1440, height: 900, previewFrame: 'original', stageOrientation: 'portrait', scaleMode: 'fit' }),
+    'mobile_portrait',
+  );
+  assert.equal(
+    resolveRuntimeViewportMode({ width: 1440, height: 900, previewFrame: 'original', stageOrientation: 'portrait', scaleMode: 'fill' }),
+    'desktop_landscape',
+  );
+
+  // 3. Condition evaluation & Event Sheet branching on Desktop/Landscape vs Mobile/Portrait
+  const project = createDefaultProject();
+  project.screenOrientation = 'landscape';
+  project.scenes[0].events.push(
+    {
+      id: 'ev_desktop',
+      name: 'Apply Desktop Layout',
+      enabled: true,
+      trigger: { type: 'on_scene_start' },
+      conditions: [
+        { id: 'c_desk', leftPath: 'system.viewport', operator: 'is_desktop_landscape', rightValue: '' },
+      ],
+      actions: [
+        { id: 'a_desk_1', type: 'set_value', targetPath: 'variables.layoutMode', valueExpr: 'DESKTOP_MODE' },
+        { id: 'a_desk_2', type: 'set_value', targetPath: 'variables.listCols', valueExpr: '6' },
+      ],
+    },
+    {
+      id: 'ev_mobile',
+      name: 'Apply Mobile Portrait Layout',
+      enabled: true,
+      trigger: { type: 'on_scene_start' },
+      conditions: [
+        { id: 'c_mob', leftPath: 'system.viewport', operator: 'is_mobile_portrait', rightValue: '' },
+      ],
+      actions: [
+        { id: 'a_mob_1', type: 'set_value', targetPath: 'variables.layoutMode', valueExpr: 'MOBILE_PORTRAIT_MODE' },
+        { id: 'a_mob_2', type: 'set_value', targetPath: 'variables.listCols', valueExpr: '2' },
+      ],
+    },
+  );
+
+  const desktopState = createInitialRuntimeState(project);
+  desktopState.viewportMode = 'desktop_landscape';
+  assert.equal(getStateViewportMode(desktopState, project), 'desktop_landscape');
+  assert.equal(resolvePathValue('system.viewport', desktopState, project), 'desktop_landscape');
+  assert.equal(
+    evaluateSingleCondition({ leftPath: '', operator: 'is_desktop_landscape', rightValue: '' }, desktopState, project),
+    true,
+  );
+  assert.equal(
+    evaluateSingleCondition({ leftPath: '', operator: 'is_mobile_portrait', rightValue: '' }, desktopState, project),
+    false,
+  );
+
+  const deskRes = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents,
+    'on_scene_start',
+    {},
+    desktopState,
+    project,
+  );
+  assert.equal(deskRes.nextState.data.variables.layoutMode, 'DESKTOP_MODE');
+  assert.equal(String(deskRes.nextState.data.variables.listCols), '6');
+
+  const mobileState = createInitialRuntimeState(project);
+  mobileState.viewportMode = 'mobile_portrait';
+  assert.equal(getStateViewportMode(mobileState, project), 'mobile_portrait');
+  assert.equal(resolvePathValue('system.viewport', mobileState, project), 'mobile_portrait');
+  assert.equal(
+    evaluateSingleCondition({ leftPath: '', operator: 'is_desktop_landscape', rightValue: '' }, mobileState, project),
+    false,
+  );
+  assert.equal(
+    evaluateSingleCondition({ leftPath: '', operator: 'is_mobile_portrait', rightValue: '' }, mobileState, project),
+    true,
+  );
+
+  const mobRes = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents,
+    'on_scene_start',
+    {},
+    mobileState,
+    project,
+  );
+  assert.equal(mobRes.nextState.data.variables.layoutMode, 'MOBILE_PORTRAIT_MODE');
+  assert.equal(String(mobRes.nextState.data.variables.listCols), '2');
+
+  // 4. Standalone HTML5 export parity & valid emitted JS
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function getRuntimeViewportMode()'));
+  assert.ok(html.includes("if (c === 'system.viewport') return getRuntimeViewportMode();"));
+  assert.ok(html.includes("if (c.operator === 'is_desktop_landscape') return getRuntimeViewportMode() === 'desktop_landscape';"));
+  assert.ok(html.includes("if (c.operator === 'is_mobile_portrait') return getRuntimeViewportMode() === 'mobile_portrait';"));
+  assert.ok(html.includes("root.setAttribute('data-viewport-mode', getRuntimeViewportMode());"));
+  assert.ok(html.includes('let lastViewportMode = getRuntimeViewportMode();'));
+
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 
 
 

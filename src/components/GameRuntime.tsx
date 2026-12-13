@@ -86,6 +86,7 @@ import {
   isDynamicCardLayoutExpr,
   isGlassTheme,
   isUnlockableItemUnlocked,
+  isViewportConditionOperator,
   isWidgetDisabled,
   navigateToSceneInState,
   normalizeBindPath,
@@ -108,6 +109,7 @@ import {
   resolveListItemRawImage,
   resolvePathValue,
   resolveRadioSegmentedColors,
+  resolveRuntimeViewportMode,
   resolveSelectWidgetOptions,
   resolveSidebarLayoutConfig,
   resolveSidebarOpenState,
@@ -557,6 +559,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       base.sceneHistory = [initialSceneId];
       base.sceneHistoryIndex = 0;
     }
+    const initCfg = resolveGameStageConfig(project, base.settings.resolution, base.settings.screenScaleMode);
+    const initW = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
+    const initH = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 720;
+    base.viewportMode = resolveRuntimeViewportMode({
+      width: initW,
+      height: initH,
+      previewFrame: 'original',
+      stageOrientation: initCfg.isPortrait ? 'portrait' : 'landscape',
+      scaleMode: initCfg.scaleMode,
+    });
     return base;
   });
   const [saveSlots, setSaveSlots] = useState<Array<SaveSlot | null>>(() => loadSaveSlots(project));
@@ -572,10 +584,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [previewFrame, setPreviewFrame] = useState<
     'original' | 'full' | 'tablet' | 'mobile' | 'itch_1280' | 'portrait'
   >('original');
-  const [stageViewportSize, setStageViewportSize] = useState<{ width: number; height: number }>({
-    width: 1280,
-    height: 720,
-  });
+  const [stageViewportSize, setStageViewportSize] = useState<{ width: number; height: number }>(() =>
+    typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1280, height: 720 },
+  );
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'data' | 'debugger' | 'history' | 'accessibility'>('none');
   const [dataInspectorTab, setDataInspectorTab] = useState<'editor' | 'checkpoints' | 'json'>('editor');
   const [checkpoints, setCheckpoints] = useState<PlaytestCheckpoint[]>(() => loadPlaytestCheckpoints(project.id));
@@ -641,6 +654,28 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     () => resolveGameStageConfig(project, state.settings.resolution, state.settings.screenScaleMode),
     [project, state.settings.resolution, state.settings.screenScaleMode],
   );
+  const liveViewportMode = useMemo(
+    () =>
+      resolveRuntimeViewportMode({
+        width: stageViewportSize.width,
+        height: stageViewportSize.height,
+        previewFrame,
+        stageOrientation: stageCfg.isPortrait ? 'portrait' : 'landscape',
+        scaleMode: stageCfg.scaleMode,
+      }),
+    [previewFrame, stageViewportSize.width, stageViewportSize.height, stageCfg.isPortrait, stageCfg.scaleMode],
+  );
+  const liveViewportModeRef = useRef(liveViewportMode);
+  liveViewportModeRef.current = liveViewportMode;
+
+  useEffect(() => {
+    if (stateRef.current.viewportMode !== liveViewportMode) {
+      stateRef.current = { ...stateRef.current, viewportMode: liveViewportMode };
+      setState((prev) =>
+        prev.viewportMode === liveViewportMode ? prev : { ...prev, viewportMode: liveViewportMode },
+      );
+    }
+  }, [liveViewportMode]);
 
   const enterHideToolbarMode = useCallback(() => {
     setActiveDrawer('none');
@@ -820,7 +855,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const visit = (nodes: SceneWidget[]) => {
       for (const w of nodes) {
         if (w.props.visible === false) continue;
-        if (w.props.visibleCondition?.leftPath) {
+        if (w.props.visibleCondition && (w.props.visibleCondition.leftPath || isViewportConditionOperator(w.props.visibleCondition.operator))) {
           const ok = evaluateSingleCondition(w.props.visibleCondition, state, project);
           if (!ok) continue;
         }
@@ -890,13 +925,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         });
       }
 
-      const finalState: GameRuntimeState =
-        nextLogEntries.length > 0
+      const finalState: GameRuntimeState = {
+        ...res.nextState,
+        viewportMode: liveViewportModeRef.current,
+        ...(nextLogEntries.length > 0
           ? {
-              ...res.nextState,
               historyLog: [...(res.nextState.historyLog ?? []), ...nextLogEntries].slice(-120),
             }
-          : res.nextState;
+          : {}),
+      };
 
       stateRef.current = finalState;
       setState(finalState);
@@ -999,6 +1036,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           loadedState.activeTabs = loadedState.activeTabs ?? {};
           loadedState.openModals = loadedState.openModals ?? {};
           loadedState.openSidebars = loadedState.openSidebars ?? {};
+          loadedState.viewportMode = liveViewportModeRef.current;
           if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
             loadedState.currentSceneId = res.loadAfterSceneId;
           }
@@ -1017,6 +1055,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           loadedState.activeTabs = loadedState.activeTabs ?? {};
           loadedState.openModals = loadedState.openModals ?? {};
           loadedState.openSidebars = loadedState.openSidebars ?? {};
+          loadedState.viewportMode = liveViewportModeRef.current;
           if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
             loadedState.currentSceneId = res.loadAfterSceneId;
           }
@@ -1176,7 +1215,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           continue;
         }
         const validChoices = (curNode.choices ?? []).filter(
-          (ch) => !ch.condition?.leftPath || evaluateSingleCondition(ch.condition, stateRef.current, project),
+          (ch) =>
+            !ch.condition ||
+            (!ch.condition.leftPath && !isViewportConditionOperator(ch.condition.operator)) ||
+            evaluateSingleCondition(ch.condition, stateRef.current, project),
         );
         if (validChoices.length > 0) {
           if (skipDialogue) setSkipDialogue(false);
@@ -1472,7 +1514,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const override = state.widgetOverrides[widget.id] ?? {};
     const p = { ...widget.props, ...override };
     if (p.visible === false) return null;
-    if (p.visibleCondition?.leftPath) {
+    if (p.visibleCondition && (p.visibleCondition.leftPath || isViewportConditionOperator(p.visibleCondition.operator))) {
       const condVisible = evaluateSingleCondition(p.visibleCondition, state, project);
       if (!condVisible) return null;
     }
@@ -5194,7 +5236,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const speakerResolved = resolveTemplateString(node.speaker, state, project);
       const textResolved = resolveTemplateString(node.text, state, project);
       const validChoices = (node.choices ?? []).filter(
-        (ch) => !ch.condition?.leftPath || evaluateSingleCondition(ch.condition, state, project),
+        (ch) =>
+          !ch.condition ||
+          (!ch.condition.leftPath && !isViewportConditionOperator(ch.condition.operator)) ||
+          evaluateSingleCondition(ch.condition, state, project),
       );
 
       return (
@@ -6760,7 +6805,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 const ov = state.widgetOverrides[w.id] ?? {};
                 const wp = { ...w.props, ...ov };
                 if (wp.visible === false) continue;
-                if (wp.visibleCondition?.leftPath && !evaluateSingleCondition(wp.visibleCondition, state, project)) {
+                if (
+                  wp.visibleCondition &&
+                  (wp.visibleCondition.leftPath || isViewportConditionOperator(wp.visibleCondition.operator)) &&
+                  !evaluateSingleCondition(wp.visibleCondition, state, project)
+                ) {
                   continue;
                 }
                 if (
@@ -6783,6 +6832,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 ref={stageFrameRef}
                 data-testid="game-runtime-stage"
                 data-preview-frame={previewFrame}
+                data-viewport-mode={liveViewportMode}
                 data-scale-mode={stageCfg.scaleMode}
                 data-glass-theme={glassActive ? 'true' : 'false'}
                 className={`sc-stage-root isolate relative min-h-0 overflow-x-hidden overflow-y-auto ${state.settings.reducedMotion ? '' : shakeClass} ${
@@ -6817,7 +6867,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       const wp = { ...w.props, ...ov };
                       if (wp.visible === false) continue;
                       if (
-                        wp.visibleCondition?.leftPath &&
+                        wp.visibleCondition &&
+                        (wp.visibleCondition.leftPath || isViewportConditionOperator(wp.visibleCondition.operator)) &&
                         !evaluateSingleCondition(wp.visibleCondition, state, project)
                       ) {
                         continue;
@@ -7054,7 +7105,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               const ov = state.widgetOverrides[w.id] ?? {};
               const wp = { ...w.props, ...ov };
               if (wp.visible === false) continue;
-              if (wp.visibleCondition?.leftPath && !evaluateSingleCondition(wp.visibleCondition, state, project)) {
+              if (
+                wp.visibleCondition &&
+                (wp.visibleCondition.leftPath || isViewportConditionOperator(wp.visibleCondition.operator)) &&
+                !evaluateSingleCondition(wp.visibleCondition, state, project)
+              ) {
                 continue;
               }
               const nextWrap: TextWrapMode | undefined = wp.textWrap ?? inheritedWrap;

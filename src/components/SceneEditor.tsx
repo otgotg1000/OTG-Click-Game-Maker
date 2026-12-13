@@ -73,6 +73,7 @@ import {
   getImageObjectPositionCss,
   getImageRadiusCss,
   getMultiArrayFieldKeys,
+  isViewportConditionOperator,
   getProfileCardDetailItems,
   getRowCornerRadiusCss,
   HOVER_ANIMATION_OPTIONS,
@@ -4780,7 +4781,8 @@ export function SceneEditor({
                         <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         Conditional Visibility (Optional)
                       </span>
-                      {selectedWidget.props.visibleCondition?.leftPath && (
+                      {(selectedWidget.props.visibleCondition?.leftPath ||
+                        isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)) && (
                         <button
                           type="button"
                           onClick={() =>
@@ -4795,11 +4797,64 @@ export function SceneEditor({
                         </button>
                       )}
                     </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              visibleCondition: {
+                                leftPath: 'system.viewport',
+                                operator: 'is_desktop_landscape',
+                                rightValue: '',
+                              },
+                            },
+                          }))
+                        }
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          selectedWidget.props.visibleCondition?.operator === 'is_desktop_landscape'
+                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                        }`}
+                      >
+                        Desktop / Landscape Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              visibleCondition: {
+                                leftPath: 'system.viewport',
+                                operator: 'is_mobile_portrait',
+                                rightValue: '',
+                              },
+                            },
+                          }))
+                        }
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          selectedWidget.props.visibleCondition?.operator === 'is_mobile_portrait'
+                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                        }`}
+                      >
+                        Mobile / Portrait Only
+                      </button>
+                    </div>
                     <div className="flex items-center gap-1 min-w-0">
                       <input
                         type="text"
                         aria-label="Visibility condition path"
-                        value={selectedWidget.props.visibleCondition?.leftPath ?? ''}
+                        disabled={isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)}
+                        value={
+                          isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)
+                            ? 'system.viewport'
+                            : (selectedWidget.props.visibleCondition?.leftPath ?? '')
+                        }
                         onChange={(e) =>
                           updateSelectedWidget((w) => ({
                             ...w,
@@ -4816,46 +4871,61 @@ export function SceneEditor({
                           }))
                         }
                         placeholder="Show only if path (e.g. variables.money)"
-                        className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                        className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono disabled:opacity-60 disabled:cursor-not-allowed"
                       />
-                      <InsertVariableButton
-                        project={project}
-                        compact
-                        mode="path"
-                        ariaLabel="Pick variable or array for conditional visibility"
-                        testId="visibility-insert-path"
-                        onInsert={(tok) =>
-                          updateSelectedWidget((w) => ({
-                            ...w,
-                            props: {
-                              ...w.props,
-                              visibleCondition: {
-                                leftPath: tok,
-                                operator: w.props.visibleCondition?.operator ?? 'gte',
-                                rightValue: w.props.visibleCondition?.rightValue ?? '1',
-                              },
-                            },
-                          }))
-                        }
-                      />
-                    </div>
-                    {selectedWidget.props.visibleCondition?.leftPath && (
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <select
-                          aria-label="Visibility condition operator"
-                          value={selectedWidget.props.visibleCondition.operator}
-                          onChange={(e) =>
+                      {!isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator) && (
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="path"
+                          ariaLabel="Pick variable or array for conditional visibility"
+                          testId="visibility-insert-path"
+                          onInsert={(tok) =>
                             updateSelectedWidget((w) => ({
                               ...w,
                               props: {
                                 ...w.props,
                                 visibleCondition: {
-                                  ...(w.props.visibleCondition ?? { leftPath: '', rightValue: '' }),
-                                  operator: e.target.value as ConditionOperator,
+                                  leftPath: tok,
+                                  operator: w.props.visibleCondition?.operator ?? 'gte',
+                                  rightValue: w.props.visibleCondition?.rightValue ?? '1',
                                 },
                               },
                             }))
                           }
+                        />
+                      )}
+                    </div>
+                    {(selectedWidget.props.visibleCondition?.leftPath ||
+                      isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)) && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          aria-label="Visibility condition operator"
+                          value={selectedWidget.props.visibleCondition?.operator ?? 'gte'}
+                          onChange={(e) => {
+                            const nextOp = e.target.value as ConditionOperator;
+                            updateSelectedWidget((w) => {
+                              const cur = w.props.visibleCondition ?? { leftPath: '', rightValue: '' };
+                              const nextLeft = isViewportConditionOperator(nextOp)
+                                ? 'system.viewport'
+                                : cur.leftPath === 'system.viewport'
+                                  ? 'variables.money'
+                                  : cur.leftPath;
+                              const nextRight = isViewportConditionOperator(nextOp) ? '' : cur.rightValue;
+                              return {
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  visibleCondition: {
+                                    ...cur,
+                                    leftPath: nextLeft,
+                                    operator: nextOp,
+                                    rightValue: nextRight,
+                                  },
+                                },
+                              };
+                            });
+                          }}
                           className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[11px]"
                         >
                           <option value="equals">equals (=)</option>
@@ -4865,12 +4935,22 @@ export function SceneEditor({
                           <option value="lte">≤ at most</option>
                           <option value="lt">&lt; less</option>
                           <option value="not_empty">is not empty</option>
+                          <option value="is_desktop_landscape">playing on Desktop / Landscape</option>
+                          <option value="is_mobile_portrait">playing on Mobile / Portrait</option>
                         </select>
                         <div className="flex items-center gap-1 min-w-0">
                           <input
                             type="text"
                             aria-label="Visibility condition value"
-                            value={selectedWidget.props.visibleCondition.rightValue}
+                            disabled={
+                              isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator) ||
+                              selectedWidget.props.visibleCondition?.operator === 'not_empty'
+                            }
+                            value={
+                              isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)
+                                ? ''
+                                : (selectedWidget.props.visibleCondition?.rightValue ?? '')
+                            }
                             onChange={(e) =>
                               updateSelectedWidget((w) => ({
                                 ...w,
@@ -4883,28 +4963,35 @@ export function SceneEditor({
                                 },
                               }))
                             }
-                            placeholder="Value or var path"
-                            className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
-                          />
-                          <InsertVariableButton
-                            project={project}
-                            compact
-                            mode="path"
-                            ariaLabel="Pick variable for conditional visibility value"
-                            testId="visibility-insert-value"
-                            onInsert={(tok) =>
-                              updateSelectedWidget((w) => ({
-                                ...w,
-                                props: {
-                                  ...w.props,
-                                  visibleCondition: {
-                                    ...(w.props.visibleCondition ?? { leftPath: '', operator: 'gte' }),
-                                    rightValue: tok,
-                                  },
-                                },
-                              }))
+                            placeholder={
+                              isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)
+                                ? 'Auto-detected'
+                                : 'Value or var path'
                             }
+                            className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono disabled:opacity-55 disabled:cursor-not-allowed"
                           />
+                          {!isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator) &&
+                            selectedWidget.props.visibleCondition?.operator !== 'not_empty' && (
+                              <InsertVariableButton
+                                project={project}
+                                compact
+                                mode="path"
+                                ariaLabel="Pick variable for conditional visibility value"
+                                testId="visibility-insert-value"
+                                onInsert={(tok) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: {
+                                      ...w.props,
+                                      visibleCondition: {
+                                        ...(w.props.visibleCondition ?? { leftPath: '', operator: 'gte' }),
+                                        rightValue: tok,
+                                      },
+                                    },
+                                  }))
+                                }
+                              />
+                            )}
                         </div>
                       </div>
                     )}

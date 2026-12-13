@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.57.0';
-export const ENGINE_SHORT_VERSION = 'v2.57';
-export const ENGINE_RELEASE_SUMMARY = 'Up to 9 Columns for Card Layout Style';
+export const ENGINE_VERSION = '2.58.0';
+export const ENGINE_SHORT_VERSION = 'v2.58';
+export const ENGINE_RELEASE_SUMMARY = 'Desktop/Landscape & Mobile/Portrait Event Conditions';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.58.0',
+    shortVersion: 'v2.58',
+    title: 'Desktop / Landscape & Mobile / Portrait Event Conditions',
+    titleId: 'Condition Event Sheet untuk Mode Desktop / Landscape & Mobile / Portrait',
+    highlights: [
+      'New Screen / Device Event Conditions: added "playing on Desktop / Landscape" and "playing on Mobile / Portrait" condition operators (plus 1-click quick-add buttons) in the Event Sheet and Widget Conditional Visibility—automatically adapting layouts, Data List columns, or UI visibility between desktop/landscape and mobile/portrait play.',
+      'Full Playtest & HTML5 Export Parity: detects the live game viewport across Studio Playtest device frames (Desktop, Phone, Portrait 9:16, Original) as well as standalone HTML5 / itch.io exports, reacting automatically when resizing or rotating the screen.',
+    ],
+    highlightsId: [
+      'Condition Baru untuk Desktop / Landscape & Mobile / Portrait: menambahkan kondisi "playing on Desktop / Landscape" dan "playing on Mobile / Portrait" (lengkap dengan tombol tambah cepat 1-klik) di Event Sheet serta Conditional Visibility widget agar tampilan, jumlah kolom Data List, atau aksi game bisa otomatis menyesuaikan perangkat.',
+      'Paritas Penuh Playtest & Ekspor HTML5 / itch.io: mendeteksi layar aktif secara otomatis baik saat ganti frame Playtest (Desktop, Phone, Portrait 9:16, Original) maupun di game hasil ekspor HTML5 / itch.io saat ukuran layar berubah atau ponsel diputar.',
+    ],
+  },
   {
     version: '2.57.0',
     shortVersion: 'v2.57',

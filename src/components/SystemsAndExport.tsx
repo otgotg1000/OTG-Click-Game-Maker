@@ -1998,16 +1998,18 @@ export function SystemsAndExport({
                       />
                       <select
                         value={ach.condition?.operator ?? 'gte'}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextOp = e.target.value as ConditionOperator;
+                          const isVp = nextOp === 'is_desktop_landscape' || nextOp === 'is_mobile_portrait';
                           updateAch({
                             condition: {
                               id: ach.condition?.id ?? `ac_${ach.id}`,
-                              leftPath: ach.condition?.leftPath ?? '',
-                              operator: e.target.value as ConditionOperator,
-                              rightValue: ach.condition?.rightValue ?? '1',
+                              leftPath: isVp ? 'system.viewport' : (ach.condition?.leftPath ?? ''),
+                              operator: nextOp,
+                              rightValue: isVp ? '' : (ach.condition?.rightValue ?? '1'),
                             },
-                          })
-                        }
+                          });
+                        }}
                         className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
                       >
                         <option value="gte">&gt;= (at least)</option>
@@ -2016,6 +2018,8 @@ export function SystemsAndExport({
                         <option value="not_empty">is not empty</option>
                         <option value="is_birthday_today">is birthday today (MM-DD)</option>
                         <option value="array_has_birthday_today">array has birthday today</option>
+                        <option value="is_desktop_landscape">playing on Desktop / Landscape</option>
+                        <option value="is_mobile_portrait">playing on Mobile / Portrait</option>
                       </select>
                       <input
                         type="text"

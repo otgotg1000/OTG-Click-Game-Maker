@@ -1023,9 +1023,32 @@ ${
     for (const p of parts) { if (cur == null || typeof cur !== 'object') return undefined; cur = cur[p]; }
     return cur;
   }
+  function isViewportCondOp(op) {
+    return op === 'is_desktop_landscape' || op === 'is_mobile_portrait';
+  }
+  function getRuntimeViewportMode() {
+    try {
+      if (document.body && document.body.classList.contains('sc-mobile-rotated-landscape')) {
+        return 'desktop_landscape';
+      }
+      const root = document.getElementById('stage-frame');
+      if (root) {
+        const r = root.getBoundingClientRect();
+        if (r && r.width > 0 && r.height > 0) {
+          return (r.height > r.width || r.width < 768) ? 'mobile_portrait' : 'desktop_landscape';
+        }
+      }
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+      return (vh > vw || vw < 768) ? 'mobile_portrait' : 'desktop_landscape';
+    } catch (e) {
+      return PROJECT.screenOrientation === 'portrait' ? 'mobile_portrait' : 'desktop_landscape';
+    }
+  }
   function resolvePath(path, ctx) {
     const c = String(path || '').trim();
     if (!c) return '';
+    if (c === 'system.viewport') return getRuntimeViewportMode();
     if (c === 'date' || c === 'formattedDate') return formatDate(state.currentDateIso);
     if (c === 'isoDate') return state.currentDateIso;
     if (c === 'monthDay') return extractMonthDay(state.currentDateIso) || '';
@@ -1142,6 +1165,8 @@ ${
     if (c.operator === 'dict_has_key') return !!(l && typeof l === 'object' && r in l);
     if (c.operator === 'is_birthday_today') return isBirthdayOnDate(l, state.currentDateIso);
     if (c.operator === 'array_has_birthday_today') return findBirthdayItems(Array.isArray(l) ? l : [], state.currentDateIso, r || 'dob').length > 0;
+    if (c.operator === 'is_desktop_landscape') return getRuntimeViewportMode() === 'desktop_landscape';
+    if (c.operator === 'is_mobile_portrait') return getRuntimeViewportMode() === 'mobile_portrait';
     return true;
   }
 
@@ -1935,7 +1960,7 @@ ${
     _hboxSuppressAutoMl = false;
     const p = Object.assign({}, w.props, state.widgetOverrides[w.id] || {});
     if (p.visible === false) return '';
-    if (p.visibleCondition && p.visibleCondition.leftPath && !evalSingleCond(p.visibleCondition, {})) return '';
+    if (p.visibleCondition && (p.visibleCondition.leftPath || isViewportCondOp(p.visibleCondition.operator)) && !evalSingleCond(p.visibleCondition, {})) return '';
     const isCont = isContainerType(w.type);
     const effTw = p.textWrap || inheritedTw || '';
     const twAttr = ' data-text-wrap="'+esc(effTw||'default')+'"';
@@ -2180,7 +2205,7 @@ ${
       const isPrimary = !p.buttonVariant || p.buttonVariant === 'primary';
       const baseBg = isPrimary && !p.bgColor ? 'background:'+THEME.accentColor+';color:'+(p.textColor||ACCENT_INK)+';' : (isPrimary ? 'color:'+(p.textColor||getContrastInk(p.bgColor||THEME.accentColor))+';' : '');
       const btnRad = p.buttonShape === 'square' ? '0px' : p.buttonShape === 'rounded' ? '12px' : p.buttonShape === 'pill' ? '9999px' : THEME_RADIUS;
-      const condDisabled = p.disabledCondition && p.disabledCondition.leftPath ? evalSingleCond(p.disabledCondition, {}) : false;
+      const condDisabled = p.disabledCondition && (p.disabledCondition.leftPath || isViewportCondOp(p.disabledCondition.operator)) ? evalSingleCond(p.disabledCondition, {}) : false;
       const cdEnd = (window.__scCooldowns && window.__scCooldowns[w.id]) || 0;
       const isCooling = cdEnd > Date.now();
       const remSec = isCooling ? ((cdEnd - Date.now()) / 1000).toFixed(1) : '';
@@ -2865,7 +2890,7 @@ ${
         return '<div class="panel'+anim+'" style="padding:16px;flex-direction:row;align-items:center;justify-content:space-between;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><div><div style="font-size:11px;font-weight:700;text-transform:uppercase;opacity:0.6;">'+esc(script.name)+'</div><div style="font-size:14px;font-weight:600;margin-top:2px;">Conversation complete.</div></div><button type="button" class="btn btn-primary" data-dlg-restart="'+w.id+'" data-dlg-script="'+esc(script.id)+'">Replay</button></div>';
       }
       const portrait = node.portraitUrl ? tpl(node.portraitUrl) : '';
-      const choices = (node.choices || []).filter(ch => !ch.condition || !ch.condition.leftPath || evalSingleCond(ch.condition, {}));
+      const choices = (node.choices || []).filter(ch => !ch.condition || (!ch.condition.leftPath && !isViewportCondOp(ch.condition.operator)) || evalSingleCond(ch.condition, {}));
       const footer = choices.length
         ? '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">'+choices.map(ch => '<button type="button" class="choice-btn" data-dlg-choice="'+esc(ch.id)+'" data-dlg-widget="'+w.id+'" data-dlg-script="'+esc(script.id)+'" data-dlg-node="'+esc(node.id)+'"><span>'+esc(tpl(ch.label))+'</span><span style="opacity:0.6;">&rarr;</span></button>').join('')+'</div>'
         : '<div style="display:flex;justify-content:flex-end;margin-top:10px;"><button type="button" class="btn btn-primary" data-dlg-next="'+w.id+'" data-dlg-script="'+esc(script.id)+'" data-dlg-node="'+esc(node.id)+'">'+(node.nextNodeId?'Continue &rarr;':node.endSceneId?'Continue to Scene &rarr;':'Finish')+'</button></div>';
@@ -3022,7 +3047,7 @@ ${
     const nid = ds ? ds.currentNodeId : (sc && sc.startNodeId);
     const node = sc && nid ? sc.nodes.find(n => n.id === nid) : null;
     if (!sc || !node) { autoPlayDialogue = false; skipDialogue = false; return; }
-    const availChoices = (node.choices || []).filter(ch => !ch.condition || !ch.condition.leftPath || evalSingleCond(ch.condition, {}));
+    const availChoices = (node.choices || []).filter(ch => !ch.condition || (!ch.condition.leftPath && !isViewportCondOp(ch.condition.operator)) || evalSingleCond(ch.condition, {}));
     if (availChoices.length > 0) { skipDialogue = false; return; }
     const delayMs = skipDialogue ? 180 : Math.max(800, Math.round((Number(state.settings.autoPlayDelaySec) || 2.5) * 1000));
     autoAdvanceTimer = setTimeout(() => {
@@ -3315,6 +3340,7 @@ ${
     }
     root.classList.toggle('sc-custom-touch-scroll', rotateStage || scaleMode === 'scale');
     if (root.clientHeight > 0) root.style.setProperty('--sc-stage-h', root.clientHeight + 'px');
+    root.setAttribute('data-viewport-mode', getRuntimeViewportMode());
     window.__scStageView = {
       rotated: rotateStage,
       scale: activeScale,
@@ -3370,7 +3396,7 @@ ${
       for (const w of (ws || [])) {
         const wp = Object.assign({}, w.props || {}, state.widgetOverrides[w.id] || {});
         if (wp.visible === false) continue;
-        if (wp.visibleCondition && wp.visibleCondition.leftPath && !evalSingleCond(wp.visibleCondition, {})) continue;
+        if (wp.visibleCondition && (wp.visibleCondition.leftPath || isViewportCondOp(wp.visibleCondition.operator)) && !evalSingleCond(wp.visibleCondition, {})) continue;
         const nextTw = wp.textWrap || inheritedTw || '';
         if (!insideOverlay && w.type === 'image' && wp.imageScreenMode && wp.imageScreenMode !== 'default' && wp.imageAsUnderlay !== false) {
           underlayList.push({ w, p: wp });
@@ -4183,8 +4209,15 @@ ${
       }
     });
   }
+  let lastViewportMode = getRuntimeViewportMode();
   const syncViewportLayout = () => {
     applyStageResolution(document.getElementById('stage-frame'));
+    const nextViewportMode = getRuntimeViewportMode();
+    if (nextViewportMode !== lastViewportMode) {
+      lastViewportMode = nextViewportMode;
+      render();
+      return;
+    }
     requestAnimationFrame(() => { fitAllCardText(); syncStageScrollbar(); });
   };
   window.addEventListener('resize', syncViewportLayout);

@@ -670,7 +670,11 @@ export type ConditionOperator =
   | 'array_length_gte'
   | 'dict_has_key'
   | 'is_birthday_today'
-  | 'array_has_birthday_today';
+  | 'array_has_birthday_today'
+  | 'is_desktop_landscape'
+  | 'is_mobile_portrait';
+
+export type RuntimeViewportMode = 'desktop_landscape' | 'mobile_portrait';
 
 export interface EventCondition {
   id: string;
@@ -919,6 +923,8 @@ export interface GameRuntimeState {
   dialogueStates?: Record<string, { scriptId: string; currentNodeId: string | null }>;
   historyLog?: HistoryLogEntry[];
   lastActiveAtMs?: number;
+  /** Transient runtime viewport mode used by Desktop/Landscape & Mobile/Portrait conditions. */
+  viewportMode?: RuntimeViewportMode;
 }
 
 export interface SaveSlot {

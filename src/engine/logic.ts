@@ -25,6 +25,7 @@ import type {
   OfflineProgressConfig,
   PrimitiveValue,
   ResolutionPresetOption,
+  RuntimeViewportMode,
   SceneWidget,
   ScreenOrientation,
   ScreenScaleMode,
@@ -1330,6 +1331,62 @@ function getNestedProperty(obj: unknown, parts: string[]): unknown {
   return cur;
 }
 
+export function isViewportConditionOperator(op?: ConditionOperator | string): boolean {
+  return op === 'is_desktop_landscape' || op === 'is_mobile_portrait';
+}
+
+export function resolveRuntimeViewportMode(opts: {
+  width?: number;
+  height?: number;
+  previewFrame?: 'original' | 'full' | 'tablet' | 'mobile' | 'itch_1280' | 'portrait';
+  stageOrientation?: ScreenOrientation;
+  scaleMode?: ScreenScaleMode;
+  isRotatedLandscape?: boolean;
+}): RuntimeViewportMode {
+  if (opts.previewFrame === 'mobile' || opts.previewFrame === 'portrait') {
+    return 'mobile_portrait';
+  }
+  if (opts.previewFrame === 'itch_1280') {
+    return 'desktop_landscape';
+  }
+  if (opts.isRotatedLandscape) {
+    return 'desktop_landscape';
+  }
+  if (
+    opts.previewFrame === 'original' &&
+    opts.stageOrientation === 'portrait' &&
+    opts.scaleMode !== 'fill'
+  ) {
+    return 'mobile_portrait';
+  }
+  const w = Number(opts.width);
+  const h = Number(opts.height);
+  if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+    if (h > w || w < 768) return 'mobile_portrait';
+    return 'desktop_landscape';
+  }
+  return opts.stageOrientation === 'portrait' ? 'mobile_portrait' : 'desktop_landscape';
+}
+
+export function getStateViewportMode(
+  state: Pick<GameRuntimeState, 'viewportMode'>,
+  project?: Pick<GameProject, 'screenOrientation' | 'itchWidth' | 'itchHeight'>,
+): RuntimeViewportMode {
+  if (state.viewportMode === 'desktop_landscape' || state.viewportMode === 'mobile_portrait') {
+    return state.viewportMode;
+  }
+  if (project?.screenOrientation === 'portrait') return 'mobile_portrait';
+  if (
+    project &&
+    Number(project.itchHeight) > 0 &&
+    Number(project.itchWidth) > 0 &&
+    Number(project.itchHeight) > Number(project.itchWidth)
+  ) {
+    return 'mobile_portrait';
+  }
+  return 'desktop_landscape';
+}
+
 export function resolvePathValue(
   path: string,
   state: GameRuntimeState,
@@ -1360,6 +1417,9 @@ export function resolvePathValue(
     const dob = String(state.data.dictionaries.playerProfile?.dob ?? state.data.variables.playerDob ?? '');
     const age = calculateAgeFromDob(dob, state.currentDateIso);
     return age !== null ? `${age}` : '—';
+  }
+  if (clean === 'system.viewport') {
+    return getStateViewportMode(state, project);
   }
 
   // Event context values
@@ -1667,6 +1727,12 @@ export function evaluateSingleCondition(
       const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
       const dobField = rightStr.trim() || 'dob';
       return findBirthdayItemsInArray(arr, state.currentDateIso, dobField).length > 0;
+    }
+    case 'is_desktop_landscape': {
+      return getStateViewportMode(state, project) === 'desktop_landscape';
+    }
+    case 'is_mobile_portrait': {
+      return getStateViewportMode(state, project) === 'mobile_portrait';
     }
   }
 }

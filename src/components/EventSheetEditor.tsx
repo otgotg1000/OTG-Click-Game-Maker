@@ -33,6 +33,7 @@ import {
   getArrayFieldKeys,
   getMultiArrayFieldKeys,
   isValidCardColumnsPreset,
+  isViewportConditionOperator,
   moveItemInList,
 } from '../engine/logic';
 import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
@@ -91,6 +92,8 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   dict_has_key: 'dictionary has key',
   is_birthday_today: 'is birthday today (DD-MM-YYYY)',
   array_has_birthday_today: 'array has birthday today (DOB field)',
+  is_desktop_landscape: 'playing on Desktop / Landscape',
+  is_mobile_portrait: 'playing on Mobile / Portrait',
 };
 
 const ACTION_LABELS: Record<EventActionType, string> = {
@@ -3243,7 +3246,14 @@ export function EventSheetEditor({
                           </div>
                         )}
 
-                        {ev.conditions.map((cond, ci) => (
+                        {ev.conditions.map((cond, ci) => {
+                          const isViewportCond = isViewportConditionOperator(cond.operator);
+                          const isUnaryCond =
+                            isViewportCond ||
+                            cond.operator === 'is_birthday_today' ||
+                            cond.operator === 'not_empty' ||
+                            cond.operator === 'is_empty';
+                          return (
                           <div key={cond.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 space-y-1.5 text-xs">
                             <div className="flex items-center justify-between">
                               <span className="font-semibold text-slate-600 dark:text-slate-400">
@@ -3267,7 +3277,8 @@ export function EventSheetEditor({
                               <input
                                 type="text"
                                 aria-label={`Condition ${ci + 1} left path`}
-                                value={cond.leftPath}
+                                disabled={isViewportCond}
+                                value={isViewportCond ? 'system.viewport' : cond.leftPath}
                                 onChange={(e) =>
                                   updateEvent(ev.id, (cur) => ({
                                     ...cur,
@@ -3277,24 +3288,26 @@ export function EventSheetEditor({
                                   }))
                                 }
                                 placeholder="variables.money or arrays.playerGroup"
-                                className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                                className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono disabled:opacity-60 disabled:cursor-not-allowed"
                               />
-                              <InsertVariableButton
-                                project={project}
-                                compact
-                                mode="path"
-                                includeEventSyntax
-                                ariaLabel={`Pick variable or syntax for condition ${ci + 1} path`}
-                                testId="cond-insert-left"
-                                onInsert={(tok) =>
-                                  updateEvent(ev.id, (cur) => ({
-                                    ...cur,
-                                    conditions: cur.conditions.map((c) =>
-                                      c.id === cond.id ? { ...c, leftPath: tok } : c,
-                                    ),
-                                  }))
-                                }
-                              />
+                              {!isViewportCond && (
+                                <InsertVariableButton
+                                  project={project}
+                                  compact
+                                  mode="path"
+                                  includeEventSyntax
+                                  ariaLabel={`Pick variable or syntax for condition ${ci + 1} path`}
+                                  testId="cond-insert-left"
+                                  onInsert={(tok) =>
+                                    updateEvent(ev.id, (cur) => ({
+                                      ...cur,
+                                      conditions: cur.conditions.map((c) =>
+                                        c.id === cond.id ? { ...c, leftPath: tok } : c,
+                                      ),
+                                    }))
+                                  }
+                                />
+                              )}
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                               <select
@@ -3306,16 +3319,25 @@ export function EventSheetEditor({
                                     ...cur,
                                     conditions: cur.conditions.map((c) => {
                                       if (c.id !== cond.id) return c;
+                                      let nextLeft = c.leftPath;
                                       let nextRight = c.rightValue;
-                                      if (nextOp === 'is_birthday_today') {
+                                      if (isViewportConditionOperator(nextOp)) {
+                                        nextLeft = 'system.viewport';
                                         nextRight = '';
-                                      } else if (
-                                        nextOp === 'array_has_birthday_today' &&
-                                        (!c.rightValue.trim() || /^\d+$/.test(c.rightValue.trim()))
-                                      ) {
-                                        nextRight = 'dob';
+                                      } else {
+                                        if (c.leftPath === 'system.viewport') {
+                                          nextLeft = 'variables.money';
+                                        }
+                                        if (nextOp === 'is_birthday_today') {
+                                          nextRight = '';
+                                        } else if (
+                                          nextOp === 'array_has_birthday_today' &&
+                                          (!c.rightValue.trim() || /^\d+$/.test(c.rightValue.trim()))
+                                        ) {
+                                          nextRight = 'dob';
+                                        }
                                       }
-                                      return { ...c, operator: nextOp, rightValue: nextRight };
+                                      return { ...c, leftPath: nextLeft, operator: nextOp, rightValue: nextRight };
                                     }),
                                   }));
                                 }}
@@ -3331,8 +3353,12 @@ export function EventSheetEditor({
                                 <input
                                   type="text"
                                   aria-label={`Condition ${ci + 1} comparison value`}
-                                  disabled={cond.operator === 'is_birthday_today' || cond.operator === 'not_empty' || cond.operator === 'is_empty'}
-                                  value={cond.operator === 'is_birthday_today' ? '' : cond.rightValue}
+                                  disabled={isUnaryCond}
+                                  value={
+                                    isViewportCond || cond.operator === 'is_birthday_today'
+                                      ? ''
+                                      : cond.rightValue
+                                  }
                                   onChange={(e) =>
                                     updateEvent(ev.id, (cur) => ({
                                       ...cur,
@@ -3342,55 +3368,92 @@ export function EventSheetEditor({
                                     }))
                                   }
                                   placeholder={
-                                    cond.operator === 'is_birthday_today'
-                                      ? "Auto-matches today's day & month (DD-MM-YYYY)"
-                                      : cond.operator === 'array_has_birthday_today'
-                                        ? 'DOB field name (default: dob)'
-                                        : 'Value or @clickedItem.id'
+                                    cond.operator === 'is_desktop_landscape'
+                                      ? 'Auto-detects Desktop / Landscape screen'
+                                      : cond.operator === 'is_mobile_portrait'
+                                        ? 'Auto-detects Mobile / Portrait screen'
+                                        : cond.operator === 'is_birthday_today'
+                                          ? "Auto-matches today's day & month (DD-MM-YYYY)"
+                                          : cond.operator === 'array_has_birthday_today'
+                                            ? 'DOB field name (default: dob)'
+                                            : 'Value or @clickedItem.id'
                                   }
                                   className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono disabled:opacity-55 disabled:cursor-not-allowed"
                                 />
-                                {cond.operator !== 'is_birthday_today' &&
-                                  cond.operator !== 'not_empty' &&
-                                  cond.operator !== 'is_empty' && (
-                                    <InsertVariableButton
-                                      project={project}
-                                      compact
-                                      mode="path"
-                                      includeEventSyntax
-                                      ariaLabel={`Pick variable or syntax for condition ${ci + 1} value`}
-                                      testId="cond-insert-right"
-                                      onInsert={(tok) =>
-                                        updateEvent(ev.id, (cur) => ({
-                                          ...cur,
-                                          conditions: cur.conditions.map((c) =>
-                                            c.id === cond.id ? { ...c, rightValue: tok } : c,
-                                          ),
-                                        }))
-                                      }
-                                    />
-                                  )}
+                                {!isUnaryCond && (
+                                  <InsertVariableButton
+                                    project={project}
+                                    compact
+                                    mode="path"
+                                    includeEventSyntax
+                                    ariaLabel={`Pick variable or syntax for condition ${ci + 1} value`}
+                                    testId="cond-insert-right"
+                                    onInsert={(tok) =>
+                                      updateEvent(ev.id, (cur) => ({
+                                        ...cur,
+                                        conditions: cur.conditions.map((c) =>
+                                          c.id === cond.id ? { ...c, rightValue: tok } : c,
+                                        ),
+                                      }))
+                                    }
+                                  />
+                                )}
                               </div>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const newCond: EventCondition = {
-                              id: uid('cond'),
-                              leftPath: 'variables.money',
-                              operator: 'gte',
-                              rightValue: '100',
-                            };
-                            updateEvent(ev.id, (cur) => ({ ...cur, conditions: [...cur.conditions, newCond] }));
-                          }}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-blue-600 cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          Add Condition
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newCond: EventCondition = {
+                                id: uid('cond'),
+                                leftPath: 'variables.money',
+                                operator: 'gte',
+                                rightValue: '100',
+                              };
+                              updateEvent(ev.id, (cur) => ({ ...cur, conditions: [...cur.conditions, newCond] }));
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-blue-600 cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            Add Condition
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newCond: EventCondition = {
+                                id: uid('cond'),
+                                leftPath: 'system.viewport',
+                                operator: 'is_desktop_landscape',
+                                rightValue: '',
+                              };
+                              updateEvent(ev.id, (cur) => ({ ...cur, conditions: [...cur.conditions, newCond] }));
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-blue-400 hover:text-blue-600 cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" aria-hidden="true" />
+                            Desktop / Landscape
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newCond: EventCondition = {
+                                id: uid('cond'),
+                                leftPath: 'system.viewport',
+                                operator: 'is_mobile_portrait',
+                                rightValue: '',
+                              };
+                              updateEvent(ev.id, (cur) => ({ ...cur, conditions: [...cur.conditions, newCond] }));
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-blue-400 hover:text-blue-600 cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" aria-hidden="true" />
+                            Mobile / Portrait
+                          </button>
+                        </div>
                       </div>
                     </div>
 
