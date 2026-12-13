@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.54.0';
-export const ENGINE_SHORT_VERSION = 'v2.54';
-export const ENGINE_RELEASE_SUMMARY = 'Slide-Out Sidebar Drawer Widget (Left or Right)';
+export const ENGINE_VERSION = '2.55.0';
+export const ENGINE_SHORT_VERSION = 'v2.55';
+export const ENGINE_RELEASE_SUMMARY = 'Stage-Contained Sidebar Drawer in Portrait & Desktop';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.55.0',
+    shortVersion: 'v2.55',
+    title: 'Stage-Contained Sidebar Drawer in Portrait & Desktop',
+    titleId: 'Perbaikan Posisi Sidebar di Dalam Bingkai Layout UI Game',
+    highlights: [
+      'Stage-Anchored Sidebar Overlay: Sidebar drawers and dimmed backdrops now slide strictly from the left or right edge of the game UI stage frame instead of the outer desktop monitor edge—fixing Portrait mode and smaller Fit Window frames across Studio Playtest and standalone HTML5 / itch.io exports.',
+      'Pinned While Scrolling & Responsive Height: the Sidebar remains aligned cleanly to the top and full height of the game stage even when scrolling vertically or resizing the browser window.',
+    ],
+    highlightsId: [
+      'Sidebar Muncul di Dalam Layout UI Game: drawer Sidebar beserta latar gelapnya kini bergeser langsung dari sisi kiri atau kanan bingkai layout UI game (bukan pojok layar monitor), rapi pada mode Portrait maupun jendela desktop yang diperkecil di Playtest dan hasil ekspor HTML5 / itch.io.',
+      'Tetap Menempel Saat Scroll & Responsif: tinggi dan posisi Sidebar otomatis mengikuti frame UI game secara real-time meskipun layar sedang di-scroll ke bawah atau ukuran jendela diubah.',
+    ],
+  },
   {
     version: '2.54.0',
     shortVersion: 'v2.54',
