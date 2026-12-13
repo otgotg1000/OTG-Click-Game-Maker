@@ -142,6 +142,10 @@ import {
   getDesktopUiScaleSliderState,
   normalizeStickyOffsetPx,
   resolveEffectiveDesktopUiZoom,
+  normalizeSidebarWidth,
+  resolveSidebarLayoutConfig,
+  resolveSidebarOpenState,
+  resolveSidebarSide,
   resolveStickyWidgetCssText,
   resolveStickyWidgetStyle,
   resolveMultiArrayRecords,
@@ -156,6 +160,7 @@ import {
   triggerSceneEvents,
 } from './logic';
 import { isContainerWidget } from './types';
+import { WIDGET_CATALOG } from './widgetCatalog';
 import {
   ENGINE_CHANGELOG,
   ENGINE_VERSION,
@@ -5614,12 +5619,10 @@ test('v2.52: Variable-bound Data List Columns, separated Screen Resolution (540p
 });
 
 test('v2.53: Sticky On-Top widgets on scroll + Desktop UI & Font Zoom in Reading Controls & HTML5 export', () => {
-  assert.equal(ENGINE_VERSION, '2.53.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.53.0');
-  assert.ok(latestEn[0].title.includes('Sticky On-Top Widgets'));
-  assert.ok(latestId[0].titleId?.includes('On Top'));
+  const v253Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.53.0');
+  assert.ok(v253Entry);
+  assert.ok(v253Entry.title.includes('Sticky On-Top Widgets'));
+  assert.ok(v253Entry.titleId?.includes('On Top'));
 
   // 1. Desktop UI & Font Zoom helpers stay isolated from mobile (return 1x on mobile) & clamp cleanly
   assert.equal(resolveEffectiveDesktopUiZoom(true, '1.50'), 1);
@@ -5699,6 +5702,136 @@ test('v2.53: Sticky On-Top widgets on scroll + Desktop UI & Font Zoom in Reading
   assert.ok(html.includes('data-sticky-position="'));
   assert.ok(html.includes('position:sticky;'));
   assert.ok(html.includes('overflow:clip;'));
+
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
+test('v2.54: Slide-Out Sidebar Drawer widget (Left or Right) across catalog, pure helpers, Event Sheet actions, and HTML5 export', () => {
+  assert.equal(ENGINE_VERSION, '2.54.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.54.0');
+  assert.ok(latestEn[0].title.includes('Sidebar'));
+  assert.ok(latestId[0].titleId?.includes('Sidebar'));
+
+  // 1. Container registration & catalog template
+  assert.equal(isContainerWidget('sidebar'), true);
+  const tpl = WIDGET_CATALOG.find((w) => w.type === 'sidebar');
+  assert.ok(tpl);
+  assert.equal(tpl.isContainer, true);
+  assert.equal(tpl.category, 'Containers');
+  const created = tpl.create();
+  assert.equal(created.type, 'sidebar');
+  assert.equal(created.props.sidebarSide, 'left');
+  assert.equal(created.props.sidebarWidth, 300);
+  assert.equal(created.props.sidebarShowTrigger, true);
+  assert.equal(created.props.sidebarBackdrop, true);
+  assert.ok((created.children ?? []).length >= 1);
+
+  // 2. Pure Sidebar helpers (left/right, width clamping, open state)
+  assert.equal(resolveSidebarSide(undefined), 'left');
+  assert.equal(resolveSidebarSide('left'), 'left');
+  assert.equal(resolveSidebarSide('right'), 'right');
+  assert.equal(normalizeSidebarWidth(undefined), 300);
+  assert.equal(normalizeSidebarWidth(100), 200);
+  assert.equal(normalizeSidebarWidth(900), 600);
+  assert.equal(normalizeSidebarWidth(360.4), 360);
+
+  assert.equal(resolveSidebarOpenState('sb_1', undefined, false), false);
+  assert.equal(resolveSidebarOpenState('sb_1', undefined, true), true);
+  assert.equal(resolveSidebarOpenState('sb_1', { sb_1: false }, true), false);
+  assert.equal(resolveSidebarOpenState('sb_1', { sb_1: true }, false), true);
+
+  const leftCfg = resolveSidebarLayoutConfig({ sidebarSide: 'left', sidebarWidth: 280 });
+  assert.equal(leftCfg.side, 'left');
+  assert.equal(leftCfg.widthPx, 280);
+  assert.equal(leftCfg.justifyClass, 'justify-start');
+  assert.equal(leftCfg.justifyCss, 'flex-start');
+  assert.equal(leftCfg.animClass, 'sc-anim-sidebar-left');
+  assert.equal(leftCfg.borderEdge, 'right');
+
+  const rightCfg = resolveSidebarLayoutConfig({
+    sidebarSide: 'right',
+    sidebarWidth: 420,
+    sidebarShowTrigger: false,
+    sidebarBackdrop: false,
+  });
+  assert.equal(rightCfg.side, 'right');
+  assert.equal(rightCfg.widthPx, 420);
+  assert.equal(rightCfg.showTrigger, false);
+  assert.equal(rightCfg.showBackdrop, false);
+  assert.equal(rightCfg.justifyClass, 'justify-end');
+  assert.equal(rightCfg.justifyCss, 'flex-end');
+  assert.equal(rightCfg.animClass, 'sc-anim-sidebar-right');
+  assert.equal(rightCfg.borderEdge, 'left');
+
+  // 3. Event Sheet execution (open_sidebar, close_sidebar, toggle_sidebar) & action trace summary
+  const project = createDefaultProject();
+  project.scenes[0].widgets.push(
+    {
+      id: 'sb_left',
+      type: 'sidebar',
+      name: 'Left Nav Sidebar',
+      props: {
+        sidebarSide: 'left',
+        sidebarTitle: 'Left Menu',
+        sidebarWidth: 300,
+        sidebarShowTrigger: true,
+        sidebarTriggerLabel: 'Open Left',
+        sidebarBackdrop: true,
+        openByDefault: false,
+      },
+      children: [
+        { id: 'sb_left_txt', type: 'text', name: 'Left Item', props: { text: 'Left Drawer Content', visible: true } },
+      ],
+    },
+    {
+      id: 'sb_right',
+      type: 'sidebar',
+      name: 'Right Info Sidebar',
+      props: {
+        sidebarSide: 'right',
+        sidebarTitle: 'Right Drawer',
+        sidebarWidth: 340,
+        sidebarShowTrigger: true,
+        sidebarTriggerLabel: 'Open Right',
+        sidebarBackdrop: true,
+        openByDefault: true,
+      },
+      children: [
+        { id: 'sb_right_txt', type: 'text', name: 'Right Item', props: { text: 'Right Drawer Content', visible: true } },
+      ],
+    },
+  );
+
+  let st = createInitialRuntimeState(project);
+  assert.deepEqual(st.openSidebars, {});
+
+  st = executeEventActions([{ id: 'e1', type: 'open_sidebar', targetWidgetId: 'sb_left' }], st, project, project.scenes[0].events).nextState;
+  assert.equal(st.openSidebars?.sb_left, true);
+
+  st = executeEventActions([{ id: 'e2', type: 'close_sidebar', targetWidgetId: 'sb_left' }], st, project, project.scenes[0].events).nextState;
+  assert.equal(st.openSidebars?.sb_left, false);
+
+  st = executeEventActions([{ id: 'e3', type: 'toggle_sidebar', targetWidgetId: 'sb_right' }], st, project, project.scenes[0].events).nextState;
+  assert.equal(st.openSidebars?.sb_right, false);
+  st = executeEventActions([{ id: 'e4', type: 'toggle_sidebar', targetWidgetId: 'sb_right' }], st, project, project.scenes[0].events).nextState;
+  assert.equal(st.openSidebars?.sb_right, true);
+
+  // 4. Standalone HTML5 export parity & valid JS
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('.sidebar-backdrop'));
+  assert.ok(html.includes('.sidebar-panel.side-left'));
+  assert.ok(html.includes('.sidebar-panel.side-right'));
+  assert.ok(html.includes('sc-anim-sidebar-left'));
+  assert.ok(html.includes('sc-anim-sidebar-right'));
+  assert.ok(html.includes('data-toggle-sidebar='));
+  assert.ok(html.includes('data-close-sidebar='));
+  assert.ok(html.includes("a.type === 'open_sidebar'"));
+  assert.ok(html.includes("a.type === 'close_sidebar'"));
+  assert.ok(html.includes("a.type === 'toggle_sidebar'"));
 
   const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(htmlScripts.length >= 1);

@@ -279,6 +279,13 @@ export function generateStandaloneHtml(project: GameProject): string {
   .modal-backdrop { position: fixed; inset: 0; width: 100vw; height: 100vh; background: rgba(2,6,23,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999; }
   .modal-card { width: 100%; max-width: 520px; max-height: 88vh; display: flex; flex-direction: column; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: 14px; border: 1px solid var(--sc-border, #e2e8f0); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
   .modal-head { padding: 12px 16px; border-bottom: 1px solid var(--sc-border, #e2e8f0); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: calc(14px * var(--sc-font-scale, 1)); }
+  .sidebar-backdrop { position: fixed; inset: 0; width: 100vw; height: 100vh; background: rgba(2,6,23,0.62); display: flex; align-items: stretch; z-index: 9999; }
+  .sidebar-backdrop.no-dim { background: transparent; pointer-events: none; }
+  .sidebar-panel { pointer-events: auto; height: 100%; max-width: min(92vw, 100%); display: flex; flex-direction: column; background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); box-shadow: 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
+  .sidebar-panel.side-left { border-right: 1px solid var(--sc-border, #e2e8f0); }
+  .sidebar-panel.side-right { border-left: 1px solid var(--sc-border, #e2e8f0); }
+  .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--sc-border, #e2e8f0); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 700; font-size: calc(14px * var(--sc-font-scale, 1)); flex-shrink: 0; }
+  .sidebar-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
   .dialogue-box { border: 1px solid var(--sc-border, #e2e8f0); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: var(--sc-radius, 12px); padding: 16px; cursor: pointer; }
   .dialogue-speaker { font-size: calc(12px * var(--sc-font-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sc-accent, #1d4ed8); margin-bottom: 6px; }
   .stat-counter { border: 1px solid var(--sc-border, #e2e8f0); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: var(--sc-radius, 12px); padding: 14px 16px; min-width: 0; max-width: 100%; }
@@ -323,10 +330,14 @@ export function generateStandaloneHtml(project: GameProject): string {
   @keyframes scSlide { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
   @keyframes scPop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
   @keyframes scUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes scSlideFromLeft { from { opacity: 0.4; transform: translateX(-100%); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes scSlideFromRight { from { opacity: 0.4; transform: translateX(100%); } to { opacity: 1; transform: translateX(0); } }
   .sc-anim-fade { animation: scFade 220ms ease-out both; }
   .sc-anim-slide { animation: scSlide 260ms ease-out both; }
   .sc-anim-pop { animation: scPop 220ms ease-out both; }
   .sc-anim-slide-up { animation: scUp 240ms ease-out both; }
+  .sc-anim-sidebar-left { animation: scSlideFromLeft 240ms cubic-bezier(0.16,1,0.3,1) both; }
+  .sc-anim-sidebar-right { animation: scSlideFromRight 240ms cubic-bezier(0.16,1,0.3,1) both; }
   @keyframes scShakeLight { 0%,100%{transform:translate3d(0,0,0)} 20%{transform:translate3d(-3px,1px,0)} 40%{transform:translate3d(3px,-1px,0)} 60%{transform:translate3d(-2px,1px,0)} 80%{transform:translate3d(2px,0,0)} }
   @keyframes scShakeMedium { 0%,100%{transform:translate3d(0,0,0)} 15%{transform:translate3d(-6px,2px,0)} 30%{transform:translate3d(6px,-2px,0)} 45%{transform:translate3d(-5px,-1px,0)} 60%{transform:translate3d(5px,2px,0)} 75%{transform:translate3d(-3px,0,0)} }
   @keyframes scShakeHeavy { 0%,100%{transform:translate3d(0,0,0)} 12%{transform:translate3d(-10px,4px,0)} 25%{transform:translate3d(10px,-4px,0)} 38%{transform:translate3d(-8px,-3px,0)} 50%{transform:translate3d(8px,3px,0)} 65%{transform:translate3d(-6px,2px,0)} 80%{transform:translate3d(5px,-2px,0)} }
@@ -349,7 +360,9 @@ export function generateStandaloneHtml(project: GameProject): string {
   .sc-reduced-motion *, .sc-reduced-motion *::before, .sc-reduced-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .sc-mobile-rotated-landscape #sc-modal-layer { position: fixed; left: 50%; top: 50%; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); z-index: 9999; pointer-events: none; }
   .sc-mobile-rotated-landscape #sc-modal-layer .modal-backdrop,
+  .sc-mobile-rotated-landscape #sc-modal-layer .sidebar-backdrop,
   .sc-mobile-rotated-landscape #sc-modal-layer .sc-select-backdrop { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
+  .sc-mobile-rotated-landscape #sc-modal-layer .sidebar-backdrop.no-dim { pointer-events: none; }
   .sc-mobile-rotated-landscape #sc-splash-screen,
   .sc-mobile-rotated-landscape #sc-offline-modal,
   .sc-mobile-rotated-landscape #sc-exit-modal { position: fixed; left: 50%; top: 50%; right: auto; bottom: auto; width: 100vh; width: 100dvh; height: 100vw; transform-origin: center center; transform: translate(-50%, -50%) rotate(90deg); }
@@ -738,6 +751,7 @@ ${
       widgetOverrides: {},
       activeTabs: {},
       openModals: {},
+      openSidebars: {},
       unlockedAchievements: {},
       stageStates: {},
       dialogueStates: {},
@@ -1409,6 +1423,23 @@ ${
       }
       if (a.type === 'open_modal' && a.targetWidgetId) state.openModals[a.targetWidgetId] = true;
       if (a.type === 'close_modal' && a.targetWidgetId) state.openModals[a.targetWidgetId] = false;
+      if (a.type === 'open_sidebar' && a.targetWidgetId) { state.openSidebars = state.openSidebars || {}; state.openSidebars[a.targetWidgetId] = true; }
+      if (a.type === 'close_sidebar' && a.targetWidgetId) { state.openSidebars = state.openSidebars || {}; state.openSidebars[a.targetWidgetId] = false; }
+      if (a.type === 'toggle_sidebar' && a.targetWidgetId) {
+        state.openSidebars = state.openSidebars || {};
+        const findSbDef = (ws) => {
+          for (const it of (ws || [])) {
+            if (it.id === a.targetWidgetId) {
+              const ov = state.widgetOverrides[it.id] || {};
+              return !!(ov.openByDefault !== undefined ? ov.openByDefault : (it.props && it.props.openByDefault));
+            }
+            if (it.children && it.children.length && findSbDef(it.children)) return true;
+          }
+          return false;
+        };
+        const curOpen = (a.targetWidgetId in state.openSidebars) ? !!state.openSidebars[a.targetWidgetId] : findSbDef(scene && scene.widgets);
+        state.openSidebars[a.targetWidgetId] = !curOpen;
+      }
       if (a.type === 'set_active_tab' && a.targetWidgetId) state.activeTabs[a.targetWidgetId] = Math.max(0, Number(a.tabIndex || 0));
       if (a.type === 'trigger_event' && a.eventName) {
         fireEvents(scene, 'on_custom_event', { eventName: a.eventName }, ctx, (depth || 0) + 1);
@@ -1439,7 +1470,7 @@ ${
         const sid = Math.max(1, Math.min(6, Number(a.slotId || 1) || 1));
         const s = loadSlots()[sid - 1];
         if (s && s.state) {
-          state = Object.assign({ activeTabs: {}, openModals: {} }, JSON.parse(JSON.stringify(s.state)));
+          state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {} }, JSON.parse(JSON.stringify(s.state)));
           if (a.targetSceneId && (PROJECT.scenes || []).some(sc => sc.id === a.targetSceneId)) state.currentSceneId = a.targetSceneId;
           lastSceneId = null;
           notice = 'Loaded Save Slot ' + sid + '.';
@@ -1451,7 +1482,7 @@ ${
         let s = null;
         try { const raw = localStorage.getItem(SAVE_KEY + '_auto'); if (raw) s = JSON.parse(raw); } catch(e){}
         if (s && s.state) {
-          state = Object.assign({ activeTabs: {}, openModals: {} }, JSON.parse(JSON.stringify(s.state)));
+          state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {} }, JSON.parse(JSON.stringify(s.state)));
           if (a.targetSceneId && (PROJECT.scenes || []).some(sc => sc.id === a.targetSceneId)) state.currentSceneId = a.targetSceneId;
           lastSceneId = null;
           notice = 'Loaded Auto-Save.';
@@ -1829,7 +1860,7 @@ ${
     return '';
   }
   function isContainerType(t) {
-    return t === 'vbox' || t === 'hbox' || t === 'grid' || t === 'panel' || t === 'scroll_box' || t === 'tabs' || t === 'modal' || t === 'banner';
+    return t === 'vbox' || t === 'hbox' || t === 'grid' || t === 'panel' || t === 'scroll_box' || t === 'tabs' || t === 'modal' || t === 'sidebar' || t === 'banner';
   }
   function textWrapCss(tw, isContainer) {
     if (tw === 'wrap') return 'white-space:normal;overflow-wrap:break-word;word-break:normal;';
@@ -1966,6 +1997,16 @@ ${
     if (w.type === 'modal') {
       // Lifted to top-level #sc-modal-layer on document.body in render() so backdrop fills 100vw x 100vh.
       return '';
+    }
+    if (w.type === 'sidebar') {
+      if (p.sidebarShowTrigger === false) return '';
+      const sbSide = p.sidebarSide === 'right' ? 'right' : 'left';
+      const sbMap = state.openSidebars || {};
+      const sbOpen = (w.id in sbMap) ? !!sbMap[w.id] : !!p.openByDefault;
+      const sbLabel = tpl((typeof p.sidebarTriggerLabel === 'string' && p.sidebarTriggerLabel.trim()) ? p.sidebarTriggerLabel : '☰ Menu') || '☰ Menu';
+      const sbJust = p.textAlign === 'right' ? 'flex-end' : p.textAlign === 'center' ? 'center' : (sbSide === 'right' && !p.textAlign ? 'flex-end' : 'flex-start');
+      const wrapStyle = inHbox ? 'display:inline-flex;align-items:center;flex-shrink:0;' : ('display:flex;align-items:center;width:100%;justify-content:' + sbJust + ';');
+      return '<div style="' + wrapStyle + '"><button type="button" class="btn btn-secondary" data-toggle-sidebar="' + esc(w.id) + '" data-sidebar-side="' + sbSide + '" aria-expanded="' + (sbOpen ? 'true' : 'false') + '" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;font-size:calc(13px * var(--sc-font-scale, 1));font-weight:600;">' + esc(sbLabel) + '</button></div>';
     }
     if (w.type === 'banner') {
       const img = tpl(p.imageUrl);
@@ -3324,22 +3365,28 @@ ${
     // Collect full-screen image underlays and open scene modals
     const underlayList = [];
     const openModalList = [];
-    (function walkSpecial(ws, inheritedTw) {
+    const openSidebarList = [];
+    (function walkSpecial(ws, inheritedTw, insideOverlay) {
       for (const w of (ws || [])) {
         const wp = Object.assign({}, w.props || {}, state.widgetOverrides[w.id] || {});
         if (wp.visible === false) continue;
         if (wp.visibleCondition && wp.visibleCondition.leftPath && !evalSingleCond(wp.visibleCondition, {})) continue;
         const nextTw = wp.textWrap || inheritedTw || '';
-        if (w.type === 'image' && wp.imageScreenMode && wp.imageScreenMode !== 'default' && wp.imageAsUnderlay !== false) {
+        if (!insideOverlay && w.type === 'image' && wp.imageScreenMode && wp.imageScreenMode !== 'default' && wp.imageAsUnderlay !== false) {
           underlayList.push({ w, p: wp });
         }
         if (w.type === 'modal') {
           const isOpen = (w.id in state.openModals) ? state.openModals[w.id] : !!wp.openByDefault;
           if (isOpen) openModalList.push({ w, p: wp, effTw: nextTw });
         }
-        if (w.children && w.children.length) walkSpecial(w.children, nextTw);
+        if (w.type === 'sidebar') {
+          const sbMap = state.openSidebars || {};
+          const isOpen = (w.id in sbMap) ? !!sbMap[w.id] : !!wp.openByDefault;
+          if (isOpen) openSidebarList.push({ w, p: wp, effTw: nextTw });
+        }
+        if (w.children && w.children.length) walkSpecial(w.children, nextTw, insideOverlay || w.type === 'modal' || w.type === 'sidebar');
       }
-    })(widgets, '');
+    })(widgets, '', false);
 
     const underlayHtml = underlayList.map(({ w, p }) => {
       const uSrc = tpl(p.imageUrl);
@@ -3359,6 +3406,23 @@ ${
       const mKids = (w.children || []).map(c => renderWidget(c, false, effTw)).join('');
       const mCs = customCss(p, true, effTw);
       return '<div class="modal-backdrop" role="dialog" aria-modal="true" data-modal-align="'+esc(mAlign)+'" data-text-wrap="'+esc(effTw||'default')+'" style="'+mAlignCss+'"><div class="modal-card sc-anim-pop" style="'+mCs+'"><div class="modal-head"><span>'+esc(p.modalTitle||w.name)+'</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;" data-close-modal="'+w.id+'">Close</button></div><div style="display:flex;flex-direction:column;gap:'+(p.gap||12)+'px;padding:'+(p.padding||20)+'px;max-height:75vh;overflow-y:auto;">'+mKids+'</div></div></div>';
+    }).join('');
+
+    const sceneSidebarsHtml = openSidebarList.map(({ w, p, effTw }) => {
+      const sbSide = p.sidebarSide === 'right' ? 'right' : 'left';
+      const sbWidth = Math.max(200, Math.min(600, Math.round(Number(p.sidebarWidth) || 300)));
+      const sbDim = p.sidebarBackdrop !== false;
+      const sbJustCss = sbSide === 'right' ? 'justify-content:flex-end;' : 'justify-content:flex-start;';
+      const sbAnim = sbSide === 'right' ? 'sc-anim-sidebar-right' : 'sc-anim-sidebar-left';
+      const sbTitle = p.sidebarTitle !== undefined ? tpl(p.sidebarTitle) : w.name;
+      const sbKids = (w.children || []).map(c => renderWidget(c, false, effTw)).join('');
+      const sbCs = customCss(p, true, effTw);
+      const backdropCloseAttr = sbDim ? (' data-close-sidebar="' + esc(w.id) + '"') : '';
+      return '<div class="sidebar-backdrop' + (sbDim ? '' : ' no-dim') + '" data-sidebar-id="' + esc(w.id) + '" data-sidebar-side="' + sbSide + '" data-text-wrap="' + esc(effTw || 'default') + '" style="' + sbJustCss + '"' + backdropCloseAttr + '>' +
+        '<aside class="sidebar-panel side-' + sbSide + ' ' + sbAnim + '" role="dialog" aria-modal="' + (sbDim ? 'true' : 'false') + '" aria-label="' + esc(sbTitle || w.name) + '" data-sidebar-panel="' + esc(w.id) + '" data-sidebar-side="' + sbSide + '" onclick="event.stopPropagation()" style="width:' + sbWidth + 'px;' + sbCs + '">' +
+        '<div class="sidebar-head"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(sbTitle) + '</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;flex-shrink:0;" data-close-sidebar="' + esc(w.id) + '" aria-label="Close sidebar">Close</button></div>' +
+        '<div class="sidebar-body" style="gap:' + (p.gap || 12) + 'px;padding:' + (p.padding || 16) + 'px;">' + sbKids + '</div>' +
+        '</aside></div>';
     }).join('');
 
     const particlesHtml = '<canvas id="sc-particles-canvas"></canvas>';
@@ -3382,7 +3446,7 @@ ${
         }).join('') +
         '</div></div></div>'
       : '';
-    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml;
+    const allModalsHtml = sceneModalsHtml + sceneSidebarsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml;
     if (modalLayer) {
       modalLayer.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
       modalLayer.style.setProperty('--sc-accent', THEME.accentColor);
@@ -3468,6 +3532,39 @@ ${
       el.addEventListener('click', () => {
         playSfxTrack(null, 'sfx_click');
         state.openModals[el.getAttribute('data-close-modal')] = false;
+        render();
+      });
+    });
+    qAll('[data-toggle-sidebar]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const wid = el.getAttribute('data-toggle-sidebar');
+        if (!wid) return;
+        state.openSidebars = state.openSidebars || {};
+        const findSbDef = (ws) => {
+          for (const it of (ws || [])) {
+            if (it.id === wid) {
+              const ov = state.widgetOverrides[it.id] || {};
+              return !!(ov.openByDefault !== undefined ? ov.openByDefault : (it.props && it.props.openByDefault));
+            }
+            if (it.children && it.children.length && findSbDef(it.children)) return true;
+          }
+          return false;
+        };
+        const curOpen = (wid in state.openSidebars) ? !!state.openSidebars[wid] : findSbDef(widgets);
+        state.openSidebars[wid] = !curOpen;
+        render();
+      });
+    });
+    qAll('[data-close-sidebar]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const wid = el.getAttribute('data-close-sidebar');
+        if (!wid) return;
+        state.openSidebars = state.openSidebars || {};
+        state.openSidebars[wid] = false;
         render();
       });
     });
@@ -3578,7 +3675,7 @@ ${
     qAll('[data-save-slot]').forEach(el => el.addEventListener('click', () => { saveSlot(Number(el.getAttribute('data-save-slot'))); render(); }));
     qAll('[data-load-slot]').forEach(el => el.addEventListener('click', () => {
       const s = loadSlots()[Number(el.getAttribute('data-load-slot')) - 1];
-      if (s && s.state) { state = Object.assign({ activeTabs: {}, openModals: {} }, s.state); state.currentSceneId = el.getAttribute('data-after') || 'scene_home'; lastSceneId = null; render(); }
+      if (s && s.state) { state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {} }, s.state); state.currentSceneId = el.getAttribute('data-after') || 'scene_home'; lastSceneId = null; render(); }
     }));
     qAll('[data-lang-switch]').forEach(el => el.addEventListener('change', () => {
       state.settings.language = el.value;

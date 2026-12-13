@@ -112,6 +112,9 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   set_widget_prop: 'Change Widget Property (Text / Photo / Color / Card Style / Visible)',
   open_modal: 'Open Modal / Popup Box',
   close_modal: 'Close Modal / Popup Box',
+  open_sidebar: 'Open Sidebar Drawer',
+  close_sidebar: 'Close Sidebar Drawer',
+  toggle_sidebar: 'Toggle Sidebar Drawer',
   set_active_tab: 'Switch Tab Container Tab',
   wait: 'Wait X Seconds (Delay Next Actions)',
   trigger_event: 'Link → Trigger Another Event',
@@ -263,6 +266,7 @@ export function EventSheetEditor({
     : project.scenes.flatMap((s) => flattenWidgets(resolveSceneWidgetsWithPrefabs(s.widgets, project.prefabs)));
 
   const modalWidgets = allWidgets.filter((w) => w.type === 'modal');
+  const sidebarWidgets = allWidgets.filter((w) => w.type === 'sidebar');
   const tabWidgets = allWidgets.filter((w) => w.type === 'tabs');
   const mapWidgets = allWidgets.filter((w) => w.type === 'image_map');
   const choiceWidgets = allWidgets.filter((w) => w.type === 'choice_menu');
@@ -435,6 +439,12 @@ export function EventSheetEditor({
                       defaults.delaySec = act.delaySec ?? 1;
                     } else if (nextType === 'open_modal' || nextType === 'close_modal') {
                       defaults.targetWidgetId = act.targetWidgetId || modalWidgets[0]?.id || '';
+                    } else if (
+                      nextType === 'open_sidebar' ||
+                      nextType === 'close_sidebar' ||
+                      nextType === 'toggle_sidebar'
+                    ) {
+                      defaults.targetWidgetId = act.targetWidgetId || sidebarWidgets[0]?.id || '';
                     } else if (nextType === 'set_active_tab') {
                       defaults.targetWidgetId = act.targetWidgetId || tabWidgets[0]?.id || '';
                       defaults.tabIndex = act.tabIndex ?? 0;
@@ -1795,6 +1805,22 @@ export function EventSheetEditor({
                 {(modalWidgets.length > 0 ? modalWidgets : allWidgets).map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name} ({w.type})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(act.type === 'open_sidebar' || act.type === 'close_sidebar' || act.type === 'toggle_sidebar') && (
+              <select
+                aria-label="Target sidebar widget"
+                value={act.targetWidgetId ?? ''}
+                onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+              >
+                <option value="">Choose Sidebar Drawer...</option>
+                {(sidebarWidgets.length > 0 ? sidebarWidgets : allWidgets).map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.props.sidebarSide === 'right' ? 'Right' : 'Left'})
                   </option>
                 ))}
               </select>

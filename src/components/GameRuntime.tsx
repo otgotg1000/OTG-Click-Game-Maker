@@ -109,6 +109,8 @@ import {
   resolvePathValue,
   resolveRadioSegmentedColors,
   resolveSelectWidgetOptions,
+  resolveSidebarLayoutConfig,
+  resolveSidebarOpenState,
   resolveSpacerConfig,
   resolveStatCounterAlign,
   resolveStickyWidgetStyle,
@@ -977,6 +979,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           const loadedState = JSON.parse(JSON.stringify(slot.state)) as GameRuntimeState;
           loadedState.activeTabs = loadedState.activeTabs ?? {};
           loadedState.openModals = loadedState.openModals ?? {};
+          loadedState.openSidebars = loadedState.openSidebars ?? {};
           if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
             loadedState.currentSceneId = res.loadAfterSceneId;
           }
@@ -994,6 +997,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           const loadedState = JSON.parse(JSON.stringify(autoSlot.state)) as GameRuntimeState;
           loadedState.activeTabs = loadedState.activeTabs ?? {};
           loadedState.openModals = loadedState.openModals ?? {};
+          loadedState.openSidebars = loadedState.openSidebars ?? {};
           if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
             loadedState.currentSceneId = res.loadAfterSceneId;
           }
@@ -1776,6 +1780,60 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       // Rendered in the top-level full-viewport overlay portal below stageContainerRef so the
       // dark backdrop spans the entire screen instead of being clipped by scene transforms/scroll.
       return null;
+    }
+
+    if (widget.type === 'sidebar') {
+      const sbCfg = resolveSidebarLayoutConfig(p);
+      if (!sbCfg.showTrigger) return null;
+      const isOpen = resolveSidebarOpenState(widget.id, state.openSidebars, Boolean(p.openByDefault));
+      const triggerText = resolveTemplateString(sbCfg.triggerLabel, state, project) || '☰ Menu';
+      return (
+        <div
+          key={widget.id}
+          className={inHbox ? 'inline-flex items-center shrink-0' : 'flex items-center'}
+          style={
+            !inHbox
+              ? {
+                  justifyContent:
+                    p.textAlign === 'right'
+                      ? 'flex-end'
+                      : p.textAlign === 'center'
+                        ? 'center'
+                        : sbCfg.side === 'right' && !p.textAlign
+                          ? 'flex-end'
+                          : 'flex-start',
+                }
+              : undefined
+          }
+        >
+          <button
+            type="button"
+            data-testid={`runtime-sidebar-trigger-${widget.id}`}
+            data-sidebar-side={sbCfg.side}
+            aria-expanded={isOpen}
+            onClick={() => {
+              audioEngine.playSfx('click');
+              setState((prev) => ({
+                ...prev,
+                openSidebars: {
+                  ...(prev.openSidebars ?? {}),
+                  [widget.id]: !resolveSidebarOpenState(widget.id, prev.openSidebars, Boolean(p.openByDefault)),
+                },
+              }));
+            }}
+            className="inline-flex items-center justify-center gap-1.5 border px-3.5 py-2 text-xs font-semibold shadow-sm hover:brightness-95 active:scale-[0.98] transition cursor-pointer"
+            style={{
+              backgroundColor: theme.surfaceColor,
+              color: theme.textColor,
+              borderColor: themeBorder,
+              borderRadius: themeRadius,
+              fontSize: 'calc(13px * var(--sc-font-scale, 1))',
+            }}
+          >
+            {triggerText}
+          </button>
+        </div>
+      );
     }
 
     if (widget.type === 'banner') {
@@ -6080,6 +6138,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           const loadedState = JSON.parse(JSON.stringify(slot.state)) as GameRuntimeState;
                           loadedState.activeTabs = loadedState.activeTabs ?? {};
                           loadedState.openModals = loadedState.openModals ?? {};
+                          loadedState.openSidebars = loadedState.openSidebars ?? {};
                           if (p.afterLoadSceneId && project.scenes.some((s) => s.id === p.afterLoadSceneId)) {
                             loadedState.currentSceneId = p.afterLoadSceneId;
                           }
@@ -6693,7 +6752,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 ) {
                   underlayImages.push({ ...w, props: wp });
                 }
-                if (w.type !== 'modal' && w.children?.length) {
+                if (w.type !== 'modal' && w.type !== 'sidebar' && w.children?.length) {
                   collectUnderlayImages(w.children);
                 }
               }
@@ -6938,6 +6997,119 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     })}
                   </div>
                 </div>
+              </div>
+            );
+          });
+        })()}
+
+        {/* Full-Viewport Slide-Out Sidebar Drawer Portal (Left or Right) */}
+        {(() => {
+          const openSidebarWidgets: Array<{ widget: SceneWidget; effectiveWrap?: TextWrapMode }> = [];
+          const collectOpenSidebars = (list: SceneWidget[], inheritedWrap?: TextWrapMode) => {
+            for (const w of list) {
+              const ov = state.widgetOverrides[w.id] ?? {};
+              const wp = { ...w.props, ...ov };
+              if (wp.visible === false) continue;
+              if (wp.visibleCondition?.leftPath && !evaluateSingleCondition(wp.visibleCondition, state, project)) {
+                continue;
+              }
+              const nextWrap: TextWrapMode | undefined = wp.textWrap ?? inheritedWrap;
+              if (w.type === 'sidebar') {
+                const isOpen = resolveSidebarOpenState(w.id, state.openSidebars, Boolean(wp.openByDefault));
+                if (isOpen) {
+                  openSidebarWidgets.push({ widget: { ...w, props: wp }, effectiveWrap: nextWrap });
+                }
+              }
+              if (w.children?.length) {
+                collectOpenSidebars(w.children, nextWrap);
+              }
+            }
+          };
+          collectOpenSidebars(resolvedWidgets);
+
+          return openSidebarWidgets.map(({ widget: sw, effectiveWrap }) => {
+            const sp = sw.props;
+            const sbCfg = resolveSidebarLayoutConfig(sp);
+            const sidebarTitle = sp.sidebarTitle !== undefined
+              ? resolveTemplateString(sp.sidebarTitle, state, project)
+              : sw.name;
+            const sidebarCustomStyle = getCustomWidgetStyle(
+              sp,
+              { isDark: isDarkTheme, blurPx: glassBlurPx },
+              effectiveWrap,
+              true,
+            );
+            const closeSidebar = () => {
+              audioEngine.playSfx('click');
+              setState((prev) => ({
+                ...prev,
+                openSidebars: { ...(prev.openSidebars ?? {}), [sw.id]: false },
+              }));
+            };
+            return (
+              <div
+                key={`sidebar-portal-${sw.id}`}
+                data-testid="runtime-sidebar-backdrop"
+                data-sidebar-id={sw.id}
+                data-sidebar-side={sbCfg.side}
+                data-text-wrap={effectiveWrap || 'default'}
+                onClick={sbCfg.showBackdrop ? closeSidebar : undefined}
+                className={`fixed inset-0 z-50 flex items-stretch ${sbCfg.justifyClass} ${
+                  sbCfg.showBackdrop ? 'bg-slate-950/60' : 'pointer-events-none'
+                }`}
+              >
+                <aside
+                  role="dialog"
+                  aria-modal={sbCfg.showBackdrop ? 'true' : 'false'}
+                  aria-label={sidebarTitle || sw.name}
+                  data-testid="runtime-sidebar-panel"
+                  data-sidebar-id={sw.id}
+                  data-sidebar-side={sbCfg.side}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`${sbCfg.animClass} pointer-events-auto h-full flex flex-col shadow-2xl overflow-hidden ${
+                    sbCfg.borderEdge === 'left' ? 'border-l' : 'border-r'
+                  }`}
+                  style={{
+                    width: `${sbCfg.widthPx}px`,
+                    maxWidth: 'min(92vw, 100%)',
+                    backgroundColor: theme.surfaceColor,
+                    color: theme.textColor,
+                    borderColor: themeBorder,
+                    fontFamily: `"${state.settings.fontFamily}", sans-serif`,
+                    '--sc-font-scale': String(getFontSizeScale(state.settings.fontSize)),
+                    ...sidebarCustomStyle,
+                  } as React.CSSProperties}
+                >
+                  <div
+                    className="px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0"
+                    style={{ borderColor: themeBorder }}
+                  >
+                    <h3 className="text-sm font-bold truncate">{sidebarTitle}</h3>
+                    <button
+                      type="button"
+                      data-testid="runtime-sidebar-close"
+                      aria-label="Close sidebar"
+                      onClick={closeSidebar}
+                      className="p-1.5 rounded-md opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div
+                    className="flex-1 overflow-y-auto flex flex-col min-h-0"
+                    style={{ gap: `${sp.gap ?? 12}px`, padding: `${sp.padding ?? 16}px` }}
+                  >
+                    {(sw.children ?? []).map((child) => {
+                      const renderedChild = renderWidget(child, false, effectiveWrap);
+                      if (renderedChild === null) return null;
+                      return (
+                        <div key={child.id} className="w-full min-w-0">
+                          {renderedChild}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </aside>
               </div>
             );
           });
@@ -7944,6 +8116,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     unlockedAchievements: state.unlockedAchievements ?? {},
                     activeTabs: state.activeTabs,
                     openModals: state.openModals,
+                    openSidebars: state.openSidebars ?? {},
                   },
                   null,
                   2,

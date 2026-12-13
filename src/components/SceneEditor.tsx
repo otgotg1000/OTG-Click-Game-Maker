@@ -101,6 +101,8 @@ import {
   resolveHboxChildAlign,
   resolveListItemRawImage,
   resolveRadioSegmentedColors,
+  resolveSidebarLayoutConfig,
+  normalizeSidebarWidth,
   resolveSpacerConfig,
   resolveStatCounterAlign,
   resolveStickyWidgetStyle,
@@ -807,6 +809,69 @@ export function SceneEditor({
             {(w.children ?? []).length === 0 ? (
               <div className="text-[11px] text-slate-400 text-center py-2">
                 Select this Modal and add child Text, Images, or Buttons.
+              </div>
+            ) : (
+              (w.children ?? []).map((child) =>
+                renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+              )
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'sidebar') {
+        const sbCfg = resolveSidebarLayoutConfig(p);
+        const sideLabel = sbCfg.side === 'right' ? 'Right' : 'Left';
+        if (cleanPreview) {
+          if (sbCfg.showTrigger) {
+            return (
+              <div className="inline-flex items-center" data-sidebar-preview-side={sbCfg.side}>
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold shadow-sm"
+                  style={{
+                    backgroundColor: project.theme?.surfaceColor || '#ffffff',
+                    color: project.theme?.textColor || '#0f172a',
+                    borderColor: isDarkGameTheme(project.theme) ? 'rgba(148,163,184,0.35)' : '#cbd5e1',
+                  }}
+                >
+                  {sbCfg.triggerLabel}
+                </span>
+              </div>
+            );
+          }
+          return (
+            <div
+              data-sidebar-preview-side={sbCfg.side}
+              className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-indigo-400/60 px-2.5 py-1 text-[11px] opacity-75"
+            >
+              Sidebar ({sideLabel} · {sbCfg.widthPx}px)
+            </div>
+          );
+        }
+        return (
+          <div
+            data-sidebar-editor-side={sbCfg.side}
+            className="rounded-lg border-2 border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/30 dark:bg-indigo-950/30 p-3 space-y-2"
+            style={customStyle}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="truncate">Sidebar: {p.sidebarTitle || w.name}</span>
+                <span className="rounded bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide shrink-0">
+                  {sideLabel} · {sbCfg.widthPx}px
+                </span>
+              </div>
+              <span className="text-[10px] font-normal opacity-75">
+                {p.openByDefault
+                  ? 'Opens on scene start'
+                  : sbCfg.showTrigger
+                    ? `Button: "${sbCfg.triggerLabel}"`
+                    : 'Opens via Event Sheet'}
+              </span>
+            </div>
+            {(w.children ?? []).length === 0 ? (
+              <div className="text-[11px] text-slate-400 text-center py-2">
+                Select this Sidebar and add navigation Buttons, Text, or Panels inside.
               </div>
             ) : (
               (w.children ?? []).map((child) =>
@@ -4882,6 +4947,7 @@ export function SceneEditor({
                       selectedWidget.type === 'hbox' ||
                       selectedWidget.type === 'panel' ||
                       selectedWidget.type === 'grid' ||
+                      selectedWidget.type === 'sidebar' ||
                       selectedWidget.type === 'scroll_box') && (
                       <div className="space-y-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5">
                         <div>
@@ -4894,7 +4960,7 @@ export function SceneEditor({
                           <select
                             id="insp-container-surface"
                             data-testid="insp-container-surface"
-                            value={selectedWidget.props.surface ?? (selectedWidget.type === 'panel' || selectedWidget.type === 'scroll_box' ? 'white' : 'transparent')}
+                            value={selectedWidget.props.surface ?? (selectedWidget.type === 'panel' || selectedWidget.type === 'scroll_box' || selectedWidget.type === 'sidebar' ? 'white' : 'transparent')}
                             onChange={(e) =>
                               updateSelectedWidget((w) => ({
                                 ...w,
@@ -5083,6 +5149,170 @@ export function SceneEditor({
                           />
                           Open automatically on scene load
                         </label>
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'sidebar' && (
+                      <div className="space-y-2.5">
+                        <div>
+                          <label
+                            htmlFor="insp-sidebar-side"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                          >
+                            Slide Direction (Appears From)
+                          </label>
+                          <select
+                            id="insp-sidebar-side"
+                            data-testid="insp-sidebar-side"
+                            value={selectedWidget.props.sidebarSide ?? 'left'}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  sidebarSide: e.target.value as 'left' | 'right',
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="left">Left (Appears from Left)</option>
+                            <option value="right">Right (Appears from Right)</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="insp-sidebar-title"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                          >
+                            Sidebar Header Title
+                          </label>
+                          <input
+                            id="insp-sidebar-title"
+                            data-testid="insp-sidebar-title"
+                            type="text"
+                            value={selectedWidget.props.sidebarTitle ?? ''}
+                            placeholder="Menu Sidebar (leave empty for close button only)"
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, sidebarTitle: e.target.value },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              htmlFor="insp-sidebar-width"
+                              className="font-semibold text-slate-700 dark:text-slate-300"
+                            >
+                              Sidebar Width
+                            </label>
+                            <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                              {normalizeSidebarWidth(selectedWidget.props.sidebarWidth, 300)}px
+                            </span>
+                          </div>
+                          <input
+                            id="insp-sidebar-width"
+                            data-testid="insp-sidebar-width"
+                            type="range"
+                            min={200}
+                            max={600}
+                            step={10}
+                            value={normalizeSidebarWidth(selectedWidget.props.sidebarWidth, 300)}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  sidebarWidth: normalizeSidebarWidth(Number(e.target.value), 300),
+                                },
+                              }))
+                            }
+                            className="w-full accent-blue-600"
+                          />
+                        </div>
+
+                        <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="insp-sidebar-show-trigger"
+                            checked={selectedWidget.props.sidebarShowTrigger !== false}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, sidebarShowTrigger: e.target.checked },
+                              }))
+                            }
+                            className="accent-blue-600"
+                          />
+                          Show built-in open button
+                        </label>
+
+                        {selectedWidget.props.sidebarShowTrigger !== false && (
+                          <div>
+                            <label
+                              htmlFor="insp-sidebar-trigger-label"
+                              className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                            >
+                              Open Button Label
+                            </label>
+                            <input
+                              id="insp-sidebar-trigger-label"
+                              data-testid="insp-sidebar-trigger-label"
+                              type="text"
+                              value={selectedWidget.props.sidebarTriggerLabel ?? '☰ Menu'}
+                              placeholder="☰ Menu"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, sidebarTriggerLabel: e.target.value },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                        )}
+
+                        <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="insp-sidebar-backdrop"
+                            checked={selectedWidget.props.sidebarBackdrop !== false}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, sidebarBackdrop: e.target.checked },
+                              }))
+                            }
+                            className="accent-blue-600"
+                          />
+                          Dim screen behind sidebar (click outside to close)
+                        </label>
+
+                        <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="insp-sidebar-open-default"
+                            checked={Boolean(selectedWidget.props.openByDefault)}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, openByDefault: e.target.checked },
+                              }))
+                            }
+                            className="accent-blue-600"
+                          />
+                          Open automatically on scene load
+                        </label>
+
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                          Tip: You can also open, close, or toggle this Sidebar from any custom Button using the Event Sheet (Open / Close / Toggle Sidebar).
+                        </p>
                       </div>
                     )}
 

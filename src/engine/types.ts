@@ -229,6 +229,7 @@ export type UniversalWidgetType =
   | 'banner'
   | 'tabs'
   | 'modal'
+  | 'sidebar'
   | 'scroll_box'
   // Basic UI & Interactive Elements
   | 'text'
@@ -271,8 +272,11 @@ export const CONTAINER_WIDGET_TYPES: UniversalWidgetType[] = [
   'banner',
   'tabs',
   'modal',
+  'sidebar',
   'scroll_box',
 ];
+
+export type SidebarSide = 'left' | 'right';
 
 export function isContainerWidget(type: UniversalWidgetType): boolean {
   return CONTAINER_WIDGET_TYPES.includes(type);
@@ -392,12 +396,18 @@ export interface WidgetProps {
   hoverEffect?: HoverAnimationType;
   glassmorphism?: boolean;
 
-  // Tabs & Modal & Spacer
+  // Tabs & Modal & Sidebar & Spacer
   tabLabels?: string[];
   defaultTabIndex?: number;
   modalTitle?: string;
   modalAlign?: 'center' | 'top' | 'bottom';
   openByDefault?: boolean;
+  sidebarSide?: SidebarSide;
+  sidebarTitle?: string;
+  sidebarWidth?: number;
+  sidebarShowTrigger?: boolean;
+  sidebarTriggerLabel?: string;
+  sidebarBackdrop?: boolean;
   spacerDirection?: 'horizontal' | 'vertical';
   spacerHeight?: number;
   spacerWidth?: number;
@@ -688,6 +698,9 @@ export type EventActionType =
   | 'set_widget_prop'
   | 'open_modal'
   | 'close_modal'
+  | 'open_sidebar'
+  | 'close_sidebar'
+  | 'toggle_sidebar'
   | 'set_active_tab'
   | 'wait'
   | 'trigger_event'
@@ -899,6 +912,7 @@ export interface GameRuntimeState {
   widgetOverrides: Record<string, Partial<WidgetProps>>;
   activeTabs: Record<string, number>;
   openModals: Record<string, boolean>;
+  openSidebars?: Record<string, boolean>;
   activeTrackId: string | null;
   unlockedAchievements?: Record<string, string>;
   stageStates?: Record<string, { activeSpeakerSlotId?: string; expressions: Record<string, string> }>;

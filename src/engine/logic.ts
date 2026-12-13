@@ -29,6 +29,7 @@ import type {
   ScreenOrientation,
   ScreenScaleMode,
   SfxPresetId,
+  SidebarSide,
   TableColumnDef,
   ThemePresetId,
   ToastNotification,
@@ -2066,6 +2067,12 @@ function summarizeAction(action: EventAction): string {
       return `Open Modal ${action.targetWidgetId ?? ''}`;
     case 'close_modal':
       return `Close Modal ${action.targetWidgetId ?? ''}`;
+    case 'open_sidebar':
+      return `Open Sidebar ${action.targetWidgetId ?? ''}`;
+    case 'close_sidebar':
+      return `Close Sidebar ${action.targetWidgetId ?? ''}`;
+    case 'toggle_sidebar':
+      return `Toggle Sidebar ${action.targetWidgetId ?? ''}`;
     case 'set_active_tab':
       return `Switch Tab #${(action.tabIndex ?? 0) + 1}`;
     case 'wait':
@@ -2727,6 +2734,62 @@ export function executeEventActions(
         break;
       }
 
+      case 'open_sidebar': {
+        if (action.targetWidgetId) {
+          nextState = {
+            ...nextState,
+            openSidebars: {
+              ...(nextState.openSidebars ?? {}),
+              [action.targetWidgetId]: true,
+            },
+          };
+        }
+        break;
+      }
+
+      case 'close_sidebar': {
+        if (action.targetWidgetId) {
+          nextState = {
+            ...nextState,
+            openSidebars: {
+              ...(nextState.openSidebars ?? {}),
+              [action.targetWidgetId]: false,
+            },
+          };
+        }
+        break;
+      }
+
+      case 'toggle_sidebar': {
+        if (action.targetWidgetId) {
+          const curMap = nextState.openSidebars ?? {};
+          const findWidgetOpenDefault = (list: SceneWidget[]): boolean => {
+            for (const item of list) {
+              if (item.id === action.targetWidgetId) {
+                const ov = nextState.widgetOverrides[item.id] ?? {};
+                return Boolean(ov.openByDefault ?? item.props.openByDefault);
+              }
+              if (item.children?.length) {
+                const found = findWidgetOpenDefault(item.children);
+                if (found) return true;
+              }
+            }
+            return false;
+          };
+          const activeScene = project.scenes.find((s) => s.id === nextState.currentSceneId);
+          const defaultOpen = activeScene ? findWidgetOpenDefault(activeScene.widgets) : false;
+          const currentlyOpen = resolveSidebarOpenState(action.targetWidgetId, curMap, defaultOpen);
+          nextState = {
+            ...nextState,
+            openSidebars: {
+              ...curMap,
+              [action.targetWidgetId]: !currentlyOpen,
+            },
+          };
+        }
+        break;
+      }
+
       case 'set_active_tab': {
         if (action.targetWidgetId) {
           nextState = {
@@ -3279,6 +3342,7 @@ export function createInitialRuntimeState(project: GameProject): GameRuntimeStat
     widgetOverrides: {},
     activeTabs: {},
     openModals: {},
+    openSidebars: {},
     activeTrackId: null,
     unlockedAchievements: {},
     stageStates: {},
@@ -6930,6 +6994,62 @@ export function resolveImagePickerSelection(
     return { hasImage: true, selectValue: trimmed, isCustomOrUploaded: false };
   }
   return { hasImage: true, selectValue: '__custom__', isCustomOrUploaded: true };
+}
+
+export interface ResolvedSidebarLayoutConfig {
+  side: SidebarSide;
+  widthPx: number;
+  showTrigger: boolean;
+  triggerLabel: string;
+  showBackdrop: boolean;
+  justifyClass: 'justify-start' | 'justify-end';
+  justifyCss: 'flex-start' | 'flex-end';
+  animClass: 'sc-anim-sidebar-left' | 'sc-anim-sidebar-right';
+  borderEdge: 'right' | 'left';
+}
+
+export function resolveSidebarSide(side?: string | null): SidebarSide {
+  return side === 'right' ? 'right' : 'left';
+}
+
+export function normalizeSidebarWidth(width?: number | string | null, fallback = 300): number {
+  const n = Number(width);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.max(200, Math.min(600, Math.round(n)));
+}
+
+export function resolveSidebarOpenState(
+  widgetId: string,
+  openSidebars: Record<string, boolean> | undefined,
+  openByDefault?: boolean,
+): boolean {
+  if (openSidebars && widgetId in openSidebars) {
+    return Boolean(openSidebars[widgetId]);
+  }
+  return Boolean(openByDefault);
+}
+
+export function resolveSidebarLayoutConfig(props?: Partial<WidgetProps> | null): ResolvedSidebarLayoutConfig {
+  const p = props ?? {};
+  const side = resolveSidebarSide(p.sidebarSide);
+  const widthPx = normalizeSidebarWidth(p.sidebarWidth, 300);
+  const showTrigger = p.sidebarShowTrigger !== false;
+  const triggerLabel =
+    typeof p.sidebarTriggerLabel === 'string' && p.sidebarTriggerLabel.trim().length > 0
+      ? p.sidebarTriggerLabel
+      : '☰ Menu';
+  const showBackdrop = p.sidebarBackdrop !== false;
+  return {
+    side,
+    widthPx,
+    showTrigger,
+    triggerLabel,
+    showBackdrop,
+    justifyClass: side === 'right' ? 'justify-end' : 'justify-start',
+    justifyCss: side === 'right' ? 'flex-end' : 'flex-start',
+    animClass: side === 'right' ? 'sc-anim-sidebar-right' : 'sc-anim-sidebar-left',
+    borderEdge: side === 'right' ? 'left' : 'right',
+  };
 }
 
 

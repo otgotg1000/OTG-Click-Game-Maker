@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.53.0';
-export const ENGINE_SHORT_VERSION = 'v2.53';
-export const ENGINE_RELEASE_SUMMARY = 'Sticky On-Top Widgets on Scroll + Desktop UI & Font Zoom';
+export const ENGINE_VERSION = '2.54.0';
+export const ENGINE_SHORT_VERSION = 'v2.54';
+export const ENGINE_RELEASE_SUMMARY = 'Slide-Out Sidebar Drawer Widget (Left or Right)';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.54.0',
+    shortVersion: 'v2.54',
+    title: 'Slide-Out Sidebar Drawer Widget (Left or Right)',
+    titleId: 'Widget Sidebar / Drawer Geser (Muncul dari Kiri atau Kanan)',
+    highlights: [
+      'New Sidebar / Slide-Out Drawer Container Widget: nest buttons, menus, stats, or panels inside a smooth full-height drawer with selectable Slide Direction (Left or Right), customizable width (200–600px), optional dimmed backdrop, and optional built-in toggle button.',
+      'Event Sheet Sidebar Actions & Full Export Parity: control any Sidebar dynamically with Open Sidebar, Close Sidebar, and Toggle Sidebar actions across Studio Playtest and standalone HTML5 / itch.io exports.',
+    ],
+    highlightsId: [
+      'Widget Kontainer Sidebar / Slide-Out Drawer Baru: susun tombol navigasi, menu, statistik, atau panel di dalam drawer penuh yang dapat diatur muncul dari Kiri atau Kanan, dengan lebar kustom (200–600px), backdrop redup opsional, dan tombol buka bawaan.',
+      'Aksi Event Sheet & Paritas Ekspor HTML5: kendalikan Sidebar secara dinamis melalui aksi Open Sidebar, Close Sidebar, dan Toggle Sidebar di Playtest maupun game ekspor HTML5 / itch.io.',
+    ],
+  },
   {
     version: '2.53.0',
     shortVersion: 'v2.53',
