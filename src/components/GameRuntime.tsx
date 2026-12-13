@@ -6785,7 +6785,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 data-preview-frame={previewFrame}
                 data-scale-mode={stageCfg.scaleMode}
                 data-glass-theme={glassActive ? 'true' : 'false'}
-                className={`sc-stage-root relative min-h-0 overflow-x-hidden overflow-y-auto ${state.settings.reducedMotion ? '' : shakeClass} ${
+                className={`sc-stage-root isolate relative min-h-0 overflow-x-hidden overflow-y-auto ${state.settings.reducedMotion ? '' : shakeClass} ${
                   state.settings.highContrast ? 'sc-high-contrast' : ''
                 } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${stageFrameClass}`}
                 style={
@@ -7096,7 +7096,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 data-testid="runtime-modal-backdrop"
                 data-modal-align={mAlign}
                 data-text-wrap={effectiveWrap || 'default'}
-                className={`fixed inset-0 z-50 bg-slate-950/70 flex justify-center p-4 ${alignClass}`}
+                className={`fixed inset-0 z-[90] bg-slate-950/70 flex justify-center p-4 ${alignClass}`}
               >
                 <div
                   data-testid="runtime-modal-card"
@@ -7181,7 +7181,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               role="presentation"
               data-testid="runtime-select-backdrop"
               onClick={() => setOpenSelectWidgetId(null)}
-              className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+              className="fixed inset-0 z-[120] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
             >
               <div
                 role="listbox"
@@ -7261,7 +7261,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             role="dialog"
             aria-modal="true"
             aria-label={lightboxCg.title}
-            className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-6"
+            className="fixed inset-0 z-[95] bg-slate-950/90 flex items-center justify-center p-6"
             onClick={() => setLightboxCg(null)}
           >
             <div
@@ -8352,7 +8352,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           aria-modal="true"
           aria-labelledby="offline-progress-modal-title"
           data-testid="offline-progress-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/80 p-4"
         >
           <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-6 text-center shadow-2xl space-y-4">
             <div className="mx-auto h-11 w-11 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center">

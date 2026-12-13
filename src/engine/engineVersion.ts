@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.55.0';
-export const ENGINE_SHORT_VERSION = 'v2.55';
-export const ENGINE_RELEASE_SUMMARY = 'Stage-Contained Sidebar Drawer in Portrait & Desktop';
+export const ENGINE_VERSION = '2.56.0';
+export const ENGINE_SHORT_VERSION = 'v2.56';
+export const ENGINE_RELEASE_SUMMARY = 'Topmost Dropdown Popups & Modals Inside Sidebar';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.56.0',
+    shortVersion: 'v2.56',
+    title: 'Topmost Dropdown Popups & Modals Inside Sidebar',
+    titleId: 'Popup Dropdown & Modal Selalu di Paling Atas Saat Dibuka dari Sidebar',
+    highlights: [
+      'Fixed Dropdown Popup Layering Inside Sidebar: isolated the game stage stacking context and raised the custom Dropdown selection popup and Modal overlays above the Sidebar drawer and its backdrop so options are always crisp, bright, and clickable on top.',
+    ],
+    highlightsId: [
+      'Perbaikan Urutan Layer Popup Dropdown di Dalam Sidebar: mengisolasi stacking context stage game dan menaikkan layer popup pilihan Dropdown serta Modal di atas Sidebar dan underlay-nya agar daftar pilihan selalu tampil paling atas, jelas, dan mudah diklik.',
+    ],
+  },
   {
     version: '2.55.0',
     shortVersion: 'v2.55',

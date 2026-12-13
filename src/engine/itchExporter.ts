@@ -207,7 +207,7 @@ export function generateStandaloneHtml(project: GameProject): string {
   ${touchLockCss}
   html { margin: 0; padding: 0; ${htmlStageCss} }
   body { margin: 0; padding: 0; min-height: 100vh; background: #0f172a; color: #0f172a; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; ${bodyStageCss} }
-  #stage-frame { position: relative; ${frameStageCss} background: #f8fafc; overflow-x: hidden; overflow-y: auto; padding: 0; display: flex; flex-direction: column; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.45) transparent; }
+  #stage-frame { position: relative; isolation: isolate; ${frameStageCss} background: #f8fafc; overflow-x: hidden; overflow-y: auto; padding: 0; display: flex; flex-direction: column; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.45) transparent; }
   #stage-frame::-webkit-scrollbar { width: 5px; height: 5px; }
   #stage-frame::-webkit-scrollbar-track { background: transparent; }
   #stage-frame::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.45); border-radius: 999px; }

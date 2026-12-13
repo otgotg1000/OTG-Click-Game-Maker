@@ -5708,16 +5708,19 @@ test('v2.53: Sticky On-Top widgets on scroll + Desktop UI & Font Zoom in Reading
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
 
-test('v2.54 & v2.55: Slide-Out Sidebar Drawer widget (Left or Right), stage-contained anchor, Event Sheet actions, and HTML5 export', () => {
-  assert.equal(ENGINE_VERSION, '2.55.0');
+test('v2.54–v2.56: Slide-Out Sidebar Drawer widget, stage-contained anchor, topmost Dropdown popup z-index, Event Sheet actions, and HTML5 export', () => {
+  assert.equal(ENGINE_VERSION, '2.56.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.55.0');
-  assert.ok(latestEn[0].title.includes('Sidebar'));
-  assert.ok(latestId[0].titleId?.includes('Sidebar'));
-  assert.equal(latestEn[1].version, '2.54.0');
+  assert.equal(latestEn[0].version, '2.56.0');
+  assert.ok(latestEn[0].title.includes('Dropdown'));
+  assert.ok(latestId[0].titleId?.includes('Dropdown'));
+  assert.equal(latestEn[1].version, '2.55.0');
   assert.ok(latestEn[1].title.includes('Sidebar'));
   assert.ok(latestId[1].titleId?.includes('Sidebar'));
+  assert.equal(latestEn[2].version, '2.54.0');
+  assert.ok(latestEn[2].title.includes('Sidebar'));
+  assert.ok(latestId[2].titleId?.includes('Sidebar'));
 
   // 1. Container registration & catalog template
   assert.equal(isContainerWidget('sidebar'), true);
@@ -5825,6 +5828,8 @@ test('v2.54 & v2.55: Slide-Out Sidebar Drawer widget (Left or Right), stage-cont
 
   // 4. Standalone HTML5 export parity & valid JS (Sidebar anchored strictly inside #stage-frame)
   const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('#stage-frame { position: relative; isolation: isolate;'));
+  assert.ok(html.includes('.sc-select-backdrop') && html.includes('z-index: 10020'));
   assert.ok(html.includes('.sc-sidebar-stage-anchor'));
   assert.ok(html.includes('--sc-stage-h'));
   assert.ok(html.includes('.sidebar-backdrop'));
