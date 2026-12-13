@@ -78,17 +78,22 @@ import {
   HOVER_ANIMATION_OPTIONS,
   humanizeFieldKey,
   isDarkGameTheme,
+  isDynamicCardColumnsExpr,
   isDynamicCardLayoutExpr,
   isDynamicSortExpression,
   isGlassTheme,
+  isValidCardColumnsPreset,
   isValidCardLayoutPreset,
   moveItemInList,
   normalizeScrollBoxMaxHeight,
   normalizeScrollBoxMaxWidth,
+  normalizeStickyOffsetPx,
+  parseColumnCountValue,
   resolveDataTableCellValue,
   resolveMultiArrayRecords,
   parseItemDetailFields,
   resolveCardSurfaceColors,
+  resolveDynamicCardColumnsFromData,
   resolveDynamicCardLayoutFromData,
   resolveDynamicSelectOptions,
   resolveDynamicSortFieldFromData,
@@ -98,6 +103,9 @@ import {
   resolveRadioSegmentedColors,
   resolveSpacerConfig,
   resolveStatCounterAlign,
+  resolveStickyWidgetStyle,
+  resolveTextWrapClass,
+  resolveTextWrapConfig,
   resolveWidgetSortDirection,
   SCROLL_BOX_MAX_HEIGHT_MAX,
   SCROLL_BOX_MAX_HEIGHT_MIN,
@@ -140,8 +148,10 @@ import type {
   SceneWidget,
   ScreenOrientation,
   StudioThemeId,
+  TextWrapMode,
   WidgetAnimationType,
   WidgetPrefab,
+  WidgetStickyPosition,
 } from '../engine/types';
 import { WIDGET_CATALOG } from '../engine/widgetCatalog';
 import { DialogueTreeEditor } from './DialogueTreeEditor';
@@ -520,9 +530,18 @@ export function SceneEditor({
   };
 
   // Recursive WYSIWYG renderer for nested universal containers & widgets
-  const renderEditableWidget = (w: SceneWidget, depth = 0, inHbox = false): React.ReactNode => {
+  const renderEditableWidget = (
+    w: SceneWidget,
+    depth = 0,
+    inHbox = false,
+    inheritedTextWrap?: TextWrapMode,
+    inHorizScroll = false,
+  ): React.ReactNode => {
     const isSelected = selectedWidgetId === w.id;
     const isContainer = isContainerWidget(w.type);
+    const effectiveTextWrap: TextWrapMode | undefined = w.props.textWrap ?? inheritedTextWrap;
+    const wrapCfg = resolveTextWrapConfig(effectiveTextWrap, { isContainer });
+    const childInheritedWrap: TextWrapMode | undefined = effectiveTextWrap;
     const matchingWidgetIds = getMatchingWidgetIdsForNode(w, project.prefabs);
     const linkedEventsCount = activeScene.events.filter(
       (e) => Boolean(e.trigger.widgetId) && matchingWidgetIds.includes(e.trigger.widgetId!),
@@ -570,6 +589,7 @@ export function SceneEditor({
         ...(p.borderRadiusPx != null ? { borderRadius: `${p.borderRadiusPx}px` } : {}),
         ...(p.shadow && p.shadow !== 'none' ? { boxShadow: shadowMap[p.shadow] } : {}),
         ...(p.textAlign ? { textAlign: p.textAlign } : {}),
+        ...wrapCfg.cssProps,
         ...(p.fontSizePx ? { fontSize: `${p.fontSizePx}px` } : {}),
         ...(p.fontWeight ? { fontWeight: p.fontWeight } : {}),
       };
@@ -607,7 +627,8 @@ export function SceneEditor({
         const underlayStyle = getContainerUnderlayStyle(p, w.type === 'panel' ? 'white' : 'transparent');
         return (
           <div
-            className={`flex flex-col rounded-lg ${
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`flex flex-col min-w-0 max-w-full rounded-lg ${
               p.surface === 'dark'
                 ? 'bg-slate-900 text-white border border-slate-700'
                 : w.type === 'panel' || p.surface === 'white'
@@ -628,7 +649,9 @@ export function SceneEditor({
                 Empty {w.type.toUpperCase()} — drop a widget here or select & click any widget on the left.
               </div>
             ) : (
-              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+              (w.children ?? []).map((child) =>
+                renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+              )
             )}
           </div>
         );
@@ -650,7 +673,8 @@ export function SceneEditor({
                     : 'flex-start';
         return (
           <div
-            className={`flex flex-wrap items-center rounded-lg ${
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`flex flex-wrap items-center min-w-0 max-w-full rounded-lg ${
               p.surface === 'dark'
                 ? 'bg-slate-900 text-white border border-slate-700'
                 : p.surface === 'white'
@@ -691,15 +715,15 @@ export function SceneEditor({
                   const hboxChildClass = isVerticalSpacer
                     ? `${cleanPreview ? 'w-fit shrink-0 self-stretch flex items-center' : 'min-w-[140px] shrink-0'}${autoMarginCls}`
                     : isNaturalBtn
-                      ? `${cleanPreview ? 'w-fit' : 'min-w-[200px]'}${autoMarginCls}`
+                      ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[200px] max-w-full'}${autoMarginCls}`
                       : isNaturalSelect
                         ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[180px] max-w-full'}${autoMarginCls}`
                         : isNaturalStat
-                          ? `${cleanPreview ? 'w-fit' : 'min-w-[160px]'}${autoMarginCls}`
-                          : `min-w-[210px] flex-1${autoMarginCls}`;
+                          ? `${cleanPreview ? 'w-fit max-w-full' : 'min-w-[160px] max-w-full'}${autoMarginCls}`
+                          : `min-w-0 max-w-full flex-1${autoMarginCls}`;
                   return (
                     <div key={child.id} className={hboxChildClass}>
-                      {renderEditableWidget(child, depth + 1, true)}
+                      {renderEditableWidget(child, depth + 1, true, childInheritedWrap)}
                     </div>
                   );
                 });
@@ -714,7 +738,8 @@ export function SceneEditor({
         const underlayStyle = getContainerUnderlayStyle(p, 'transparent');
         return (
           <div
-            className={`grid rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-2.5 ${
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`grid min-w-0 max-w-full rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-2.5 ${
               cols === 3 ? 'grid-cols-1 md:grid-cols-3' : cols === 4 ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-1 md:grid-cols-2'
             }`}
             style={{ gap: p.gap ?? 12, ...underlayStyle, ...customStyle }}
@@ -724,7 +749,9 @@ export function SceneEditor({
                 Empty {cols}-Column Grid — drop or add child widgets.
               </div>
             ) : (
-              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+              (w.children ?? []).map((child) =>
+                renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+              )
             )}
           </div>
         );
@@ -733,7 +760,7 @@ export function SceneEditor({
       if (w.type === 'tabs') {
         const labels = p.tabLabels && p.tabLabels.length > 0 ? p.tabLabels : ['Tab 1', 'Tab 2'];
         return (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden" style={customStyle}>
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-clip" style={customStyle}>
             <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 pt-2">
               {labels.map((lbl, i) => (
                 <span
@@ -759,7 +786,7 @@ export function SceneEditor({
                     <div className="text-[10px] font-mono text-slate-400">
                       Tab {idx + 1}: {labels[idx] ?? `Tab ${idx + 1}`}
                     </div>
-                    {renderEditableWidget(child, depth + 1)}
+                    {renderEditableWidget(child, depth + 1, false, childInheritedWrap)}
                   </div>
                 ))
               )}
@@ -782,7 +809,9 @@ export function SceneEditor({
                 Select this Modal and add child Text, Images, or Buttons.
               </div>
             ) : (
-              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+              (w.children ?? []).map((child) =>
+                renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+              )
             )}
           </div>
         );
@@ -815,11 +844,13 @@ export function SceneEditor({
             ) : isHoriz ? (
               (w.children ?? []).map((child) => (
                 <div key={child.id} className="shrink-0 min-w-[200px]">
-                  {renderEditableWidget(child, depth + 1)}
+                  {renderEditableWidget(child, depth + 1, false, childInheritedWrap, true)}
                 </div>
               ))
             ) : (
-              (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+              (w.children ?? []).map((child) =>
+                renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+              )
             )}
           </div>
         );
@@ -865,7 +896,9 @@ export function SceneEditor({
                     Banner Underlay — drop a photo, HBox, or member name here to overlap the banner.
                   </div>
                 ) : (
-                  (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+                  (w.children ?? []).map((child) =>
+                    renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+                  )
                 )}
               </div>
             </div>
@@ -897,7 +930,9 @@ export function SceneEditor({
               {(w.children ?? []).length === 0 ? (
                 <div className="text-xs text-slate-200">Banner Container — nest headings or buttons inside.</div>
               ) : (
-                (w.children ?? []).map((child) => renderEditableWidget(child, depth + 1))
+                (w.children ?? []).map((child) =>
+                  renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+                )
               )}
             </div>
           </div>
@@ -917,7 +952,9 @@ export function SceneEditor({
                   : 'text-sm text-slate-700 dark:text-slate-200';
         return (
           <div
-            className={`px-2 py-1 rounded ${cls}`}
+            data-testid="canvas-text-preview"
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`min-w-0 max-w-full px-2 py-1 rounded ${cls}`}
             style={customStyle}
           >
             {p.text || 'Text'}
@@ -981,6 +1018,7 @@ export function SceneEditor({
             data-testid="canvas-button-preview"
             data-button-size={p.buttonSize ?? 'md'}
             data-button-align={btnAlign}
+            data-text-wrap={effectiveTextWrap || 'default'}
             data-has-icon={hasAnyIcon ? 'true' : undefined}
             data-stock-icon={stockIcon?.id}
             data-icon-only={isIconOnly ? 'true' : undefined}
@@ -989,7 +1027,7 @@ export function SceneEditor({
             data-has-hover-radius={p.hoverButtonShape ? 'true' : undefined}
             data-has-hover-scale={p.hoverButtonSize ? 'true' : undefined}
             aria-label={isIconOnly ? p.label || w.name : undefined}
-            className={`flex ${!isIconOnly && iconPos === 'top' ? 'flex-col' : 'flex-row'} items-center justify-center ${
+            className={`max-w-full flex ${!isIconOnly && iconPos === 'top' ? 'flex-col' : 'flex-row'} items-center justify-center ${
               isIconOnly ? getButtonIconOnlyPadClass(p.buttonSize) : `gap-2 ${sizeCls}`
             } font-semibold ${btnAlignClass} ${btnCls} ${
               hoverCfg.hasCustomHover ? 'sc-custom-hover-btn' : ''
@@ -997,7 +1035,11 @@ export function SceneEditor({
             style={{ borderRadius: btnRadius, ...customStyle, ...(hoverCfg.vars as React.CSSProperties) }}
           >
             {previewIconEl && (isIconOnly || iconPos !== 'right') && previewIconEl}
-            {!isIconOnly && <span>{p.label || 'Button'}</span>}
+            {!isIconOnly && (
+              <span className={effectiveTextWrap ? `min-w-0 ${resolveTextWrapClass(effectiveTextWrap, '')}` : undefined}>
+                {p.label || 'Button'}
+              </span>
+            )}
             {previewIconEl && !isIconOnly && iconPos === 'right' && previewIconEl}
           </div>
         );
@@ -1006,22 +1048,22 @@ export function SceneEditor({
       if (w.type === 'choice_menu') {
         const opts = p.choiceOptions ?? [];
         return (
-          <div className="space-y-1.5 rounded-lg p-1" style={customStyle}>
+          <div className="space-y-1.5 rounded-lg p-1" style={customStyle} data-text-wrap={effectiveTextWrap || 'default'}>
             {opts.length === 0 ? (
               <div className="text-[11px] text-slate-400 py-2">No choices yet — add options in the Inspector.</div>
             ) : (
               opts.map((opt) => (
                 <div
                   key={opt.id}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 min-w-0"
                   style={{
                     ...(p.bgColor ? { backgroundColor: p.bgColor } : {}),
                     ...(p.textColor ? { color: p.textColor } : {}),
                   }}
                 >
-                  <span>{opt.label}</span>
+                  <span className={`min-w-0 flex-1 ${resolveTextWrapClass(effectiveTextWrap, '')}`}>{opt.label}</span>
                   {opt.conditionPath && (
-                    <span className="font-mono text-[10px] opacity-70">
+                    <span className="font-mono text-[10px] opacity-70 shrink-0">
                       if {opt.conditionPath}
                     </span>
                   )}
@@ -1076,7 +1118,11 @@ export function SceneEditor({
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
-        const gridCols = Math.max(1, Math.min(6, p.itemColumns ?? p.columns ?? 4));
+        const rawGridCols = p.itemColumns ?? p.columns;
+        const gridCols =
+          resolveDynamicCardColumnsFromData(rawGridCols, project.data, 6) ??
+          parseColumnCountValue(rawGridCols, 6) ??
+          4;
         const sampleRows = limitedPreviewRows.slice(0, isPortraitCard || isPhotoBars ? Math.max(gridCols, 3) : 3);
         const gDims = getImageDisplayDimensions(
           p.imageOrientation,
@@ -1121,6 +1167,7 @@ export function SceneEditor({
         return (
           <div
             data-testid="canvas-item-grid-preview"
+            data-text-wrap={effectiveTextWrap || 'default'}
             className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
             style={customStyle}
           >
@@ -1166,6 +1213,7 @@ export function SceneEditor({
                         text={label}
                         maxPx={10.5}
                         minPx={7.5}
+                        textWrap={effectiveTextWrap}
                         style={{
                           backgroundColor: gridCardColors.cardBgColor,
                           color: gridCardColors.cardTextColor,
@@ -1177,6 +1225,7 @@ export function SceneEditor({
                           text={secondaryBar}
                           maxPx={9}
                           minPx={7}
+                          textWrap={effectiveTextWrap}
                           style={{
                             backgroundColor: gridCardColors.cardBgColor,
                             color: gridCardColors.cardTextColor,
@@ -1218,19 +1267,20 @@ export function SceneEditor({
                       </div>
                       <div className={`p-2 flex flex-col gap-1 flex-1 ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
                         {(badge || meta) && (
-                          <div className={`w-full flex items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
+                          <div className={`w-full flex flex-wrap items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
                             {badge && (
-                              <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase truncate">
+                              <span className={`px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                 {badge}
                               </span>
                             )}
-                            {meta && <span className="opacity-60 truncate">{meta}</span>}
+                            {meta && <span className={`opacity-60 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{meta}</span>}
                           </div>
                         )}
                         <AutoFitCardText
                           text={label}
                           maxPx={11}
                           minPx={7.5}
+                          textWrap={effectiveTextWrap}
                           className="w-full font-bold"
                         />
                         {subtitle && (
@@ -1238,6 +1288,7 @@ export function SceneEditor({
                             text={subtitle}
                             maxPx={10}
                             minPx={7.5}
+                            textWrap={effectiveTextWrap}
                             className="w-full opacity-70 leading-snug"
                           />
                         )}
@@ -1283,6 +1334,7 @@ export function SceneEditor({
                         text={label}
                         maxPx={10}
                         minPx={7.5}
+                        textWrap={effectiveTextWrap}
                         className="font-medium text-slate-800 dark:text-slate-200 w-full text-center"
                       />
                       {qty !== undefined && qty !== '' && (
@@ -1467,9 +1519,10 @@ export function SceneEditor({
           <div
             data-testid="canvas-stat-counter-preview"
             data-stat-align={sAlign}
+            data-text-wrap={effectiveTextWrap || 'default'}
             data-show-underlay={showUnderlay ? 'true' : 'false'}
             data-bg-opacity={showUnderlay ? (p.bgOpacity ?? 100) : 0}
-            className={`${statAlignCls ? `${statAlignCls} ` : ''}${
+            className={`min-w-0 max-w-full ${statAlignCls ? `${statAlignCls} ` : ''}${
               showUnderlay
                 ? `rounded-lg border border-slate-200 dark:border-slate-800 ${
                     hasUnderlayOpacity ? '' : 'bg-white dark:bg-slate-900 '
@@ -1599,7 +1652,7 @@ export function SceneEditor({
                           />
                         </div>
                       )}
-                      <span className="truncate max-w-full">{opt.label}</span>
+                      <span className={`${resolveTextWrapClass(effectiveTextWrap, 'truncate')} max-w-full`}>{opt.label}</span>
                     </div>
                   );
                 })}
@@ -1633,9 +1686,9 @@ export function SceneEditor({
                           No Photo
                         </div>
                       )}
-                      <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                      <span className="inline-flex items-center gap-1.5 font-medium min-w-0">
                         <span className="h-3.5 w-3.5 rounded-full border border-slate-400 inline-block shrink-0" />
-                        <span className="truncate">{opt.label}</span>
+                        <span className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>{opt.label}</span>
                       </span>
                     </div>
                   );
@@ -1702,7 +1755,7 @@ export function SceneEditor({
               data-testid="canvas-select-preview"
               className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2"
             >
-              <span className="truncate">{firstLabel}</span>
+              <span className={`min-w-0 flex-1 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{firstLabel}</span>
               <ChevronDown className="h-3.5 w-3.5 opacity-55 shrink-0" aria-hidden="true" />
             </div>
           </div>
@@ -1766,13 +1819,18 @@ export function SceneEditor({
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
+        const rawBaseListCols = p.itemColumns ?? p.columns;
+        const resolvedDynListCols = isDynamicCardColumnsExpr(rawBaseListCols)
+          ? resolveDynamicCardColumnsFromData(rawBaseListCols, project.data, 6)
+          : undefined;
         const listCols = resolveEffectiveListColumns(
           effectiveListLayout,
-          p.itemColumns ?? p.columns,
+          parseColumnCountValue(rawBaseListCols, 6),
           undefined,
           undefined,
           6,
           isDynamicCardLayoutExpr(p.itemLayout),
+          resolvedDynListCols,
         );
         const sampleRows = limitedPreviewRows.slice(
           0,
@@ -1822,6 +1880,7 @@ export function SceneEditor({
             data-testid="canvas-data-list-preview"
             data-item-layout={effectiveListLayout}
             data-card-align={listAlignLayout.align}
+            data-text-wrap={effectiveTextWrap || 'default'}
             className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
             style={customStyle}
           >
@@ -1880,6 +1939,7 @@ export function SceneEditor({
                         text={title}
                         maxPx={10.5}
                         minPx={7.5}
+                        textWrap={effectiveTextWrap}
                         style={{
                           backgroundColor: listCardColors.cardBgColor,
                           color: listCardColors.cardTextColor,
@@ -1892,6 +1952,7 @@ export function SceneEditor({
                           text={secondaryBar}
                           maxPx={9}
                           minPx={7}
+                          textWrap={effectiveTextWrap}
                           style={{
                             backgroundColor: listCardColors.cardBgColor,
                             color: listCardColors.cardTextColor,
@@ -1934,19 +1995,20 @@ export function SceneEditor({
                       </div>
                       <div className={`p-2 flex flex-col gap-1 flex-1 ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
                         {(badge || meta) && (
-                          <div className={`w-full flex items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
+                          <div className={`w-full flex flex-wrap items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
                             {badge && (
-                              <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase truncate">
+                              <span className={`px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                 {badge}
                               </span>
                             )}
-                            {meta && <span className="opacity-60 truncate">{meta}</span>}
+                            {meta && <span className={`opacity-60 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{meta}</span>}
                           </div>
                         )}
                         <AutoFitCardText
                           text={title}
                           maxPx={11}
                           minPx={7.5}
+                          textWrap={effectiveTextWrap}
                           className="w-full font-bold"
                         />
                         {subtitle && (
@@ -1954,12 +2016,13 @@ export function SceneEditor({
                             text={subtitle}
                             maxPx={10}
                             minPx={7.5}
+                            textWrap={effectiveTextWrap}
                             className="w-full opacity-70 leading-snug"
                           />
                         )}
                         {p.itemActionLabel !== '' && (
                           <div className={`mt-auto pt-1 w-full flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 min-w-0 text-[10px] font-semibold text-blue-600 dark:text-blue-400`}>
-                            <span className="truncate">{p.itemActionLabel || 'Select'}</span>
+                            <span className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>{p.itemActionLabel || 'Select'}</span>
                             <span className="sc-hover-cta-arrow shrink-0">→</span>
                           </div>
                         )}
@@ -2014,10 +2077,11 @@ export function SceneEditor({
                               text={title}
                               maxPx={11}
                               minPx={7.5}
+                              textWrap={effectiveTextWrap}
                               className="flex-1 min-w-0 font-bold"
                             />
                             {headerInlineInfo && (
-                              <span className="text-[9px] opacity-65 truncate shrink-0 max-w-[40%]">
+                              <span className={`text-[9px] opacity-65 shrink-0 max-w-[40%] ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                 {headerInlineInfo}
                               </span>
                             )}
@@ -2027,6 +2091,7 @@ export function SceneEditor({
                               text={subtitle}
                               maxPx={9.5}
                               minPx={7.5}
+                              textWrap={effectiveTextWrap}
                               className="w-full opacity-70"
                             />
                           )}
@@ -2039,7 +2104,7 @@ export function SceneEditor({
                           className="grid grid-cols-2 gap-x-2 gap-y-1 text-[9.5px] tabular-nums"
                         >
                           {detailItems.map((det) => (
-                            <div key={det.key} className="min-w-0 truncate">
+                            <div key={det.key} className={`min-w-0 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                               <span className="text-slate-500 dark:text-slate-400">{det.label}: </span>
                               <span className="font-semibold text-slate-800 dark:text-slate-100">{det.value}</span>
                             </div>
@@ -2101,10 +2166,11 @@ export function SceneEditor({
                               text={title}
                               maxPx={11.5}
                               minPx={8}
+                              textWrap={effectiveTextWrap}
                               className="flex-1 min-w-0 font-bold"
                             />
                             {headerInlineInfo && (
-                              <span className="text-[9.5px] opacity-65 truncate shrink-0 max-w-[40%]">
+                              <span className={`text-[9.5px] opacity-65 shrink-0 max-w-[40%] ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                 {headerInlineInfo}
                               </span>
                             )}
@@ -2114,6 +2180,7 @@ export function SceneEditor({
                               text={subtitle}
                               maxPx={9.5}
                               minPx={7.5}
+                              textWrap={effectiveTextWrap}
                               className="w-full opacity-70"
                             />
                           )}
@@ -2124,7 +2191,7 @@ export function SceneEditor({
                             className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[9px] text-slate-500 dark:text-slate-400 tabular-nums"
                           >
                             {detailItems.map((det) => (
-                              <span key={det.key} className="truncate">
+                              <span key={det.key} className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>
                                 {det.label}: <strong className="text-slate-800 dark:text-slate-200">{det.value}</strong>
                               </span>
                             ))}
@@ -2182,7 +2249,7 @@ export function SceneEditor({
                           />
                         </div>
                       )}
-                      <div className="min-w-0 space-y-0.5 flex-1 overflow-hidden">
+                      <div className="min-w-0 space-y-0.5 flex-1">
                         {badge && (
                           <span className="inline-block px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono text-[9px] font-bold uppercase">
                             {badge}
@@ -2192,6 +2259,7 @@ export function SceneEditor({
                           text={title}
                           maxPx={11}
                           minPx={7.5}
+                          textWrap={effectiveTextWrap}
                           className="w-full font-bold"
                         />
                         {(subtitle || meta) && (
@@ -2201,11 +2269,12 @@ export function SceneEditor({
                                 text={subtitle}
                                 maxPx={10}
                                 minPx={7.5}
+                                textWrap={effectiveTextWrap}
                                 className="w-full opacity-75"
                               />
                             )}
                             {meta && (
-                              <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate">
+                              <span className={`text-blue-600 dark:text-blue-400 font-medium tabular-nums ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                 {meta}
                               </span>
                             )}
@@ -2219,10 +2288,10 @@ export function SceneEditor({
                             {detailItems.map((det) => (
                               <span
                                 key={det.key}
-                                className="inline-flex items-center gap-1 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 text-[9px] tabular-nums overflow-hidden"
+                                className="inline-flex items-center gap-1 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 text-[9px] tabular-nums"
                               >
                                 <span className="text-slate-500 dark:text-slate-400 shrink-0">{det.label}:</span>
-                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                <span className={`font-semibold text-slate-800 dark:text-slate-100 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                   {det.value}
                                 </span>
                               </span>
@@ -2284,12 +2353,13 @@ export function SceneEditor({
                           className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
                         />
                       )}
-                      <div className="min-w-0 flex-1 overflow-hidden">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0 w-full">
                           <AutoFitCardText
                             text={title}
                             maxPx={10.5}
                             minPx={7.5}
+                            textWrap={effectiveTextWrap}
                             className="flex-1 min-w-0 font-semibold"
                           />
                           {badge && (
@@ -2298,7 +2368,7 @@ export function SceneEditor({
                             </span>
                           )}
                           {meta && (
-                            <span className="text-[9.5px] text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate shrink-0">
+                            <span className={`text-[9.5px] text-blue-600 dark:text-blue-400 font-medium tabular-nums shrink-0 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                               · {meta}
                             </span>
                           )}
@@ -2308,6 +2378,7 @@ export function SceneEditor({
                             text={subtitle}
                             maxPx={9.5}
                             minPx={7.5}
+                            textWrap={effectiveTextWrap}
                             className="w-full opacity-65"
                           />
                         )}
@@ -2319,10 +2390,10 @@ export function SceneEditor({
                             {detailItems.map((det) => (
                               <span
                                 key={det.key}
-                                className="inline-flex items-center gap-0.5 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1 py-0.5 text-[8.5px] tabular-nums overflow-hidden"
+                                className="inline-flex items-center gap-0.5 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1 py-0.5 text-[8.5px] tabular-nums"
                               >
                                 <span className="text-slate-500 dark:text-slate-400 shrink-0">{det.label}:</span>
-                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                <span className={`font-semibold text-slate-800 dark:text-slate-100 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                   {det.value}
                                 </span>
                               </span>
@@ -2390,12 +2461,13 @@ export function SceneEditor({
                           className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
                         />
                       )}
-                      <div className="min-w-0 flex-1 overflow-hidden">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0 w-full">
                           <AutoFitCardText
                             text={title}
                             maxPx={11.5}
                             minPx={8}
+                            textWrap={effectiveTextWrap}
                             className="flex-1 min-w-0 font-semibold"
                           />
                           {badge && (
@@ -2411,11 +2483,12 @@ export function SceneEditor({
                                 text={subtitle}
                                 maxPx={10}
                                 minPx={7.5}
+                                textWrap={effectiveTextWrap}
                                 className="w-full opacity-70"
                               />
                             )}
                             {meta && (
-                              <span className="text-blue-600 dark:text-blue-400 font-medium tabular-nums truncate">
+                              <span className={`text-blue-600 dark:text-blue-400 font-medium tabular-nums ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                 {meta}
                               </span>
                             )}
@@ -2429,10 +2502,10 @@ export function SceneEditor({
                             {detailItems.map((det) => (
                               <span
                                 key={det.key}
-                                className="inline-flex items-center gap-1 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 text-[9px] tabular-nums overflow-hidden"
+                                className="inline-flex items-center gap-1 max-w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 text-[9px] tabular-nums"
                               >
                                 <span className="text-slate-500 dark:text-slate-400 shrink-0">{det.label}:</span>
-                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                <span className={`font-semibold text-slate-800 dark:text-slate-100 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                                   {det.value}
                                 </span>
                               </span>
@@ -2476,6 +2549,7 @@ export function SceneEditor({
         return (
           <div
             data-testid="canvas-data-table-preview"
+            data-text-wrap={effectiveTextWrap || 'default'}
             className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
             style={customStyle}
           >
@@ -2543,7 +2617,12 @@ export function SceneEditor({
                               return (
                                 <td
                                   key={`${col.key}-${ci}`}
-                                  className={`py-1 px-2 truncate max-w-[180px] ${
+                                  style={wrapCfg.isCustom ? wrapCfg.cssProps : undefined}
+                                  className={`py-1 px-2 ${
+                                    wrapCfg.isWrap
+                                      ? 'max-w-[240px] whitespace-normal align-top'
+                                      : 'truncate max-w-[180px]'
+                                  } ${
                                     col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
                                   }`}
                                 >
@@ -2565,7 +2644,7 @@ export function SceneEditor({
                                           style={{ objectPosition: tblThumbPos }}
                                         />
                                       </div>
-                                      <span className="truncate">{formatted}</span>
+                                      <span className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>{formatted}</span>
                                     </div>
                                   ) : (
                                     formatted
@@ -2807,7 +2886,7 @@ export function SceneEditor({
               </span>
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Player controls for Audio Volumes, Resolution, Font Type, Color Theme, Text Size, Text Speed, Auto-Play, High Contrast, and Reduced Motion.
+              Player controls for Audio Volumes, Screen Resolution, Screen Scaling, Desktop &amp; Mobile UI Zoom, Font Type, Color Theme, Text Size, Text Speed, Auto-Play, High Contrast, and Reduced Motion.
             </div>
           </div>
         );
@@ -2832,11 +2911,19 @@ export function SceneEditor({
     const isDropInside = dropTarget?.id === w.id && dropTarget.pos === 'inside';
     const isDropAfter = dropTarget?.id === w.id && dropTarget.pos === 'after';
 
+    const stickyStyle = resolveStickyWidgetStyle(w.props, undefined, {
+      inHbox,
+      horizontalScroll: inHorizScroll,
+    });
+
     if (cleanPreview) {
       return (
         <div
           key={w.id}
           data-widget-card={w.id}
+          data-sticky-position={stickyStyle ? (w.props.stickyPosition ?? 'top') : undefined}
+          className="min-w-0 max-w-full"
+          style={stickyStyle}
           onClick={(e) => {
             e.stopPropagation();
             setSelectedWidgetId(w.id);
@@ -2895,7 +2982,7 @@ export function SceneEditor({
           setDraggedWidgetId(null);
           setDropTarget(null);
         }}
-        className={`rounded-xl border transition-colors bg-white/95 dark:bg-slate-900/95 p-2.5 ${
+        className={`min-w-0 max-w-full rounded-xl border transition-colors bg-white/95 dark:bg-slate-900/95 p-2.5 ${
           isSelected
             ? 'border-blue-600 ring-2 ring-blue-600/15'
             : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
@@ -2924,6 +3011,15 @@ export function SceneEditor({
               <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 shrink-0" title="Conditional Visibility active">
                 <Eye className="h-3 w-3" aria-hidden="true" />
                 if
+              </span>
+            )}
+            {(w.props.stickyPosition === 'top' || w.props.stickyPosition === 'bottom') && (
+              <span
+                data-testid={`badge-sticky-${w.id}`}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0"
+                title="Pinned on scroll (always visible)"
+              >
+                {w.props.stickyPosition === 'top' ? 'Pinned Top' : 'Pinned Bottom'}
               </span>
             )}
           </button>
@@ -4468,6 +4564,98 @@ export function SceneEditor({
                         <option value="bold">Bold</option>
                       </select>
                     </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="insp-w-textwrap" className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Word Wrap
+                    </label>
+                    <select
+                      id="insp-w-textwrap"
+                      data-testid="insp-w-textwrap"
+                      value={selectedWidget.props.textWrap ?? ''}
+                      onChange={(e) =>
+                        updateSelectedWidget((w) => ({
+                          ...w,
+                          props: {
+                            ...w.props,
+                            textWrap: (e.target.value || undefined) as TextWrapMode | undefined,
+                          },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">Default</option>
+                      <option value="wrap">Word Wrap (Multi-line)</option>
+                      <option value="break_all">Break Long Words (Anywhere)</option>
+                      <option value="nowrap">No Wrap (Single Line)</option>
+                    </select>
+                    {isContainerWidget(selectedWidget.type) && (
+                      <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                        Also applies to text and widgets inside this container unless overridden.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/50 dark:bg-indigo-950/25 p-2.5 space-y-2">
+                    <div>
+                      <label htmlFor="insp-w-sticky-pos" className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                        Pin On Scroll (Always Visible / On Top)
+                      </label>
+                      <select
+                        id="insp-w-sticky-pos"
+                        data-testid="insp-w-sticky-pos"
+                        value={selectedWidget.props.stickyPosition ?? 'none'}
+                        onChange={(e) => {
+                          const nextPos = (e.target.value || 'none') as WidgetStickyPosition;
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              stickyPosition: nextPos === 'none' ? undefined : nextPos,
+                            },
+                          }));
+                        }}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="none">Off (Scrolls Normally)</option>
+                        <option value="top">Pin to Top (Stay On Top)</option>
+                        <option value="bottom">Pin to Bottom (Stay at Bottom)</option>
+                      </select>
+                    </div>
+                    {(selectedWidget.props.stickyPosition === 'top' ||
+                      selectedWidget.props.stickyPosition === 'bottom') && (
+                      <div>
+                        <label
+                          htmlFor="insp-w-sticky-offset"
+                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Edge Offset (px)
+                        </label>
+                        <input
+                          id="insp-w-sticky-offset"
+                          data-testid="insp-w-sticky-offset"
+                          type="number"
+                          min={0}
+                          max={120}
+                          step={2}
+                          value={normalizeStickyOffsetPx(selectedWidget.props.stickyOffsetPx)}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                stickyOffsetPx: normalizeStickyOffsetPx(Number(e.target.value)),
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    )}
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Keeps this widget visible above scrolled content in Playtest &amp; exported games. Tip: set a Surface or Background Color so scrolled widgets don&apos;t show behind it.
+                    </p>
                   </div>
 
                   <div>
@@ -8721,30 +8909,103 @@ export function SceneEditor({
                                     );
                                   })()}
                                 </div>
-                                <div className={isGridPreset ? '' : 'col-span-2'}>
-                                  <label
-                                    htmlFor="insp-grid-cols"
-                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
-                                  >
-                                    Columns
-                                  </label>
-                                  <select
-                                    id="insp-grid-cols"
-                                    value={selectedWidget.props.itemColumns ?? 4}
-                                    onChange={(e) =>
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: { ...w.props, itemColumns: Number(e.target.value) || 4 },
-                                      }))
+                                <div className={isGridPreset && isValidCardColumnsPreset(selectedWidget.props.itemColumns ?? 4) ? '' : 'col-span-2'}>
+                                  <div className="flex items-center justify-between gap-1 mb-1">
+                                    <label
+                                      htmlFor="insp-grid-cols"
+                                      className="block font-semibold text-slate-700 dark:text-slate-300"
+                                    >
+                                      Columns
+                                    </label>
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      label="Use Var"
+                                      ariaLabel="Pick variable for Item Grid Columns"
+                                      testId="insp-grid-cols-var-btn"
+                                      onInsert={(token) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemColumns: token },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                  {(() => {
+                                    const rawCols = selectedWidget.props.itemColumns ?? 4;
+                                    const isDynCols = isDynamicCardColumnsExpr(rawCols);
+                                    if (!isDynCols) {
+                                      return (
+                                        <select
+                                          id="insp-grid-cols"
+                                          data-testid="insp-grid-cols"
+                                          value={parseColumnCountValue(rawCols, 6) ?? 4}
+                                          onChange={(e) => {
+                                            if (e.target.value === '__custom_var__') {
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemColumns: '{{variables.gridColumns}}' },
+                                              }));
+                                              return;
+                                            }
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumns: Number(e.target.value) || 4 },
+                                            }));
+                                          }}
+                                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                                        >
+                                          {[1, 2, 3, 4, 5, 6].map((c) => (
+                                            <option key={c} value={c}>
+                                              {c} {c === 1 ? 'Column' : 'Columns'}
+                                            </option>
+                                          ))}
+                                          <option value="__custom_var__">Use Variable / Write Expression…</option>
+                                        </select>
+                                      );
                                     }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
-                                  >
-                                    {[2, 3, 4, 5, 6].map((c) => (
-                                      <option key={c} value={c}>
-                                        {c} Columns
-                                      </option>
-                                    ))}
-                                  </select>
+                                    const resolvedCols = resolveDynamicCardColumnsFromData(rawCols, project.data, 6);
+                                    return (
+                                      <div className="space-y-1">
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            id="insp-grid-cols"
+                                            data-testid="insp-grid-cols-var-input"
+                                            type="text"
+                                            placeholder="e.g. {{variables.gridColumns}}"
+                                            value={String(rawCols)}
+                                            onChange={(e) =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemColumns: e.target.value },
+                                              }))
+                                            }
+                                            className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                          />
+                                          <button
+                                            type="button"
+                                            data-testid="insp-grid-cols-preset-btn"
+                                            onClick={() =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: { ...w.props, itemColumns: 4 },
+                                              }))
+                                            }
+                                            className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                          >
+                                            Preset
+                                          </button>
+                                        </div>
+                                        <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                          Live columns:{' '}
+                                          <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                            {resolvedCols ?? 'auto'}
+                                          </span>{' '}
+                                          · Valid: 1–6
+                                        </p>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                                 );
@@ -9245,44 +9506,52 @@ export function SceneEditor({
                                               | 'gradient_row'
                                               | 'wide_photo_bars'
                                               | 'tall_poster_bars';
-                                            updateSelectedWidget((w) => ({
-                                              ...w,
-                                              props: {
-                                                ...w.props,
-                                                itemLayout: nextLayout,
-                                                ...(nextLayout === 'portrait_card' ||
-                                                nextLayout === 'wide_photo_bars' ||
-                                                nextLayout === 'tall_poster_bars'
-                                                  ? {
-                                                      itemColumns:
-                                                        !w.props.itemColumns || w.props.itemColumns <= 1
-                                                          ? 4
-                                                          : w.props.itemColumns,
-                                                      imageOrientation:
-                                                        nextLayout === 'wide_photo_bars' ? 'landscape' : 'portrait',
-                                                      imagePosition: w.props.imagePosition ?? 'top',
-                                                      hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
-                                                    }
-                                                  : nextLayout === 'card' || nextLayout === 'profile_grid'
+                                            updateSelectedWidget((w) => {
+                                              const curCols = parseColumnCountValue(w.props.itemColumns, 6);
+                                              const keepDynCols = isDynamicCardColumnsExpr(w.props.itemColumns);
+                                              return {
+                                                ...w,
+                                                props: {
+                                                  ...w.props,
+                                                  itemLayout: nextLayout,
+                                                  ...(nextLayout === 'portrait_card' ||
+                                                  nextLayout === 'wide_photo_bars' ||
+                                                  nextLayout === 'tall_poster_bars'
                                                     ? {
-                                                        itemColumns:
-                                                          !w.props.itemColumns || w.props.itemColumns < 2
-                                                            ? 2
-                                                            : w.props.itemColumns,
-                                                        ...(nextLayout === 'profile_grid'
-                                                          ? { imagePosition: w.props.imagePosition ?? 'top' }
-                                                          : {}),
+                                                        ...(keepDynCols
+                                                          ? {}
+                                                          : {
+                                                              itemColumns:
+                                                                !curCols || curCols <= 1 ? 4 : curCols,
+                                                            }),
+                                                        imageOrientation:
+                                                          nextLayout === 'wide_photo_bars' ? 'landscape' : 'portrait',
+                                                        imagePosition: w.props.imagePosition ?? 'top',
+                                                        hoverEffect: w.props.hoverEffect ?? 'lift_zoom',
                                                       }
-                                                    : nextLayout === 'gradient_row'
+                                                    : nextLayout === 'card' || nextLayout === 'profile_grid'
                                                       ? {
-                                                          itemColumns: 1,
-                                                          imagePosition: w.props.imagePosition ?? 'top',
+                                                          ...(keepDynCols
+                                                            ? {}
+                                                            : {
+                                                                itemColumns:
+                                                                  !curCols || curCols < 2 ? 2 : curCols,
+                                                              }),
+                                                          ...(nextLayout === 'profile_grid'
+                                                            ? { imagePosition: w.props.imagePosition ?? 'top' }
+                                                            : {}),
                                                         }
-                                                      : {
-                                                          itemColumns: 1,
-                                                        }),
-                                              },
-                                            }));
+                                                      : nextLayout === 'gradient_row'
+                                                        ? {
+                                                            ...(keepDynCols ? {} : { itemColumns: 1 }),
+                                                            imagePosition: w.props.imagePosition ?? 'top',
+                                                          }
+                                                        : {
+                                                            ...(keepDynCols ? {} : { itemColumns: 1 }),
+                                                          }),
+                                                },
+                                              };
+                                            });
                                           }}
                                           className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                                         >
@@ -9721,8 +9990,29 @@ export function SceneEditor({
                                 </div>
                               )}
 
+                              {(() => {
+                                const rawCols = selectedWidget.props.itemColumns ?? selectedWidget.props.columns;
+                                const isDynCols = isDynamicCardColumnsExpr(rawCols);
+                                const resolvedLayout = resolveDynamicCardLayoutFromData(
+                                  selectedWidget.props.itemLayout,
+                                  project.data,
+                                  'row',
+                                );
+                                const resolvedColsPreview = isDynCols
+                                  ? resolveDynamicCardColumnsFromData(rawCols, project.data, 6)
+                                  : undefined;
+                                const effectiveColsValue = resolveEffectiveListColumns(
+                                  resolvedLayout,
+                                  parseColumnCountValue(rawCols, 6),
+                                  undefined,
+                                  undefined,
+                                  6,
+                                  isDynamicCardLayoutExpr(selectedWidget.props.itemLayout),
+                                  resolvedColsPreview,
+                                );
+                                return (
                               <div className="grid grid-cols-3 gap-2">
-                                <div className="col-span-2">
+                                <div className={isDynCols ? 'col-span-3' : 'col-span-2'}>
                                   <label
                                     htmlFor="insp-list-action-label"
                                     className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
@@ -9742,44 +10032,100 @@ export function SceneEditor({
                                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
                                   />
                                 </div>
-                                <div>
-                                  <label
-                                    htmlFor="insp-list-cols"
-                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
-                                  >
-                                    Columns
-                                  </label>
-                                  <select
-                                    id="insp-list-cols"
-                                    value={resolveEffectiveListColumns(
-                                      resolveDynamicCardLayoutFromData(
-                                        selectedWidget.props.itemLayout,
-                                        project.data,
-                                        'row',
-                                      ),
-                                      selectedWidget.props.itemColumns ?? selectedWidget.props.columns,
-                                      undefined,
-                                      undefined,
-                                      6,
-                                      isDynamicCardLayoutExpr(selectedWidget.props.itemLayout),
-                                    )}
-                                    onChange={(e) =>
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: { ...w.props, itemColumns: Number(e.target.value) || 1 },
-                                      }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
-                                  >
-                                    <option value={1}>1</option>
-                                    <option value={2}>2</option>
-                                    <option value={3}>3</option>
-                                    <option value={4}>4</option>
-                                    <option value={5}>5</option>
-                                    <option value={6}>6</option>
-                                  </select>
+                                <div className={isDynCols ? 'col-span-3' : ''}>
+                                  <div className="flex items-center justify-between gap-1 mb-1">
+                                    <label
+                                      htmlFor="insp-list-cols"
+                                      className="block font-semibold text-slate-700 dark:text-slate-300"
+                                    >
+                                      Columns
+                                    </label>
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      label="Use Var"
+                                      ariaLabel="Pick variable for Columns"
+                                      testId="insp-list-cols-var-btn"
+                                      onInsert={(token) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemColumns: token },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                  {!isDynCols ? (
+                                    <select
+                                      id="insp-list-cols"
+                                      data-testid="insp-list-cols"
+                                      value={effectiveColsValue}
+                                      onChange={(e) => {
+                                        if (e.target.value === '__custom_var__') {
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, itemColumns: '{{variables.listColumns}}' },
+                                          }));
+                                          return;
+                                        }
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, itemColumns: Number(e.target.value) || 1 },
+                                        }));
+                                      }}
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                                    >
+                                      <option value={1}>1</option>
+                                      <option value={2}>2</option>
+                                      <option value={3}>3</option>
+                                      <option value={4}>4</option>
+                                      <option value={5}>5</option>
+                                      <option value={6}>6</option>
+                                      <option value="__custom_var__">Use Variable / Write Expression…</option>
+                                    </select>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          id="insp-list-cols"
+                                          data-testid="insp-list-cols-var-input"
+                                          type="text"
+                                          placeholder="e.g. {{variables.listColumns}}"
+                                          value={String(rawCols ?? '')}
+                                          onChange={(e) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumns: e.target.value },
+                                            }))
+                                          }
+                                          className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                        />
+                                        <button
+                                          type="button"
+                                          data-testid="insp-list-cols-preset-btn"
+                                          onClick={() =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumns: effectiveColsValue || 2 },
+                                            }))
+                                          }
+                                          className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                        >
+                                          Preset
+                                        </button>
+                                      </div>
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                        Live columns:{' '}
+                                        <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                          {resolvedColsPreview ?? effectiveColsValue}
+                                        </span>{' '}
+                                        · Bind a Dropdown to this variable (1–6) to let players switch columns live.
+                                      </p>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
+                                );
+                              })()}
 
                               <div>
                                 <span className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -11238,7 +11584,7 @@ export function SceneEditor({
                           }))
                         }
                       />
-                      Show Screen Resolution &amp; Font Type selectors
+                      Show Screen Resolution, Screen Scaling, Desktop &amp; Mobile UI Zoom &amp; Font Type
                     </label>
                     <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
                       <input

@@ -66,6 +66,7 @@ import {
   getContrastTextColor,
   getDataListAlignLayout,
   getDataTableThumbDimensions,
+  getDesktopUiScaleSliderState,
   getFontSizeScale,
   getGlassStageBackdrop,
   getGlassSurfaceCssProps,
@@ -75,11 +76,13 @@ import {
   getImageObjectFitCss,
   getImageObjectPositionCss,
   getImageRadiusCss,
+  getMobileUiScaleSliderState,
   getProfileCardDetailItems,
   getProjectThemes,
   getRowCornerRadiusCss,
   getTypewriterMsForSpeed,
   isDarkGameTheme,
+  isDynamicCardColumnsExpr,
   isDynamicCardLayoutExpr,
   isGlassTheme,
   isUnlockableItemUnlocked,
@@ -88,12 +91,15 @@ import {
   normalizeBindPath,
   normalizeScrollBoxMaxHeight,
   normalizeScrollBoxMaxWidth,
+  parseColumnCountValue,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
   resolveDataTableCellValue,
+  resolveDynamicCardColumns,
   resolveDynamicCardLayout,
   resolveDynamicSelectOptions,
   resolveDynamicSortField,
+  resolveEffectiveDesktopUiZoom,
   resolveEffectiveListColumns,
   resolveEffectiveMobileUiZoom,
   resolveMultiArrayRecords,
@@ -105,8 +111,13 @@ import {
   resolveSelectWidgetOptions,
   resolveSpacerConfig,
   resolveStatCounterAlign,
+  resolveStickyWidgetStyle,
   resolveTemplateString,
+  resolveTextWrapClass,
+  resolveTextWrapConfig,
   resolveWidgetSortDirection,
+  SCREEN_RESOLUTION_OPTIONS,
+  SCREEN_SCALE_MODE_OPTIONS,
   sortArrayRecords,
   setPathValue,
   toHtmlDateInputValue,
@@ -133,6 +144,7 @@ import {
   writeSaveSlot,
 } from '../engine/storage';
 import { resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
+import { isContainerWidget } from '../engine/types';
 import type {
   DataRecord,
   EventTraceEntry,
@@ -145,6 +157,7 @@ import type {
   PlaytestCheckpoint,
   SaveSlot,
   SceneWidget,
+  TextWrapMode,
   ToastNotification,
 } from '../engine/types';
 import { type ActiveParticleBurst, ParticleOverlay } from './ParticleOverlay';
@@ -158,6 +171,8 @@ interface GameRuntimeProps {
 
 function getResolutionMaxWidth(res: GameRuntimeState['settings']['resolution']): string {
   switch (res) {
+    case '960x540':
+      return '960px';
     case '1024x768':
       return '1024px';
     case '1280x720':
@@ -166,6 +181,8 @@ function getResolutionMaxWidth(res: GameRuntimeState['settings']['resolution']):
       return '1600px';
     case '1920x1080':
       return '1920px';
+    case '2560x1440':
+      return '2560px';
     default:
       return '1040px';
   }
@@ -258,6 +275,8 @@ function getWidgetAnimClass(anim?: string): string {
 function getCustomWidgetStyle(
   p: SceneWidget['props'],
   glassCtx?: { isDark: boolean; blurPx: number },
+  textWrapOverride?: TextWrapMode,
+  isContainer?: boolean,
 ): React.CSSProperties {
   const shadowMap: Record<string, string> = {
     sm: '0 1px 3px rgba(15,23,42,0.14)',
@@ -268,6 +287,7 @@ function getCustomWidgetStyle(
     p.glassmorphism && glassCtx
       ? getGlassSurfaceCssProps(glassCtx.isDark, p.bgColor, glassCtx.blurPx)
       : {};
+  const wrapCfg = resolveTextWrapConfig(textWrapOverride ?? p.textWrap, { isContainer });
   return {
     ...glassStyle,
     ...(!p.glassmorphism && p.bgColor
@@ -298,6 +318,7 @@ function getCustomWidgetStyle(
     ...(p.textAlign ? { textAlign: p.textAlign } : {}),
     ...(p.fontSizePx ? { fontSize: `calc(${p.fontSizePx}px * var(--sc-font-scale, 1))` } : {}),
     ...(p.fontWeight ? { fontWeight: p.fontWeight } : {}),
+    ...wrapCfg.cssProps,
   };
 }
 
@@ -420,6 +441,7 @@ interface TypewriterDialogueProps {
   accentColor: string;
   surfaceColor: string;
   customStyle: React.CSSProperties;
+  textWrap?: TextWrapMode;
   onWidgetClick: () => void;
   onHover?: () => void;
 }
@@ -432,6 +454,7 @@ function TypewriterDialogueBox({
   accentColor,
   surfaceColor,
   customStyle,
+  textWrap,
   onWidgetClick,
   onHover,
 }: TypewriterDialogueProps) {
@@ -478,6 +501,7 @@ function TypewriterDialogueBox({
     <div
       role={clickable || isTyping ? 'button' : undefined}
       tabIndex={clickable || isTyping ? 0 : undefined}
+      data-text-wrap={textWrap || 'default'}
       onClick={handleClick}
       onMouseEnter={onHover}
       onKeyDown={(e) => {
@@ -487,7 +511,7 @@ function TypewriterDialogueBox({
         }
       }}
       style={{ backgroundColor: surfaceColor, ...customStyle }}
-      className={`w-full rounded-xl border border-slate-200/80 p-4 shadow-xs text-left transition-colors ${
+      className={`w-full min-w-0 max-w-full rounded-xl border border-slate-200/80 p-4 shadow-xs text-left transition-colors ${
         clickable || isTyping ? 'cursor-pointer hover:border-blue-400' : ''
       }`}
     >
@@ -499,7 +523,11 @@ function TypewriterDialogueBox({
           {speaker}
         </div>
       )}
-      <p className="text-sm leading-relaxed min-h-[2.75rem]">
+      <p
+        className={`text-sm leading-relaxed min-h-[2.75rem] min-w-0 max-w-full ${
+          textWrap === 'nowrap' ? 'overflow-hidden text-ellipsis whitespace-nowrap' : ''
+        }`}
+      >
         {visibleText}
         {isTyping && (
           <span
@@ -607,8 +635,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const lastPointerPctRef = useRef<{ xPct: number; yPct: number }>({ xPct: 50, yPct: 42 });
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const stageCfg = useMemo(
-    () => resolveGameStageConfig(project, state.settings.resolution),
-    [project, state.settings.resolution],
+    () => resolveGameStageConfig(project, state.settings.resolution, state.settings.screenScaleMode),
+    [project, state.settings.resolution, state.settings.screenScaleMode],
   );
 
   const enterHideToolbarMode = useCallback(() => {
@@ -1413,7 +1441,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     setNotice('Quick-saved current state to Save Slot 1.');
   };
 
-  const renderWidget = (widget: SceneWidget, inHbox = false): React.ReactNode => {
+  const renderWidget = (
+    widget: SceneWidget,
+    inHbox = false,
+    inheritedTextWrap?: TextWrapMode,
+  ): React.ReactNode => {
     const override = state.widgetOverrides[widget.id] ?? {};
     const p = { ...widget.props, ...override };
     if (p.visible === false) return null;
@@ -1422,8 +1454,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       if (!condVisible) return null;
     }
 
+    const isContainer = isContainerWidget(widget.type);
+    const effectiveTextWrap: TextWrapMode | undefined = p.textWrap ?? inheritedTextWrap;
+    const wrapCfg = resolveTextWrapConfig(effectiveTextWrap, { isContainer });
+    const childInheritedWrap: TextWrapMode | undefined = effectiveTextWrap;
     const animClass = getWidgetAnimClass(p.enterAnimation);
-    const customStyle = getCustomWidgetStyle(p, { isDark: isDarkTheme, blurPx: glassBlurPx });
+    const customStyle = getCustomWidgetStyle(
+      p,
+      { isDark: isDarkTheme, blurPx: glassBlurPx },
+      effectiveTextWrap,
+      isContainer,
+    );
     const pfInstId = getPrefabInstId(widget);
     const hoverHandler = hasWidgetHoverEvent(widget.id, pfInstId)
       ? () => handleWidgetHover(widget)
@@ -1432,7 +1473,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const isHorizontalScroll = widget.type === 'scroll_box' && p.scrollDirection === 'horizontal';
     let seenRightInHbox = false;
     const childrenNodes = (widget.children ?? []).map((child) => {
-      const renderedChild = renderWidget(child, widget.type === 'hbox');
+      const renderedChild = renderWidget(child, widget.type === 'hbox', childInheritedWrap);
       if (renderedChild === null) return null;
       if (isHorizontalScroll) {
         const isContainerChild =
@@ -1466,9 +1507,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         widget.type === 'hbox' &&
         child.type === 'spacer' &&
         child.props.spacerDirection === 'vertical';
+      const childStickyStyle = resolveStickyWidgetStyle(
+        child.props,
+        state.widgetOverrides[child.id],
+        { inHbox: widget.type === 'hbox' },
+      );
       return (
         <div
           key={child.id}
+          data-sticky-position={
+            childStickyStyle
+              ? (state.widgetOverrides[child.id]?.stickyPosition ?? child.props.stickyPosition)
+              : undefined
+          }
+          style={childStickyStyle}
           className={`${
             widget.type === 'hbox'
               ? isVerticalSpacerChild
@@ -1529,7 +1581,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'vbox') {
       return (
         <div
-          className={`flex flex-col w-full ${getAlignItems(p.align)} ${getJustifyContent(p.justify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`flex flex-col w-full min-w-0 max-w-full ${getAlignItems(p.align)} ${getJustifyContent(p.justify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
           style={{
             gap: `${p.gap ?? 12}px`,
             padding: `${p.padding ?? 0}px`,
@@ -1553,7 +1606,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               : p.justify;
       return (
         <div
-          className={`flex flex-row w-full ${p.wrap !== false ? 'flex-wrap' : 'flex-nowrap'} ${getAlignItems(p.align)} ${getJustifyContent(effectiveHboxJustify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`flex flex-row w-full min-w-0 max-w-full ${p.wrap !== false ? 'flex-wrap' : 'flex-nowrap'} ${getAlignItems(p.align)} ${getJustifyContent(effectiveHboxJustify)} ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
           style={{
             gap: `${p.gap ?? 12}px`,
             padding: `${p.padding ?? 0}px`,
@@ -1567,10 +1621,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     }
 
     if (widget.type === 'grid') {
-      const cols = Math.max(1, Math.min(6, p.columns ?? p.itemColumns ?? 2));
+      const cols =
+        parseColumnCountValue(p.columns, 6) ??
+        resolveDynamicCardColumns(p.itemColumns, state, project, 6) ??
+        2;
       return (
         <div
-          className={`grid w-full ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`grid w-full min-w-0 max-w-full ${getSurfaceClasses(p.surface, isDarkTheme)} ${animClass}`}
           style={{
             gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
             gap: `${p.gap ?? 16}px`,
@@ -1587,8 +1645,10 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'panel') {
       return (
         <div
+          data-testid="runtime-panel"
+          data-text-wrap={effectiveTextWrap || 'default'}
           onMouseEnter={hoverHandler}
-          className={`flex flex-col w-full ${getSurfaceClasses(p.surface ?? 'white', isDarkTheme)} ${animClass}`}
+          className={`flex flex-col w-full min-w-0 max-w-full ${getSurfaceClasses(p.surface ?? 'white', isDarkTheme)} ${animClass}`}
           style={{
             gap: `${p.gap ?? 12}px`,
             padding: `${p.padding ?? 20}px`,
@@ -1609,7 +1669,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       return (
         <div
           data-scroll-direction={isHoriz ? 'horizontal' : 'vertical'}
-          className={`flex w-full ${
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`flex w-full min-w-0 max-w-full ${
             isHoriz
               ? 'flex-row flex-nowrap items-stretch overflow-x-auto overflow-y-hidden'
               : 'flex-col overflow-y-auto'
@@ -1644,7 +1705,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       return (
         <div
-          className={`w-full rounded-xl border overflow-hidden ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`w-full min-w-0 max-w-full rounded-xl border overflow-x-clip ${animClass}`}
           style={{
             backgroundColor: theme.surfaceColor,
             color: theme.textColor,
@@ -1701,7 +1763,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           </div>
           <div style={{ padding: `${p.padding ?? 16}px` }}>
             {activeChild ? (
-              renderWidget(activeChild)
+              renderWidget(activeChild, false, childInheritedWrap)
             ) : (
               <div className="text-xs text-slate-400">Add child widgets to populate this tab.</div>
             )}
@@ -1740,7 +1802,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-banner"
             data-banner-underlay="true"
             data-banner-fade={useFade ? 'true' : 'false'}
-            className={`relative w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`relative w-full min-w-0 max-w-full ${animClass}`}
           >
             <div
               className={`relative w-full overflow-hidden rounded-2xl ${bannerBorderClass} bg-slate-900`}
@@ -1773,7 +1836,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               )}
             </div>
             <div
-              className={`relative z-10 flex flex-col w-full ${getAlignItems(p.align)}`}
+              className={`relative z-10 flex flex-col w-full min-w-0 max-w-full ${getAlignItems(p.align)}`}
               style={{
                 marginTop: `-${overlapPx}px`,
                 padding: `0 ${p.padding ?? 20}px 8px`,
@@ -1791,7 +1854,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           data-testid="runtime-banner"
           data-banner-underlay="false"
           data-banner-fade={useFade ? 'true' : 'false'}
-          className={`relative w-full overflow-hidden rounded-2xl ${bannerBorderClass} bg-slate-900 text-white ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`relative w-full min-w-0 max-w-full overflow-hidden rounded-2xl ${bannerBorderClass} bg-slate-900 text-white ${animClass}`}
           style={{
             minHeight: `${bannerH}px`,
             borderRadius: themeRadius,
@@ -1892,10 +1956,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         return (
           <button
             type="button"
+            data-testid="runtime-text"
+            data-text-wrap={effectiveTextWrap || 'default'}
             onClick={() => handleWidgetClick(widget)}
             onMouseEnter={hoverHandler}
             style={customStyle}
-            className={`w-full ${alignClass} ${variantClass} ${textPadClass} hover:underline cursor-pointer ${animClass}`}
+            className={`w-full min-w-0 max-w-full ${alignClass} ${variantClass} ${textPadClass} hover:underline cursor-pointer ${animClass}`}
           >
             {content}
           </button>
@@ -1904,9 +1970,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
       return (
         <div
+          data-testid="runtime-text"
+          data-text-wrap={effectiveTextWrap || 'default'}
           onMouseEnter={hoverHandler}
           style={customStyle}
-          className={`w-full ${alignClass} ${variantClass} ${textPadClass} ${animClass}`}
+          className={`w-full min-w-0 max-w-full ${alignClass} ${variantClass} ${textPadClass} ${animClass}`}
         >
           {content}
         </div>
@@ -1930,6 +1998,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             accentColor={theme.accentColor}
             surfaceColor={theme.surfaceColor}
             customStyle={{ ...themeGlassSurface, ...customStyle }}
+            textWrap={effectiveTextWrap}
             onWidgetClick={() => handleWidgetClick(widget)}
             onHover={hoverHandler}
           />
@@ -1940,7 +2009,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     if (widget.type === 'choice_menu') {
       const options = p.choiceOptions ?? [];
       return (
-        <div className={`w-full flex flex-col gap-2 ${animClass}`} style={customStyle}>
+        <div
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`w-full min-w-0 max-w-full flex flex-col gap-2 ${animClass}`}
+          style={customStyle}
+        >
           {options.map((opt) => {
             let unlocked = true;
             if (opt.conditionPath) {
@@ -1968,13 +2041,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   borderRadius: themeRadius,
                   ...(p.fontFamily ? { fontFamily: `"${p.fontFamily}", sans-serif` } : {}),
                 }}
-                className={`w-full text-left px-4 py-3 border text-sm font-semibold flex items-center justify-between gap-2 transition-colors ${
+                className={`w-full min-w-0 max-w-full text-left px-4 py-3 border text-sm font-semibold flex items-center justify-between gap-2 transition-colors ${
                   unlocked
                     ? 'border-slate-300 hover:border-blue-500 cursor-pointer'
                     : 'border-slate-200 opacity-50 cursor-not-allowed'
                 }`}
               >
-                <span>{resolvedLabel}</span>
+                <span
+                  className={resolveTextWrapClass(effectiveTextWrap, 'min-w-0 flex-1')}
+                  style={wrapCfg.isCustom ? wrapCfg.cssProps : undefined}
+                >
+                  {resolvedLabel}
+                </span>
                 {!unlocked && (
                   <span className="inline-flex items-center gap-1 text-xs opacity-75">
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2057,6 +2135,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           data-stat-align={sAlign}
           data-show-underlay={showUnderlay ? 'true' : 'false'}
           data-bg-opacity={showUnderlay ? (p.bgOpacity ?? 100) : 0}
+          data-text-wrap={effectiveTextWrap || 'default'}
           onMouseEnter={hoverHandler}
           style={{
             backgroundColor: theme.surfaceColor,
@@ -2068,7 +2147,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...statUnderlayStyle,
             ...(p.statAlign || inHbox ? { textAlign: sAlign } : {}),
           }}
-          className={`${statAlignCls} ${showUnderlay ? 'rounded-xl border px-4 py-3.5 ' : ''}${animClass}`}
+          className={`min-w-0 max-w-full ${statAlignCls} ${showUnderlay ? 'rounded-xl border px-4 py-3.5 ' : ''}${animClass}`}
         >
           {showLabel && (
             <div className="text-xs font-semibold uppercase tracking-wide opacity-65">
@@ -2185,6 +2264,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           data-testid="runtime-button"
           data-button-size={p.buttonSize ?? 'md'}
           data-button-align={btnAlign}
+          data-text-wrap={effectiveTextWrap || 'default'}
           data-has-icon={hasAnyIcon ? 'true' : undefined}
           data-stock-icon={stockIconDef?.id}
           data-icon-only={iconOnly ? 'true' : undefined}
@@ -2209,7 +2289,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...customStyle,
             ...(hoverCfg.vars as React.CSSProperties),
           }}
-          className={`relative overflow-hidden flex ${
+          className={`relative overflow-hidden max-w-full min-w-0 flex ${
             hasAnyIcon && !iconOnly && iconPos === 'top' ? 'flex-col' : 'flex-row'
           } items-center justify-center ${iconOnly ? 'gap-0' : 'gap-2'} ${
             iconOnly ? iconOnlyPadClass : getButtonSizeClasses(p.buttonSize)
@@ -2227,7 +2307,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             />
           )}
           {btnIconEl && (iconOnly || iconPos !== 'right') && btnIconEl}
-          {!iconOnly && <span className="relative z-10">{label}</span>}
+          {!iconOnly && (
+            <span
+              className={`relative z-10 min-w-0 max-w-full ${
+                wrapCfg.isCustom ? resolveTextWrapClass(effectiveTextWrap, '') : ''
+              }`}
+            >
+              {label}
+            </span>
+          )}
           {btnIconEl && !iconOnly && iconPos === 'right' && btnIconEl}
           {isCoolingDown && (
             <span className="relative z-10 font-mono text-xs tabular-nums opacity-90">
@@ -2477,8 +2565,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       return (
         <label
           htmlFor={inputId}
+          data-text-wrap={effectiveTextWrap || 'default'}
           style={customStyle}
-          className={`flex items-center gap-2.5 text-sm font-medium cursor-pointer select-none ${animClass}`}
+          className={`flex items-center gap-2.5 text-sm font-medium cursor-pointer select-none min-w-0 max-w-full ${animClass}`}
         >
           <input
             id={inputId}
@@ -2486,9 +2575,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             checked={checked}
             onChange={(e) => handleInputChange(widget, e.target.checked)}
             style={{ accentColor: theme.accentColor }}
-            className="h-4 w-4 rounded cursor-pointer"
+            className="h-4 w-4 rounded cursor-pointer shrink-0"
           />
-          <span>{p.fieldLabel || widget.name}</span>
+          <span className={resolveTextWrapClass(effectiveTextWrap, 'min-w-0')}>{p.fieldLabel || widget.name}</span>
         </label>
       );
     }
@@ -2511,10 +2600,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         );
         return (
           <fieldset
-            className={`w-full space-y-2 ${animClass}`}
+            className={`w-full min-w-0 max-w-full space-y-2 ${animClass}`}
             style={customStyle}
             data-testid="runtime-radio-group"
             data-radio-style="segmented"
+            data-text-wrap={effectiveTextWrap || 'default'}
           >
             {p.fieldLabel && (
               <legend className="text-xs font-semibold opacity-80">{p.fieldLabel}</legend>
@@ -2579,7 +2669,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         />
                       </div>
                     )}
-                    <span className="truncate max-w-full">{opt.label}</span>
+                    <span className={`max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{opt.label}</span>
                   </label>
                 );
               })}
@@ -2589,10 +2679,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       }
       return (
         <fieldset
-          className={`w-full space-y-2 ${animClass}`}
+          className={`w-full min-w-0 max-w-full space-y-2 ${animClass}`}
           style={customStyle}
           data-testid="runtime-radio-group"
           data-radio-style="classic"
+          data-text-wrap={effectiveTextWrap || 'default'}
         >
           {p.fieldLabel && (
             <legend className="text-xs font-semibold opacity-80">{p.fieldLabel}</legend>
@@ -2665,7 +2756,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         style={{ accentColor: theme.accentColor }}
                         className="shrink-0"
                       />
-                      <span className="truncate font-semibold">{opt.label}</span>
+                      <span className={`font-semibold ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{opt.label}</span>
                     </span>
                   </label>
                 );
@@ -2715,7 +2806,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const isExpanded = openSelectWidgetId === widget.id;
       return (
         <div
-          className={`${isHboxCompact ? 'w-auto max-w-full' : 'w-full'} space-y-1 ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`${isHboxCompact ? 'w-auto max-w-full' : 'w-full'} min-w-0 space-y-1 ${animClass}`}
           style={customStyle}
         >
           {p.fieldLabel && (
@@ -2744,7 +2836,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             }}
             className={`${isHboxCompact ? 'w-auto min-w-[150px] max-w-full inline-flex' : 'w-full flex'} items-center justify-between gap-2.5 border px-3 py-2 text-sm text-left cursor-pointer transition-colors focus:outline-none`}
           >
-            <span className="truncate flex-1 min-w-0">{displayLabel}</span>
+            <span className={`flex-1 min-w-0 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{displayLabel}</span>
             <ChevronDown className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
           </button>
         </div>
@@ -2817,7 +2909,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         );
       }
       const effectiveGridLayout = resolveDynamicCardLayout(p.itemLayout, state, project, 'card');
-      const cols = Math.max(1, Math.min(6, p.itemColumns ?? p.columns ?? 4));
+      const rawGridCols = p.itemColumns ?? p.columns;
+      const cols =
+        resolveDynamicCardColumns(rawGridCols, state, project, 6) ??
+        parseColumnCountValue(rawGridCols, 6) ??
+        4;
       const isPortraitCard = effectiveGridLayout === 'portrait_card';
       const isWidePhotoBars = effectiveGridLayout === 'wide_photo_bars';
       const isTallPosterBars = effectiveGridLayout === 'tall_poster_bars';
@@ -2851,7 +2947,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-item-grid"
             data-item-layout={effectiveGridLayout}
             data-card-align={itemAlignLayout.align}
-            className={`w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
             style={itemGridStyle}
           >
             {items.map((item, idx) => {
@@ -2908,6 +3005,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     text={title}
                     maxPx={15}
                     minPx={8.5}
+                    textWrap={effectiveTextWrap}
                     style={{
                       backgroundColor: gridCardColors.cardBgColor,
                       color: gridCardColors.cardTextColor,
@@ -2923,6 +3021,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       text={secondaryBar}
                       maxPx={12}
                       minPx={8}
+                      textWrap={effectiveTextWrap}
                       style={{
                         backgroundColor: gridCardColors.cardBgColor,
                         color: gridCardColors.cardTextColor,
@@ -2962,7 +3061,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-item-grid"
             data-item-layout="portrait_card"
             data-card-align={itemAlignLayout.align}
-            className={`w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
             style={itemGridStyle}
           >
             {items.map((item, idx) => {
@@ -3025,7 +3125,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
                         {badge && (
                           <span
-                            className="px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full truncate"
+                            className={`px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}
                             style={{
                               backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
                               color: theme.accentColor,
@@ -3034,13 +3134,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                             {badge}
                           </span>
                         )}
-                        {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
+                        {metaText && <span className={`opacity-65 tabular-nums max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{metaText}</span>}
                       </div>
                     )}
                     <AutoFitCardText
                       text={title}
                       maxPx={16}
                       minPx={9.5}
+                      textWrap={effectiveTextWrap}
                       className="w-full font-bold leading-snug"
                     />
                     {subtitle && (
@@ -3049,6 +3150,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         text={subtitle}
                         maxPx={12}
                         minPx={8.5}
+                        textWrap={effectiveTextWrap}
                         className="w-full opacity-70 leading-relaxed"
                       />
                     )}
@@ -3058,7 +3160,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         className={`mt-auto pt-2.5 w-full text-xs font-semibold flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 min-w-0`}
                         style={{ color: theme.accentColor }}
                       >
-                        <span className="truncate">{p.itemActionLabel || 'View Details'}</span>
+                        <span className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>{p.itemActionLabel || 'View Details'}</span>
                         <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
                           →
                         </span>
@@ -3076,7 +3178,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         <div
           data-testid="runtime-item-grid"
           data-card-align={itemAlignLayout.align}
-          className={`w-full ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`w-full min-w-0 max-w-full ${animClass}`}
           style={itemGridStyle}
         >
           {items.map((item, idx) => {
@@ -3154,6 +3257,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   text={title}
                   maxPx={12}
                   minPx={8}
+                  textWrap={effectiveTextWrap}
                   className="font-semibold w-full text-center"
                 />
               </button>
@@ -3218,13 +3322,18 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const isGradientRow = effectiveListLayout === 'gradient_row';
       const isCardGrid = effectiveListLayout === 'card';
       const isCompact = effectiveListLayout === 'compact';
+      const rawBaseListCols = widget.props.itemColumns ?? widget.props.columns;
+      const resolvedDynListCols = isDynamicCardColumnsExpr(rawBaseListCols)
+        ? resolveDynamicCardColumns(rawBaseListCols, state, project, 6)
+        : undefined;
       const cols = resolveEffectiveListColumns(
         effectiveListLayout,
-        widget.props.itemColumns ?? widget.props.columns,
+        parseColumnCountValue(rawBaseListCols, 6),
         override.itemLayout,
         override.itemColumns,
         6,
         isDynamicCardLayoutExpr(widget.props.itemLayout),
+        resolvedDynListCols,
       );
       const listGapPx = isPhotoBars
         ? 18
@@ -3341,6 +3450,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     text={title}
                     maxPx={15}
                     minPx={8.5}
+                    textWrap={effectiveTextWrap}
                     style={{
                       backgroundColor: activeBarBg,
                       color: activeBarText,
@@ -3361,6 +3471,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       text={secondaryBar}
                       maxPx={12}
                       minPx={8}
+                      textWrap={effectiveTextWrap}
                       style={{
                         backgroundColor: activeBarBg,
                         color: activeBarText,
@@ -3389,7 +3500,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                             color: activeBarText,
                             borderRadius: '6px',
                           }}
-                          className="px-1.5 py-0.5 opacity-90 truncate max-w-full"
+                          className={`px-1.5 py-0.5 opacity-90 max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}
                         >
                           <span className="opacity-70">{det.label}:</span> <strong>{det.value}</strong>
                         </span>
@@ -3425,7 +3536,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-data-list"
             data-item-layout="portrait_card"
             data-card-align={listAlignLayout.align}
-            className={`w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3493,7 +3605,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
                         {badgeText && (
                           <span
-                            className="px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full truncate"
+                            className={`px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}
                             style={{
                               backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
                               color: theme.accentColor,
@@ -3502,13 +3614,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                             {badgeText}
                           </span>
                         )}
-                        {metaText && <span className="opacity-65 tabular-nums truncate max-w-full">{metaText}</span>}
+                        {metaText && <span className={`opacity-65 tabular-nums max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{metaText}</span>}
                       </div>
                     )}
                     <AutoFitCardText
                       text={title}
                       maxPx={16}
                       minPx={9.5}
+                      textWrap={effectiveTextWrap}
                       className="w-full font-bold leading-snug"
                     />
                     {subtitle && (
@@ -3517,6 +3630,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         text={subtitle}
                         maxPx={12}
                         minPx={8.5}
+                        textWrap={effectiveTextWrap}
                         className="w-full opacity-70 leading-relaxed"
                       />
                     )}
@@ -3526,7 +3640,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         className={`mt-auto pt-2.5 w-full text-xs font-semibold flex items-center ${textAlignCfg.ctaJustifyClass} gap-1 min-w-0`}
                         style={{ color: theme.accentColor }}
                       >
-                        <span className="truncate">{p.itemActionLabel || 'Select'}</span>
+                        <span className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>{p.itemActionLabel || 'Select'}</span>
                         <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
                           →
                         </span>
@@ -3552,7 +3666,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-data-list"
             data-item-layout="profile_grid"
             data-card-align={listAlignLayout.align}
-            className={`w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3635,10 +3750,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           text={title}
                           maxPx={16}
                           minPx={9.5}
+                          textWrap={effectiveTextWrap}
                           className="flex-1 min-w-0 font-bold tracking-tight leading-snug"
                         />
                         {headerInlineInfo && (
-                          <span className="text-xs font-medium opacity-65 tabular-nums shrink-0 max-w-[42%] truncate">
+                          <span className={`text-xs font-medium opacity-65 tabular-nums shrink-0 max-w-[42%] ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                             {headerInlineInfo}
                           </span>
                         )}
@@ -3648,6 +3764,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           text={subtitle}
                           maxPx={12}
                           minPx={8.5}
+                          textWrap={effectiveTextWrap}
                           className="mt-0.5 w-full opacity-70"
                         />
                       )}
@@ -3676,13 +3793,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     >
                       {detailItems.map((det) => (
                         <div key={det.key} className="min-w-0 flex flex-col gap-0.5">
-                          <span className="text-[10px] uppercase tracking-wider opacity-55 truncate">
+                          <span className={`text-[10px] uppercase tracking-wider opacity-55 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                             {det.label}
                           </span>
                           <AutoFitCardText
                             text={det.value}
                             maxPx={12}
                             minPx={8.5}
+                            textWrap={effectiveTextWrap}
                             className="w-full font-semibold"
                           />
                         </div>
@@ -3695,7 +3813,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       className="mt-auto pt-1 w-full flex items-center justify-end gap-1 text-xs font-semibold"
                       style={{ color: theme.accentColor }}
                     >
-                      <span className="truncate">{p.itemActionLabel || 'Select'}</span>
+                      <span className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>{p.itemActionLabel || 'Select'}</span>
                       <span className="sc-hover-cta-arrow shrink-0" aria-hidden="true">
                         →
                       </span>
@@ -3721,7 +3839,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-data-list"
             data-item-layout="gradient_row"
             data-card-align={listAlignLayout.align}
-            className={`w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3804,10 +3923,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           text={title}
                           maxPx={18}
                           minPx={10}
+                          textWrap={effectiveTextWrap}
                           className="flex-1 min-w-0 font-bold tracking-tight leading-snug"
                         />
                         {headerInlineInfo && (
-                          <span className="text-xs sm:text-sm font-medium opacity-65 tabular-nums shrink-0 max-w-[40%] truncate">
+                          <span className={`text-xs sm:text-sm font-medium opacity-65 tabular-nums shrink-0 max-w-[40%] ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
                             {headerInlineInfo}
                           </span>
                         )}
@@ -3817,6 +3937,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           text={subtitle}
                           maxPx={13}
                           minPx={8.5}
+                          textWrap={effectiveTextWrap}
                           className="mt-0.5 w-full opacity-70"
                         />
                       )}
@@ -3831,10 +3952,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           {detailItems.map((det) => (
                             <span
                               key={det.key}
-                              className="inline-flex items-baseline gap-1 min-w-0 max-w-[175px]"
+                              className={`inline-flex items-baseline gap-1 min-w-0 ${
+                                wrapCfg.isWrap ? 'max-w-full' : 'max-w-[175px]'
+                              }`}
                             >
                               <span className="opacity-60 shrink-0">{det.label}:</span>
-                              <span className="font-semibold opacity-90 truncate">{det.value}</span>
+                              <span className={`font-semibold opacity-90 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{det.value}</span>
                             </span>
                           ))}
                         </div>
@@ -3874,7 +3997,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-data-list"
             data-item-layout="card"
             data-card-align={listAlignLayout.align}
-            className={`w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -3980,6 +4104,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       text={title}
                       maxPx={16}
                       minPx={9.5}
+                      textWrap={effectiveTextWrap}
                       className="w-full font-bold leading-snug"
                     />
                     {subtitle && (
@@ -3987,6 +4112,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         text={subtitle}
                         maxPx={12}
                         minPx={8.5}
+                        textWrap={effectiveTextWrap}
                         className="w-full opacity-75 leading-relaxed"
                       />
                     )}
@@ -4004,10 +4130,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                                 ? 'rgba(255,255,255,0.06)'
                                 : 'rgba(15,23,42,0.04)',
                             }}
-                            className="inline-flex items-center gap-1 max-w-full rounded-md border px-2 py-0.5 text-[11px] leading-tight tabular-nums overflow-hidden"
+                            className={`inline-flex items-center gap-1 max-w-full rounded-md border px-2 py-0.5 text-[11px] leading-tight tabular-nums ${
+                              wrapCfg.isWrap ? '' : 'overflow-hidden'
+                            }`}
                           >
                             <span className="opacity-65 shrink-0">{det.label}:</span>
-                            <span className="font-semibold truncate">{det.value}</span>
+                            <span className={`font-semibold ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{det.value}</span>
                           </span>
                         ))}
                       </div>
@@ -4049,7 +4177,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             data-testid="runtime-data-list"
             data-item-layout="compact"
             data-card-align={listAlignLayout.align}
-            className={`w-full ${animClass}`}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
             style={listGridStyle}
           >
             {items.map((item, idx) => {
@@ -4129,6 +4258,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           text={title}
                           maxPx={12.5}
                           minPx={8.5}
+                          textWrap={effectiveTextWrap}
                           className="flex-1 min-w-0 font-semibold"
                         />
                         {badgeText && (
@@ -4148,6 +4278,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           text={subtitle}
                           maxPx={11}
                           minPx={8}
+                          textWrap={effectiveTextWrap}
                           className="w-full opacity-65"
                         />
                       )}
@@ -4165,10 +4296,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                                   ? 'rgba(255,255,255,0.06)'
                                   : 'rgba(15,23,42,0.04)',
                               }}
-                              className="inline-flex items-center gap-1 max-w-full rounded border px-1.5 py-0.5 text-[10px] leading-tight tabular-nums overflow-hidden"
+                              className={`inline-flex items-center gap-1 max-w-full rounded border px-1.5 py-0.5 text-[10px] leading-tight tabular-nums ${
+                                wrapCfg.isWrap ? '' : 'overflow-hidden'
+                              }`}
                             >
                               <span className="opacity-65 shrink-0">{det.label}:</span>
-                              <span className="font-semibold truncate">{det.value}</span>
+                              <span className={`font-semibold ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{det.value}</span>
                             </span>
                           ))}
                         </div>
@@ -4213,7 +4346,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           data-testid="runtime-data-list"
           data-item-layout="row"
           data-card-align={listAlignLayout.align}
-          className={`w-full ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`w-full min-w-0 max-w-full ${animClass}`}
           style={listGridStyle}
         >
           {items.map((item, idx) => {
@@ -4317,6 +4451,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         text={title}
                         maxPx={14}
                         minPx={9.5}
+                        textWrap={effectiveTextWrap}
                         className="flex-1 min-w-0 font-semibold"
                       />
                       {badgeText && (
@@ -4336,6 +4471,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         text={subtitle}
                         maxPx={12}
                         minPx={8.5}
+                        textWrap={effectiveTextWrap}
                         className="w-full opacity-75"
                       />
                     )}
@@ -4361,10 +4497,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                                 ? 'rgba(255,255,255,0.05)'
                                 : 'rgba(15,23,42,0.04)',
                             }}
-                            className="inline-flex items-center gap-1 max-w-full rounded-md border px-2 py-0.5 text-[11px] leading-tight tabular-nums overflow-hidden"
+                            className={`inline-flex items-center gap-1 max-w-full rounded-md border px-2 py-0.5 text-[11px] leading-tight tabular-nums ${
+                              wrapCfg.isWrap ? '' : 'overflow-hidden'
+                            }`}
                           >
                             <span className="opacity-65 shrink-0">{det.label}:</span>
-                            <span className="font-semibold truncate">{det.value}</span>
+                            <span className={`font-semibold ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{det.value}</span>
                           </span>
                         ))}
                       </div>
@@ -4423,7 +4561,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       return (
         <div
           data-testid="runtime-data-table"
-          className={`w-full overflow-x-auto rounded-xl border ${animClass}`}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`w-full min-w-0 max-w-full overflow-x-auto rounded-xl border ${animClass}`}
           style={{
             backgroundColor: p.bgColor || theme.surfaceColor,
             color: p.textColor || theme.textColor,
@@ -4498,8 +4637,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         return (
                           <td
                             key={`${col.key}-${colIdx}`}
-                            style={col.format === 'money' ? { color: theme.accentColor } : undefined}
+                            style={{
+                              ...(col.format === 'money' ? { color: theme.accentColor } : {}),
+                              ...(wrapCfg.isCustom ? wrapCfg.cssProps : {}),
+                            }}
                             className={`py-2.5 px-4 ${
+                              wrapCfg.isWrap
+                                ? 'whitespace-normal max-w-[260px] align-top'
+                                : wrapCfg.isNoWrap
+                                  ? 'whitespace-nowrap max-w-[220px] truncate'
+                                  : ''
+                            } ${
                               col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
                             } ${col.format === 'money' ? 'font-mono font-semibold' : ''}`}
                           >
@@ -4521,7 +4669,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                                     style={{ objectPosition: thumbObjPos }}
                                   />
                                 </div>
-                                <span>{display}</span>
+                                <span className={resolveTextWrapClass(effectiveTextWrap, '')}>{display}</span>
                               </div>
                             ) : (
                               display
@@ -5443,14 +5591,19 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             </div>
           )}
           {p.showReadingDisplay !== false && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label htmlFor={`rc-${widget.id}-res`} className="block font-semibold opacity-80 mb-1">
                   Screen Resolution
                 </label>
                 <select
                   id={`rc-${widget.id}-res`}
-                  value={state.settings.resolution}
+                  data-testid={`rc-${widget.id}-res`}
+                  value={
+                    SCREEN_RESOLUTION_OPTIONS.some((o) => o.value === state.settings.resolution)
+                      ? state.settings.resolution
+                      : '1280x720'
+                  }
                   onChange={(e) =>
                     setState((prev) => ({
                       ...prev,
@@ -5467,14 +5620,42 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   }}
                   className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
                 >
-                  <option value="fit">Fit Window</option>
-                  <option value="fill">Fill (Full Screen)</option>
-                  <option value="stretch">Stretch (Scale to Fill)</option>
-                  <option value="scale">Exact Virtual Scale (Keep Ratio)</option>
-                  <option value="1024x768">1024 × 768</option>
-                  <option value="1280x720">1280 × 720</option>
-                  <option value="1600x900">1600 × 900</option>
-                  <option value="1920x1080">1920 × 1080</option>
+                  {SCREEN_RESOLUTION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {stageCfg.isPortrait ? opt.portraitLabel : opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor={`rc-${widget.id}-scale`} className="block font-semibold opacity-80 mb-1">
+                  Screen Scaling
+                </label>
+                <select
+                  id={`rc-${widget.id}-scale`}
+                  data-testid={`rc-${widget.id}-scale`}
+                  value={state.settings.screenScaleMode ?? stageCfg.scaleMode}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        screenScaleMode: e.target.value as GameRuntimeState['settings']['screenScaleMode'],
+                      },
+                    }))
+                  }
+                  style={{
+                    backgroundColor: theme.surfaceColor,
+                    color: theme.textColor,
+                    borderColor: themeBorder,
+                  }}
+                  className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
+                >
+                  {SCREEN_SCALE_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -5507,6 +5688,113 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   ))}
                 </select>
               </div>
+              {(() => {
+                const deskZoomState = getDesktopUiScaleSliderState(
+                  state.settings.desktopUiScale ?? project.exportPolish?.desktopUiScale,
+                );
+                const mobZoomState = getMobileUiScaleSliderState(
+                  state.settings.mobileUiScale ?? project.exportPolish?.mobileUiScale,
+                  stageCfg.width,
+                );
+                return (
+                  <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor={`rc-${widget.id}-deskscale`} className="font-semibold opacity-80">
+                          Desktop UI &amp; Font Zoom
+                        </label>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono tabular-nums text-[11px]" data-testid={`rc-${widget.id}-deskscale-val`}>
+                            {deskZoomState.displayLabel}
+                          </span>
+                          {!deskZoomState.isDefault && (
+                            <button
+                              type="button"
+                              data-testid={`rc-${widget.id}-deskscale-reset`}
+                              onClick={() =>
+                                setState((prev) => ({
+                                  ...prev,
+                                  settings: { ...prev.settings, desktopUiScale: '1' },
+                                }))
+                              }
+                              style={{ color: theme.accentColor }}
+                              className="text-[11px] font-bold hover:underline cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        id={`rc-${widget.id}-deskscale`}
+                        data-testid={`rc-${widget.id}-deskscale`}
+                        type="range"
+                        min={0.8}
+                        max={2.2}
+                        step={0.05}
+                        value={deskZoomState.value}
+                        onChange={(e) => {
+                          const nv = Number(e.target.value);
+                          const nextVal = Math.abs(nv - 1) < 0.001 ? '1' : nv.toFixed(2);
+                          setState((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, desktopUiScale: nextVal },
+                          }));
+                        }}
+                        style={{ accentColor: theme.accentColor }}
+                        className="w-full cursor-pointer"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor={`rc-${widget.id}-mobscale`} className="font-semibold opacity-80">
+                          Mobile UI &amp; Font Zoom
+                        </label>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono tabular-nums text-[11px]" data-testid={`rc-${widget.id}-mobscale-val`}>
+                            {mobZoomState.displayLabel}
+                          </span>
+                          {!mobZoomState.isAuto && (
+                            <button
+                              type="button"
+                              data-testid={`rc-${widget.id}-mobscale-reset`}
+                              onClick={() =>
+                                setState((prev) => ({
+                                  ...prev,
+                                  settings: { ...prev.settings, mobileUiScale: 'auto' },
+                                }))
+                              }
+                              style={{ color: theme.accentColor }}
+                              className="text-[11px] font-bold hover:underline cursor-pointer"
+                            >
+                              Auto
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        id={`rc-${widget.id}-mobscale`}
+                        data-testid={`rc-${widget.id}-mobscale`}
+                        type="range"
+                        min={1}
+                        max={2.5}
+                        step={0.05}
+                        value={mobZoomState.value}
+                        onChange={(e) => {
+                          const nv = Number(e.target.value);
+                          const nextVal = Math.abs(nv - 1) < 0.001 ? '1' : nv.toFixed(2);
+                          setState((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, mobileUiScale: nextVal },
+                          }));
+                        }}
+                        style={{ accentColor: theme.accentColor }}
+                        className="w-full cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
           {availableThemes.length > 1 && (
@@ -6246,11 +6534,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               ? stageCfg.scaleMode === 'stretch' || stageCfg.scaleMode === 'scale'
                 ? 'overflow-hidden bg-slate-950'
                 : stageCfg.scaleMode === 'fill'
-                  ? 'overflow-auto'
-                  : 'overflow-auto items-start justify-center p-4 bg-slate-950'
+                  ? 'overflow-hidden'
+                  : 'overflow-auto items-start p-4 bg-slate-950'
               : previewFrame === 'full'
-                ? 'overflow-auto'
-                : 'overflow-auto items-start justify-center p-4 bg-slate-950'
+                ? 'overflow-hidden'
+                : 'overflow-auto items-start p-4 bg-slate-950'
           }`}
         >
         {/* Floating Click Text Popups */}
@@ -6311,13 +6599,24 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               isOriginalStretch && stageViewportSize.height > 0
                 ? Math.max(0.1, stageViewportSize.height / stageCfg.height)
                 : 1;
+            const isMobilePreviewViewport =
+              previewFrame === 'mobile' ||
+              previewFrame === 'portrait' ||
+              (previewFrame === 'original' &&
+                stageViewportSize.width > 0 &&
+                stageViewportSize.width <= 900);
             const mobZoom = resolveEffectiveMobileUiZoom(
               stageCfg.width,
-              isOriginalScale && stageViewportSize.width > 0 && stageViewportSize.width <= 900,
-              project.exportPolish?.mobileUiScale,
+              isOriginalScale && isMobilePreviewViewport,
+              state.settings.mobileUiScale ?? project.exportPolish?.mobileUiScale,
             );
-            const effScaleW = Math.max(320, Math.round(stageCfg.width / mobZoom));
-            const effScaleH = Math.max(200, Math.round(stageCfg.height / mobZoom));
+            const deskZoom = resolveEffectiveDesktopUiZoom(
+              isMobilePreviewViewport,
+              state.settings.desktopUiScale ?? project.exportPolish?.desktopUiScale,
+            );
+            const activeScaleUiZoom = isMobilePreviewViewport ? mobZoom : deskZoom;
+            const effScaleW = Math.max(320, Math.round(stageCfg.width / activeScaleUiZoom));
+            const effScaleH = Math.max(200, Math.round(stageCfg.height / activeScaleUiZoom));
             const uniformScale =
               isOriginalScale && stageViewportSize.width > 0 && stageViewportSize.height > 0
                 ? Math.max(
@@ -6329,7 +6628,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   )
                 : 1;
             const stageFrameStyle: React.CSSProperties = isOriginalFill
-              ? { width: '100%', minHeight: '100%' }
+              ? { width: '100%', height: '100%', minHeight: 0 }
               : isOriginalStretch
                 ? {
                     position: 'absolute',
@@ -6365,17 +6664,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           ? { width: '480px', maxWidth: '100%', height: '820px', maxHeight: '100%' }
                           : previewFrame === 'mobile'
                             ? { width: '390px', maxWidth: '100%', height: '760px', maxHeight: '100%' }
-                            : {};
+                            : { width: '100%', height: '100%', minHeight: 0 };
             const innerMaxWidth =
               previewFrame === 'original' || stageCfg.scaleMode !== 'fit'
                 ? 'none'
                 : getResolutionMaxWidth(state.settings.resolution);
             const stageFrameClass =
               isOriginalFill || previewFrame === 'full'
-                ? 'flex-1 w-full'
+                ? 'flex-1 w-full h-full min-h-0'
                 : isOriginalStretch || isOriginalScale
                   ? 'shrink-0'
-                  : 'rounded-xl border border-slate-700 shadow-2xl shrink-0';
+                  : 'mx-auto rounded-xl border border-slate-700 shadow-2xl shrink-0';
 
             const underlayImages: SceneWidget[] = [];
             const collectUnderlayImages = (list: SceneWidget[]) => {
@@ -6407,7 +6706,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 data-preview-frame={previewFrame}
                 data-scale-mode={stageCfg.scaleMode}
                 data-glass-theme={glassActive ? 'true' : 'false'}
-                className={`sc-stage-root relative min-h-0 overflow-y-auto p-5 sm:p-6 ${state.settings.reducedMotion ? '' : shakeClass} ${
+                className={`sc-stage-root relative min-h-0 overflow-y-auto ${state.settings.reducedMotion ? '' : shakeClass} ${
                   state.settings.highContrast ? 'sc-high-contrast' : ''
                 } ${state.settings.reducedMotion ? 'sc-reduced-motion' : ''} ${stageFrameClass}`}
                 style={
@@ -6496,21 +6795,46 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 )}
 
                 <div
-                  key={currentScene?.id ?? 'scene'}
-                  className={`relative z-10 mx-auto w-full space-y-4 pb-8 ${
-                    state.settings.reducedMotion ? '' : getSceneTransitionClass(currentScene?.transition)
-                  }`}
+                  className="relative z-10 mx-auto w-full"
                   style={{ maxWidth: innerMaxWidth }}
                 >
-                  {resolvedWidgets.map((w) => {
-                    const rendered = renderWidget(w);
-                    if (rendered === null) return null;
-                    return (
-                      <div key={w.id} className="w-full">
-                        {rendered}
-                      </div>
-                    );
-                  })}
+                  <div
+                    key={currentScene?.id ?? 'scene'}
+                    data-testid="runtime-scene-content"
+                    data-desktop-zoom={!isOriginalScale && Math.abs(deskZoom - 1) > 0.001 ? deskZoom.toFixed(2) : '1'}
+                    className={`w-full p-5 sm:p-6 space-y-4 pb-10 ${
+                      state.settings.reducedMotion ? '' : getSceneTransitionClass(currentScene?.transition)
+                    }`}
+                    style={
+                      !isOriginalScale && Math.abs(deskZoom - 1) > 0.001
+                        ? ({ zoom: deskZoom } as React.CSSProperties)
+                        : undefined
+                    }
+                  >
+                    {resolvedWidgets.map((w) => {
+                      const rendered = renderWidget(w);
+                      if (rendered === null) return null;
+                      const rootStickyStyle = resolveStickyWidgetStyle(
+                        w.props,
+                        state.widgetOverrides[w.id],
+                      );
+                      return (
+                        <div
+                          key={w.id}
+                          data-testid={`runtime-widget-${w.id}`}
+                          data-sticky-position={
+                            rootStickyStyle
+                              ? (state.widgetOverrides[w.id]?.stickyPosition ?? w.props.stickyPosition)
+                              : undefined
+                          }
+                          className="w-full"
+                          style={rootStickyStyle}
+                        >
+                          {rendered}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             );
@@ -6519,8 +6843,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
         {/* Full-Viewport Modal / Popup Box Overlay Portal (outside transformed/scrolling stage) */}
         {(() => {
-          const openModalWidgets: SceneWidget[] = [];
-          const collectOpenModals = (list: SceneWidget[]) => {
+          const openModalWidgets: Array<{ widget: SceneWidget; effectiveWrap?: TextWrapMode }> = [];
+          const collectOpenModals = (list: SceneWidget[], inheritedWrap?: TextWrapMode) => {
             for (const w of list) {
               const ov = state.widgetOverrides[w.id] ?? {};
               const wp = { ...w.props, ...ov };
@@ -6528,21 +6852,22 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               if (wp.visibleCondition?.leftPath && !evaluateSingleCondition(wp.visibleCondition, state, project)) {
                 continue;
               }
+              const nextWrap: TextWrapMode | undefined = wp.textWrap ?? inheritedWrap;
               if (w.type === 'modal') {
                 const isOpen =
                   w.id in state.openModals ? state.openModals[w.id] : Boolean(wp.openByDefault);
                 if (isOpen) {
-                  openModalWidgets.push({ ...w, props: wp });
+                  openModalWidgets.push({ widget: { ...w, props: wp }, effectiveWrap: nextWrap });
                 }
               }
               if (w.children?.length) {
-                collectOpenModals(w.children);
+                collectOpenModals(w.children, nextWrap);
               }
             }
           };
           collectOpenModals(resolvedWidgets);
 
-          return openModalWidgets.map((mw) => {
+          return openModalWidgets.map(({ widget: mw, effectiveWrap }) => {
             const mp = mw.props;
             const mAlign = mp.modalAlign ?? 'center';
             const alignClass =
@@ -6551,7 +6876,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 : mAlign === 'bottom'
                   ? 'items-end pb-10'
                   : 'items-center';
-            const modalCustomStyle = getCustomWidgetStyle(mp, { isDark: isDarkTheme, blurPx: glassBlurPx });
+            const modalCustomStyle = getCustomWidgetStyle(
+              mp,
+              { isDark: isDarkTheme, blurPx: glassBlurPx },
+              effectiveWrap,
+              true,
+            );
             return (
               <div
                 key={`modal-portal-${mw.id}`}
@@ -6560,6 +6890,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 aria-label={mp.modalTitle || mw.name}
                 data-testid="runtime-modal-backdrop"
                 data-modal-align={mAlign}
+                data-text-wrap={effectiveWrap || 'default'}
                 className={`fixed inset-0 z-50 bg-slate-950/70 flex justify-center p-4 ${alignClass}`}
               >
                 <div
@@ -6597,7 +6928,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     style={{ gap: `${mp.gap ?? 12}px`, padding: `${mp.padding ?? 20}px` }}
                   >
                     {(mw.children ?? []).map((child) => {
-                      const renderedChild = renderWidget(child);
+                      const renderedChild = renderWidget(child, false, effectiveWrap);
                       if (renderedChild === null) return null;
                       return (
                         <div key={child.id} className="w-full min-w-0">
@@ -6860,7 +7191,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   </label>
                   <select
                     id="a11y-drawer-res"
-                    value={state.settings.resolution}
+                    data-testid="a11y-drawer-res"
+                    value={
+                      SCREEN_RESOLUTION_OPTIONS.some((o) => o.value === state.settings.resolution)
+                        ? state.settings.resolution
+                        : '1280x720'
+                    }
                     onChange={(e) =>
                       setState((prev) => ({
                         ...prev,
@@ -6872,16 +7208,165 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     }
                     className="w-full rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
                   >
-                    <option value="fit">Fit Window</option>
-                    <option value="fill">Fill (Full Screen)</option>
-                    <option value="stretch">Stretch (Scale to Fill)</option>
-                    <option value="scale">Exact Virtual Scale (Keep Ratio)</option>
-                    <option value="1024x768">1024 × 768</option>
-                    <option value="1280x720">1280 × 720</option>
-                    <option value="1600x900">1600 × 900</option>
-                    <option value="1920x1080">1920 × 1080</option>
+                    {SCREEN_RESOLUTION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {stageCfg.isPortrait ? opt.portraitLabel : opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
+                <div>
+                  <label htmlFor="a11y-drawer-scale" className="block font-semibold text-slate-300 mb-1">
+                    Screen Scaling
+                  </label>
+                  <select
+                    id="a11y-drawer-scale"
+                    data-testid="a11y-drawer-scale"
+                    value={state.settings.screenScaleMode ?? stageCfg.scaleMode}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          screenScaleMode: e.target.value as GameRuntimeState['settings']['screenScaleMode'],
+                        },
+                      }))
+                    }
+                    className="w-full rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    {SCREEN_SCALE_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {(() => {
+                  const deskZoomState = getDesktopUiScaleSliderState(
+                    state.settings.desktopUiScale ?? project.exportPolish?.desktopUiScale,
+                  );
+                  const mobZoomState = getMobileUiScaleSliderState(
+                    state.settings.mobileUiScale ?? project.exportPolish?.mobileUiScale,
+                    stageCfg.width,
+                  );
+                  return (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="a11y-drawer-deskscale" className="font-semibold text-slate-300">
+                            Desktop UI &amp; Font Zoom
+                          </label>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              data-testid="a11y-drawer-deskscale-val"
+                              className="font-mono text-slate-300 tabular-nums text-[11px]"
+                            >
+                              {deskZoomState.displayLabel}
+                            </span>
+                            {!deskZoomState.isDefault && (
+                              <button
+                                type="button"
+                                data-testid="a11y-drawer-deskscale-reset"
+                                onClick={() =>
+                                  setState((prev) => ({
+                                    ...prev,
+                                    settings: { ...prev.settings, desktopUiScale: '1' },
+                                  }))
+                                }
+                                style={{ color: theme.accentColor }}
+                                className="text-[11px] font-bold hover:underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          id="a11y-drawer-deskscale"
+                          data-testid="a11y-drawer-deskscale"
+                          type="range"
+                          min={0.8}
+                          max={2.2}
+                          step={0.05}
+                          value={deskZoomState.value}
+                          onChange={(e) => {
+                            const nv = Number(e.target.value);
+                            const nextVal = Math.abs(nv - 1) < 0.001 ? '1' : nv.toFixed(2);
+                            setState((prev) => ({
+                              ...prev,
+                              settings: { ...prev.settings, desktopUiScale: nextVal },
+                            }));
+                          }}
+                          style={{ accentColor: theme.accentColor }}
+                          className="w-full cursor-pointer"
+                        />
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 tabular-nums">
+                          <span>0.80×</span>
+                          <span>1.00×</span>
+                          <span>1.50×</span>
+                          <span>2.20×</span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="a11y-drawer-mobscale" className="font-semibold text-slate-300">
+                            Mobile UI &amp; Font Zoom
+                          </label>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              data-testid="a11y-drawer-mobscale-val"
+                              className="font-mono text-slate-300 tabular-nums text-[11px]"
+                            >
+                              {mobZoomState.displayLabel}
+                            </span>
+                            {!mobZoomState.isAuto && (
+                              <button
+                                type="button"
+                                data-testid="a11y-drawer-mobscale-reset"
+                                onClick={() =>
+                                  setState((prev) => ({
+                                    ...prev,
+                                    settings: { ...prev.settings, mobileUiScale: 'auto' },
+                                  }))
+                                }
+                                style={{ color: theme.accentColor }}
+                                className="text-[11px] font-bold hover:underline cursor-pointer"
+                              >
+                                Auto
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          id="a11y-drawer-mobscale"
+                          data-testid="a11y-drawer-mobscale"
+                          type="range"
+                          min={1}
+                          max={2.5}
+                          step={0.05}
+                          value={mobZoomState.value}
+                          onChange={(e) => {
+                            const nv = Number(e.target.value);
+                            const nextVal = Math.abs(nv - 1) < 0.001 ? '1' : nv.toFixed(2);
+                            setState((prev) => ({
+                              ...prev,
+                              settings: { ...prev.settings, mobileUiScale: nextVal },
+                            }));
+                          }}
+                          style={{ accentColor: theme.accentColor }}
+                          className="w-full cursor-pointer"
+                        />
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 tabular-nums">
+                          <span>1.00×</span>
+                          <span>1.50×</span>
+                          <span>2.00×</span>
+                          <span>2.50×</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-800">

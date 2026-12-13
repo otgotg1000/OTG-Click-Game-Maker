@@ -8,6 +8,8 @@ export type BuiltInFontFamily =
 
 export type FontFamilyOption = BuiltInFontFamily | (string & {});
 
+export type TextWrapMode = 'wrap' | 'break_all' | 'nowrap';
+
 export interface CustomFontAsset {
   id: string;
   name: string;
@@ -51,15 +53,16 @@ export type SfxPresetId =
 export type FontSizeOption = 'small' | 'medium' | 'large' | 'xlarge';
 export type TextSpeedOption = 'slow' | 'normal' | 'fast' | 'instant';
 
+export type ResolutionPresetOption = '960x540' | '1280x720' | '1920x1080' | '2560x1440';
+
 export type ResolutionOption =
+  | ResolutionPresetOption
   | 'fit'
   | 'fill'
   | 'stretch'
   | 'scale'
   | '1024x768'
-  | '1280x720'
-  | '1600x900'
-  | '1920x1080';
+  | '1600x900';
 
 export type SceneTransitionType = 'none' | 'fade' | 'slide' | 'pop';
 export type WidgetAnimationType = 'none' | 'fade' | 'pop' | 'slide-up';
@@ -188,6 +191,8 @@ export interface DialogueScript {
 export type ScreenScaleMode = 'fit' | 'fill' | 'stretch' | 'scale';
 export type MobileLandscapeMode = 'responsive' | 'auto_rotate' | 'rotate_prompt';
 export type MobileUiScaleOption = 'auto' | '1' | '1.35' | '1.65' | '2' | (string & {});
+export type DesktopUiScaleOption = '1' | '1.15' | '1.25' | '1.5' | '1.75' | '2' | (string & {});
+export type WidgetStickyPosition = 'none' | 'top' | 'bottom';
 
 export interface ExportPolishConfig {
   faviconUrl?: string;
@@ -199,6 +204,7 @@ export interface ExportPolishConfig {
   screenScaleMode?: ScreenScaleMode;
   mobileLandscapeMode?: MobileLandscapeMode;
   mobileUiScale?: MobileUiScaleOption;
+  desktopUiScale?: DesktopUiScaleOption;
   hapticFeedback?: boolean;
   lockPinchZoom?: boolean;
   confirmExitOnBack?: boolean;
@@ -358,6 +364,7 @@ export interface WidgetProps {
   borderRadiusPx?: number; // optional px override
   shadow?: 'none' | 'sm' | 'md' | 'lg';
   textAlign?: 'left' | 'center' | 'right';
+  textWrap?: TextWrapMode;
   fontSizePx?: number; // optional px override
   fontWeight?: '' | 'normal' | 'medium' | 'semibold' | 'bold';
   visibleCondition?: {
@@ -379,6 +386,8 @@ export interface WidgetProps {
   maxWidth?: number;
   scrollDirection?: 'vertical' | 'horizontal';
   visible?: boolean;
+  stickyPosition?: WidgetStickyPosition;
+  stickyOffsetPx?: number;
   enterAnimation?: WidgetAnimationType;
   hoverEffect?: HoverAnimationType;
   glassmorphism?: boolean;
@@ -525,7 +534,7 @@ export interface WidgetProps {
     | (string & {});
   itemCardBgColor?: string;
   itemRowShape?: 'default' | 'rounded' | 'pill' | 'square';
-  itemColumns?: number;
+  itemColumns?: number | string;
   dataListAlign?: 'left' | 'center' | 'right';
   itemTitleKey?: string;
   itemSubtitleKey?: string;
@@ -857,6 +866,9 @@ export interface GameSettings {
   bgmVolume: number;
   sfxVolume: number;
   resolution: ResolutionOption;
+  screenScaleMode?: ScreenScaleMode;
+  mobileUiScale?: MobileUiScaleOption;
+  desktopUiScale?: DesktopUiScaleOption;
   fontSize: FontSizeOption;
   fontFamily: FontFamilyOption;
   language?: string;

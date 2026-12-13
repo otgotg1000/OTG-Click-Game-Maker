@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.49.0';
-export const ENGINE_SHORT_VERSION = 'v2.49';
-export const ENGINE_RELEASE_SUMMARY = 'Scroll-Preserving File Upload Fix in Data & Arrays and Editor';
+export const ENGINE_VERSION = '2.53.0';
+export const ENGINE_SHORT_VERSION = 'v2.53';
+export const ENGINE_RELEASE_SUMMARY = 'Sticky On-Top Widgets on Scroll + Desktop UI & Font Zoom';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,60 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.53.0',
+    shortVersion: 'v2.53',
+    title: 'Sticky On-Top Widgets on Scroll + Desktop UI & Font Zoom',
+    titleId: 'Widget Tetap On Top Saat Scroll + UI & Font Zoom untuk Desktop',
+    highlights: [
+      'Pin On Scroll (Stay On Top / Bottom) for Any Widget: set Pin On Scroll to Pin to Top or Pin to Bottom (with optional Edge Offset) in the Widget Inspector so headers, resource bars, menus, or action buttons stay visible above scrolled content in both Playtest and HTML5 exports (inside scenes, Panels, VBoxes, Tabs, and Scroll Boxes).',
+      'Desktop UI & Font Zoom in Reading, Auto-Play & Accessibility: added a Desktop UI & Font Zoom slider (0.80×–2.20×) right alongside Mobile UI & Font Zoom inside the Reading Controls widget, Aa Reading & Accessibility drawer, and Default Stage Polish Settings, scaling buttons, panels, and typography smoothly across Fit, Fill, Stretch, and Exact Virtual Scale modes.',
+    ],
+    highlightsId: [
+      'Pin On Scroll (Widget Tetap On Top / Bawah Saat Scroll): atur Pin On Scroll menjadi Pin to Top atau Pin to Bottom (plus jarak tepi opsional) di Widget Inspector agar header, bar status, menu, atau tombol tetap tampil di atas konten lain saat layar maupun Scroll Box di-scroll di Playtest maupun game ekspor HTML5.',
+      'UI & Font Zoom untuk Desktop di Reading, Auto-Play & Accessibility: menambahkan slider Desktop UI & Font Zoom (0.80×–2.20×) berdampingan dengan Mobile UI & Font Zoom pada widget Reading Controls, menu Aa Settings, serta pengaturan Default Stage Polish agar ukuran UI & teks desktop mudah diperbesar/perkecil.',
+    ],
+  },
+  {
+    version: '2.52.0',
+    shortVersion: 'v2.52',
+    title: 'Variable Data List Columns + Separated Screen Resolution & Screen Scaling',
+    titleId: 'Variable Column pada Data List + Pemisahan Screen Resolution & Screen Scaling',
+    highlights: [
+      'Variable Column Binding on Data List & Item Grid: Columns in Card Layout Style (Data List, Item Grid, and Change Widget Property actions) now supports clicking Use Var or picking "Use Variable / Write Expression…", so players can switch the live column count (1–6) directly from a Dropdown widget or variable.',
+      'Separated Screen Resolution & Screen Scaling: inside Reading, Auto-Play & Accessibility (both embedded controls and the top-bar Settings menu) and Default Player Settings, Screen Resolution now focuses strictly on 540p, 720p, 1080p, and 2K (adapting automatically for Landscape and Portrait), while Fit Window, Fill (Full Screen), Stretch (Scale to Fill), and Exact Virtual Scale live in their own Screen Scaling selector.',
+    ],
+    highlightsId: [
+      'Pilih Variable pada Column Data List & Item Grid: pengaturan Columns pada Card Layout Style (Data List, Item Grid, dan Event Change Widget Property) kini mendukung Use Var atau ekspresi variable (mis. {{variables.listColumns}}) sehingga pemain bisa memilih jumlah kolom (1–6) langsung dari Dropdown.',
+      'Pemisahan Screen Resolution & Screen Scaling: pada menu Reading, Auto-Play & Accessibility (widget maupun tombol Aa) serta Default Player Settings, Screen Resolution kini khusus menampilkan pilihan 540p, 720p, 1080p, dan 2K (otomatis menyesuaikan Portrait/Landscape), sedangkan Fit Window, Fill (Full Screen), Stretch, dan Exact Virtual Scale dipisah ke dropdown Screen Scaling tersendiri.',
+    ],
+  },
+  {
+    version: '2.51.0',
+    shortVersion: 'v2.51',
+    title: 'Scrollable Fill (Full Screen) Mode for Portrait 540x960 & itch.io Iframes',
+    titleId: 'Perbaikan Scroll Layar Mode Fill (Full Screen) di Portrait 540x960 & itch.io',
+    highlights: [
+      'Fixed Fill Mode Scroll Lock on itch.io: in Fill (Full Screen) mode, the outer page now stays locked to 100% height while #stage-frame stays height-bounded (`height: 100%; max-height: 100%; min-height: 0; overflow-y: auto`), so portrait 540x960 and landscape games scroll smoothly inside itch.io iframes (`scrolling="no"`), mobile touch browsers, and fullscreen overlays—even when switching dynamically from Fit Window to Fill in the Reading Menu.',
+    ],
+    highlightsId: [
+      'Perbaikan Scroll Mode Fill (Full Screen) di itch.io: pada mode Fill, container layar kini mengunci tinggi 100% pada viewport sementara area stage tetap memiliki batas tinggi (`height: 100%; overflow-y: auto`), sehingga game portrait 540x960 maupun landscape tetap bisa di-scroll dengan lancar di dalam iframe itch.io, browser HP, dan mode layar penuh—termasuk saat mengganti dari Fit Window ke Fill langsung dari menu Reading.',
+    ],
+  },
+  {
+    version: '2.50.0',
+    shortVersion: 'v2.50',
+    title: 'Universal Word Wrap Option for Panel, Text & All Widgets',
+    titleId: 'Opsi Word Wrap Universal untuk Panel, Text & Semua Widget',
+    highlights: [
+      'Word Wrap Control & Container Inheritance: added a Word Wrap selector (Default, Word Wrap Multi-line, Break Long Words Anywhere, Single Line / Ellipsis) in the Widget Inspector. Setting Word Wrap on a Panel, VBox, HBox, Grid, Scroll Box, Tabs, Modal, or Banner automatically cascades to all child widgets inside unless overridden individually.',
+      'Consistent Preview, Runtime & HTML5 Export: works cleanly across Text, Buttons, Stat Counters, Dialogue Boxes, Choice Menus, Checkboxes, Radios, Select triggers, Item Grids, Data Lists (including auto-fit cards), and Data Tables in both live preview and standalone itch.io HTML5 exports.',
+    ],
+    highlightsId: [
+      'Kontrol Word Wrap & Pewarisan Container: menambahkan opsi Word Wrap (Default, Word Wrap Multi-line, Potong Kata Panjang, Satu Baris / Ellipsis) di Widget Inspector. Mengatur Word Wrap pada Panel, VBox, HBox, Grid, Scroll Box, Tabs, Modal, atau Banner otomatis berlaku ke semua widget teks di dalamnya kecuali diatur ulang per widget.',
+      'Konsisten di Canvas, Playtest & Ekspor HTML5: berfungsi rapi untuk Text, Button, Stat Counter, Dialogue Box, Choice Menu, Checkbox, Radio, Select, Item Grid, Data List (termasuk teks auto-fit kartu), dan Data Table di editor maupun ekspor game HTML5.',
+    ],
+  },
   {
     version: '2.49.0',
     shortVersion: 'v2.49',

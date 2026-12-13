@@ -32,6 +32,7 @@ import {
   duplicateEventWithNewIds,
   getArrayFieldKeys,
   getMultiArrayFieldKeys,
+  isValidCardColumnsPreset,
   moveItemInList,
 } from '../engine/logic';
 import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUtils';
@@ -1534,7 +1535,7 @@ export function EventSheetEditor({
                           patch.propValueExpr = 'portrait_card';
                         } else if (
                           nextProp === 'itemColumns' &&
-                          !['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
+                          !isValidCardColumnsPreset(act.propValueExpr)
                         ) {
                           patch.propValueExpr = '4';
                         } else if (nextProp === 'itemImageKey' && !act.propValueExpr) {
@@ -1634,24 +1635,74 @@ export function EventSheetEditor({
                         );
                       })()
                     ) : act.propName === 'itemColumns' ? (
-                      <select
-                        aria-label="Card grid columns value"
-                        data-testid="set-prop-columns-select"
-                        value={
-                          ['1', '2', '3', '4', '5', '6'].includes(String(act.propValueExpr ?? ''))
-                            ? String(act.propValueExpr)
-                            : '4'
-                        }
-                        onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
-                        className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                      >
-                        <option value="1">1 Column</option>
-                        <option value="2">2 Columns</option>
-                        <option value="3">3 Columns</option>
-                        <option value="4">4 Columns</option>
-                        <option value="5">5 Columns</option>
-                        <option value="6">6 Columns</option>
-                      </select>
+                      (() => {
+                        const curColExpr = String(act.propValueExpr ?? '');
+                        const isPresetCol = ['1', '2', '3', '4', '5', '6'].includes(curColExpr);
+                        return isPresetCol ? (
+                          <div className="flex items-center gap-1 min-w-0">
+                            <select
+                              aria-label="Card grid columns value"
+                              data-testid="set-prop-columns-select"
+                              value={curColExpr || '4'}
+                              onChange={(e) => {
+                                if (e.target.value === '__custom_var__') {
+                                  updateAction(act.id, { propValueExpr: '{{variables.listColumns}}' });
+                                } else {
+                                  updateAction(act.id, { propValueExpr: e.target.value });
+                                }
+                              }}
+                              className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                            >
+                              <option value="1">1 Column</option>
+                              <option value="2">2 Columns</option>
+                              <option value="3">3 Columns</option>
+                              <option value="4">4 Columns</option>
+                              <option value="5">5 Columns</option>
+                              <option value="6">6 Columns</option>
+                              <option value="__custom_var__">Use Variable / Expression…</option>
+                            </select>
+                            <InsertVariableButton
+                              project={project}
+                              compact
+                              mode="template"
+                              includeEventSyntax
+                              label="Var"
+                              ariaLabel="Insert variable for Columns"
+                              testId="set-prop-columns-var-btn"
+                              onInsert={(tok) => updateAction(act.id, { propValueExpr: tok })}
+                            />
+                          </div>
+                        ) : (
+                          <div className="sm:col-span-3 flex items-center gap-1.5 min-w-0">
+                            <input
+                              type="text"
+                              data-testid="set-prop-columns-input"
+                              aria-label="Card grid columns variable or value"
+                              value={curColExpr}
+                              onChange={(e) => updateAction(act.id, { propValueExpr: e.target.value })}
+                              placeholder="e.g. {{variables.listColumns}} or {{@inputValue}}"
+                              className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                            />
+                            <InsertVariableButton
+                              project={project}
+                              compact
+                              mode="template"
+                              includeEventSyntax
+                              ariaLabel="Insert variable into Card Columns"
+                              testId="set-prop-columns-var-btn"
+                              onInsert={(tok) => updateAction(act.id, { propValueExpr: tok })}
+                            />
+                            <button
+                              type="button"
+                              data-testid="set-prop-columns-preset-btn"
+                              onClick={() => updateAction(act.id, { propValueExpr: '4' })}
+                              className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              Preset
+                            </button>
+                          </div>
+                        );
+                      })()
                     ) : (
                       <div className="flex items-center gap-1 min-w-0">
                         <input

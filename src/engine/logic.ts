@@ -6,6 +6,7 @@ import type {
   ConditionOperator,
   DataRecord,
   DateConfig,
+  DesktopUiScaleOption,
   DevicePreviewMode,
   DialogueScript,
   EventAction,
@@ -23,15 +24,19 @@ import type {
   NamedGameTheme,
   OfflineProgressConfig,
   PrimitiveValue,
+  ResolutionPresetOption,
   SceneWidget,
   ScreenOrientation,
+  ScreenScaleMode,
   SfxPresetId,
   TableColumnDef,
   ThemePresetId,
   ToastNotification,
   WeightedChoiceDef,
   WidgetProps,
+  WidgetStickyPosition,
 } from './types';
+import type { CSSProperties } from 'react';
 
 export const BUILT_IN_FONTS: Array<{ value: BuiltInFontFamily; label: string; styleHint: string }> = [
   { value: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans', styleHint: 'Display' },
@@ -52,6 +57,7 @@ export const DEFAULT_EXPORT_POLISH: ExportPolishConfig = {
   screenScaleMode: 'fit',
   mobileLandscapeMode: 'responsive',
   mobileUiScale: 'auto',
+  desktopUiScale: '1',
   hapticFeedback: false,
   lockPinchZoom: true,
   confirmExitOnBack: true,
@@ -98,8 +104,136 @@ export function getMobileUiScaleSliderState(
   };
 }
 
+export function resolveEffectiveDesktopUiZoom(
+  isMobileViewport: boolean,
+  setting?: DesktopUiScaleOption,
+): number {
+  if (isMobileViewport) return 1;
+  const raw = String(setting ?? '1').trim();
+  if (!raw || raw === '1' || raw === 'auto') return 1;
+  const parsed = Number(raw);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return Number(Math.min(2.5, Math.max(0.75, parsed)).toFixed(2));
+  }
+  return 1;
+}
+
+export function getDesktopUiScaleSliderState(
+  setting?: DesktopUiScaleOption,
+): { isDefault: boolean; value: number; displayLabel: string } {
+  const value = resolveEffectiveDesktopUiZoom(false, setting);
+  const isDefault = Math.abs(value - 1) < 0.001;
+  return {
+    isDefault,
+    value,
+    displayLabel: isDefault ? '1.00× (Default)' : `${value.toFixed(2)}×`,
+  };
+}
+
 export const SCENE_NAV_PREV = '__prev_scene__';
 export const SCENE_NAV_NEXT = '__next_scene__';
+
+export interface ScreenResolutionOptionDef {
+  value: ResolutionPresetOption;
+  label: string;
+  portraitLabel: string;
+  width: number;
+  height: number;
+  portraitWidth: number;
+  portraitHeight: number;
+}
+
+export const SCREEN_RESOLUTION_OPTIONS: ScreenResolutionOptionDef[] = [
+  {
+    value: '960x540',
+    label: '540p (960 × 540)',
+    portraitLabel: '540p (540 × 960)',
+    width: 960,
+    height: 540,
+    portraitWidth: 540,
+    portraitHeight: 960,
+  },
+  {
+    value: '1280x720',
+    label: '720p (1280 × 720)',
+    portraitLabel: '720p (720 × 1280)',
+    width: 1280,
+    height: 720,
+    portraitWidth: 720,
+    portraitHeight: 1280,
+  },
+  {
+    value: '1920x1080',
+    label: '1080p (1920 × 1080)',
+    portraitLabel: '1080p (1080 × 1920)',
+    width: 1920,
+    height: 1080,
+    portraitWidth: 1080,
+    portraitHeight: 1920,
+  },
+  {
+    value: '2560x1440',
+    label: '2K (2560 × 1440)',
+    portraitLabel: '2K (1440 × 2560)',
+    width: 2560,
+    height: 1440,
+    portraitWidth: 1440,
+    portraitHeight: 2560,
+  },
+];
+
+export const SCREEN_SCALE_MODE_OPTIONS: Array<{ value: ScreenScaleMode; label: string }> = [
+  { value: 'fit', label: 'Fit Window' },
+  { value: 'fill', label: 'Fill (Full Screen)' },
+  { value: 'stretch', label: 'Stretch (Scale to Fill)' },
+  { value: 'scale', label: 'Exact Virtual Scale (Keep Ratio)' },
+];
+
+function isScaleModeToken(value: string | undefined | null): value is ScreenScaleMode {
+  const norm = String(value ?? '').trim().toLowerCase();
+  return norm === 'fit' || norm === 'fill' || norm === 'stretch' || norm === 'scale';
+}
+
+function isPresetResolutionToken(value: string | undefined | null): value is ResolutionPresetOption {
+  const norm = String(value ?? '').trim().toLowerCase();
+  return norm === '960x540' || norm === '1280x720' || norm === '1920x1080' || norm === '2560x1440';
+}
+
+export function resolveBaselineResolutionPreset(
+  project: Pick<GameProject, 'itchWidth' | 'itchHeight' | 'defaultSettings'>,
+): ResolutionPresetOption {
+  const defRes = String(project.defaultSettings?.resolution ?? '').trim().toLowerCase();
+  if (isPresetResolutionToken(defRes)) return defRes;
+  if (defRes === '1024x768') return '1280x720';
+  if (defRes === '1600x900') return '1920x1080';
+  const rawW = Number(project.itchWidth) || 0;
+  const rawH = Number(project.itchHeight) || 0;
+  if (rawW > 0 && rawH > 0) {
+    const shortest = Math.min(rawW, rawH);
+    if (shortest <= 600) return '960x540';
+    if (shortest >= 1350) return '2560x1440';
+    if (shortest >= 980) return '1920x1080';
+  }
+  return '1280x720';
+}
+
+export function resolveInitialScreenScaleMode(
+  project: Pick<GameProject, 'exportPolish' | 'defaultSettings'>,
+): ScreenScaleMode {
+  const polishMode = project.exportPolish?.screenScaleMode;
+  if (polishMode === 'fill' || polishMode === 'stretch' || polishMode === 'scale') {
+    return polishMode;
+  }
+  const settingMode = project.defaultSettings?.screenScaleMode;
+  if (settingMode === 'fill' || settingMode === 'stretch' || settingMode === 'scale') {
+    return settingMode;
+  }
+  const legacyRes = String(project.defaultSettings?.resolution ?? '').trim().toLowerCase();
+  if (legacyRes === 'fill' || legacyRes === 'stretch' || legacyRes === 'scale') {
+    return legacyRes;
+  }
+  return 'fit';
+}
 
 export interface ResolvedGameStageConfig {
   width: number;
@@ -112,44 +246,32 @@ export interface ResolvedGameStageConfig {
 export function resolveGameStageConfig(
   project: Pick<GameProject, 'itchWidth' | 'itchHeight' | 'screenOrientation' | 'exportPolish' | 'defaultSettings'>,
   runtimeResolution?: string,
+  runtimeScaleMode?: string,
 ): ResolvedGameStageConfig {
   const polish = project.exportPolish ?? DEFAULT_EXPORT_POLISH;
-  const projectScaleMode: 'fit' | 'fill' | 'stretch' | 'scale' =
-    polish.screenScaleMode === 'fill' ||
-    polish.screenScaleMode === 'stretch' ||
-    polish.screenScaleMode === 'scale'
-      ? polish.screenScaleMode
-      : 'fit';
+  const projectScaleMode = resolveInitialScreenScaleMode(project);
+  const scaleNorm = String(runtimeScaleMode ?? '').trim().toLowerCase();
   const resNorm = String(runtimeResolution ?? '').trim().toLowerCase();
-  const scaleMode: 'fit' | 'fill' | 'stretch' | 'scale' =
-    resNorm === 'fill'
-      ? 'fill'
-      : resNorm === 'stretch'
-        ? 'stretch'
-        : resNorm === 'scale'
-          ? 'scale'
-          : resNorm === 'fit'
-            ? 'fit'
-            : /^(\d+)x(\d+)$/.test(resNorm)
-              ? 'fit'
-              : projectScaleMode;
+  const scaleMode: ScreenScaleMode = isScaleModeToken(scaleNorm)
+    ? scaleNorm
+    : isScaleModeToken(resNorm)
+      ? resNorm
+      : projectScaleMode;
+
   const isPortrait = project.screenOrientation === 'portrait' || polish.aspectRatioMode === '9:16';
   const rawW = Number(project.itchWidth) || 0;
   const rawH = Number(project.itchHeight) || 0;
+  const baselineRes = resolveBaselineResolutionPreset(project);
   const defaultRes = String(project.defaultSettings?.resolution ?? '').trim();
   const activeRes =
-    resNorm === 'fill' || resNorm === 'stretch' || resNorm === 'scale' || resNorm === 'fit' || !resNorm
-      ? defaultRes
-      : String(runtimeResolution ?? defaultRes).trim();
+    !resNorm || isScaleModeToken(resNorm)
+      ? (isScaleModeToken(defaultRes) ? '' : defaultRes)
+      : String(runtimeResolution ?? '').trim();
   const rm = /^(\d+)x(\d+)$/.exec(activeRes);
   const runtimeChangedRes = Boolean(
-    runtimeResolution &&
-      resNorm !== 'fill' &&
-      resNorm !== 'stretch' &&
-      resNorm !== 'scale' &&
-      resNorm !== 'fit' &&
-      runtimeResolution !== defaultRes &&
-      rm,
+    rm &&
+      ((defaultRes && !isScaleModeToken(defaultRes) && activeRes.toLowerCase() !== defaultRes.toLowerCase()) ||
+        activeRes.toLowerCase() !== baselineRes),
   );
 
   let width = 1280;
@@ -157,16 +279,37 @@ export function resolveGameStageConfig(
   let aspectRatio = '16 / 9';
 
   if (isPortrait) {
-    width = rawW > 0 && rawW <= 900 ? Math.round(rawW) : 480;
-    height =
-      rawH >= 500 && rawW > 0 && rawW <= 900
-        ? Math.round(rawH)
-        : Math.round((width * 16) / 9);
+    if (runtimeChangedRes && rm) {
+      const rw = Number(rm[1]);
+      const rh = Number(rm[2]);
+      const presetMatch = SCREEN_RESOLUTION_OPTIONS.find((o) => o.value === activeRes.toLowerCase());
+      if (presetMatch) {
+        width = presetMatch.portraitWidth;
+        height = presetMatch.portraitHeight;
+      } else {
+        width = Math.min(rw, rh);
+        height = Math.max(rw, rh);
+      }
+    } else {
+      const hasPortraitDims = rawW > 0 && (rawH > rawW || rawW <= 600);
+      width = hasPortraitDims ? Math.round(rawW) : 480;
+      height =
+        hasPortraitDims && rawH >= 500
+          ? Math.round(rawH)
+          : Math.round((width * 16) / 9);
+    }
     aspectRatio = `${width} / ${height}`;
   } else if (polish.aspectRatioMode === '4:3') {
     if (runtimeChangedRes && rm) {
-      width = Number(rm[1]);
-      height = Number(rm[2]);
+      const rh = Number(rm[2]);
+      const rw = Number(rm[1]);
+      if (isPresetResolutionToken(activeRes.toLowerCase())) {
+        height = rh;
+        width = Math.round((rh * 4) / 3);
+      } else {
+        width = rw;
+        height = rh;
+      }
     } else if (rawW > 0 && (rawW !== 1280 || rawH !== 720)) {
       width = Math.round(rawW);
       height = rawH > 0 ? Math.round(rawH) : Math.round((width * 3) / 4);
@@ -201,6 +344,53 @@ export function resolveGameStageConfig(
     aspectRatio,
     scaleMode,
     isPortrait,
+  };
+}
+
+export interface ResolvedStageViewportCssConfig {
+  htmlCss: string;
+  bodyCss: string;
+  frameCss: string;
+}
+
+/**
+ * Resolves viewport CSS rules for html, body, and #stage-frame across fit / fill / stretch / scale.
+ * In `fill` mode (including portrait 540x960 inside itch.io `scrolling="no"` iframes & fullscreen),
+ * html & body are locked to `height: 100%; overflow: hidden;` while `#stage-frame` fills 100% height
+ * with `min-height: 0; max-height: 100%; overflow-y: auto;` so content always scrolls inside `#stage-frame`.
+ */
+export function resolveStageViewportCssConfig(
+  stageCfg: Pick<ResolvedGameStageConfig, 'scaleMode' | 'width' | 'height' | 'aspectRatio'>,
+): ResolvedStageViewportCssConfig {
+  const { scaleMode, width, height, aspectRatio } = stageCfg;
+  if (scaleMode === 'fill') {
+    return {
+      htmlCss: 'height: 100%; overflow: hidden;',
+      bodyCss:
+        'display: flex; flex-direction: column; justify-content: stretch; align-items: stretch; padding: 0; margin: 0; width: 100%; height: 100%; min-height: 100%; overflow: hidden;',
+      frameCss:
+        'flex: 1 1 0%; width: 100%; max-width: none; height: 100%; min-height: 0; max-height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; overflow-y: auto; overflow-x: hidden;',
+    };
+  }
+  if (scaleMode === 'stretch') {
+    return {
+      htmlCss: 'height: 100%; overflow: hidden;',
+      bodyCss: 'display: block; padding: 0; margin: 0; width: 100vw; height: 100vh; overflow: hidden;',
+      frameCss: `width: ${width}px; height: ${height}px; min-height: ${height}px; max-width: none; max-height: none; aspect-ratio: auto; border-radius: 0; box-shadow: none; transform-origin: top left; overflow-y: auto;`,
+    };
+  }
+  if (scaleMode === 'scale') {
+    return {
+      htmlCss: 'height: 100%; overflow: hidden;',
+      bodyCss:
+        'display: block; padding: 0; margin: 0; width: 100vw; height: 100dvh; min-height: 100dvh; overflow: hidden;',
+      frameCss: `position: fixed; left: 50%; top: 50%; width: ${width}px; height: ${height}px; min-height: ${height}px; max-width: none; max-height: none; aspect-ratio: auto; border-radius: 0; box-shadow: 0 24px 60px rgba(0,0,0,0.45); transform-origin: center center; overflow-y: auto;`,
+    };
+  }
+  return {
+    htmlCss: 'min-height: 100vh;',
+    bodyCss: 'display: flex; justify-content: center; align-items: center; padding: 16px; min-height: 100vh;',
+    frameCss: `max-width: ${width}px; aspect-ratio: ${aspectRatio}; width: min(100%, ${width}px, calc((100vh - 32px) * ${width} / ${height})); max-height: calc(100vh - 32px); min-height: auto; border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.38); overflow-y: auto;`,
   };
 }
 
@@ -1656,9 +1846,7 @@ export function coerceWidgetPropOverride(
     return rawValue !== 'false' && rawValue !== '0';
   }
   if (propName === 'itemColumns') {
-    const parsed = Number(rawValue);
-    const safe = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 2;
-    return Math.max(1, Math.min(6, safe));
+    return parseColumnCountValue(rawValue, 6) ?? 2;
   }
   if (propName === 'itemLayout') {
     const trimmed = rawValue.trim();
@@ -1671,13 +1859,97 @@ export function coerceWidgetPropOverride(
   return rawValue;
 }
 
+export function isValidCardColumnsPreset(value: number | string | undefined | null): boolean {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && Number.isInteger(value) && value >= 1 && value <= 6;
+  }
+  const trimmed = String(value ?? '').trim();
+  return /^[1-6]$/.test(trimmed);
+}
+
+export function isDynamicCardColumnsExpr(rawItemColumns: number | string | undefined | null): boolean {
+  if (rawItemColumns === undefined || rawItemColumns === null || typeof rawItemColumns === 'number') {
+    return false;
+  }
+  const raw = String(rawItemColumns).trim();
+  if (!raw || /^[1-6]$/.test(raw)) return false;
+  return (
+    raw.includes('{{') ||
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:') ||
+    raw.startsWith('@')
+  );
+}
+
+export function parseColumnCountValue(rawValue: unknown, maxCols = 6): number | undefined {
+  if (rawValue === undefined || rawValue === null) return undefined;
+  if (typeof rawValue === 'number') {
+    if (!Number.isFinite(rawValue) || rawValue <= 0) return undefined;
+    return Math.max(1, Math.min(maxCols, Math.round(rawValue)));
+  }
+  const trimmed = String(rawValue).trim();
+  if (!trimmed) return undefined;
+  const direct = Number(trimmed);
+  if (Number.isFinite(direct) && direct > 0) {
+    return Math.max(1, Math.min(maxCols, Math.round(direct)));
+  }
+  const m = /^(\d+)/.exec(trimmed);
+  if (m) {
+    const parsed = Number(m[1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.max(1, Math.min(maxCols, Math.round(parsed)));
+    }
+  }
+  return undefined;
+}
+
+export function resolveDynamicCardColumns(
+  rawItemColumns: number | string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+  maxCols = 6,
+): number | undefined {
+  if (rawItemColumns === undefined || rawItemColumns === null || rawItemColumns === '') return undefined;
+  if (typeof rawItemColumns === 'number') return parseColumnCountValue(rawItemColumns, maxCols);
+  const raw = String(rawItemColumns).trim();
+  if (!raw) return undefined;
+  let resolved: unknown = raw;
+  if (raw.includes('{{')) {
+    resolved = resolveTemplateString(raw, state, project).trim();
+  } else if (
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:')
+  ) {
+    resolved = resolvePathValue(raw, state, project);
+  }
+  return parseColumnCountValue(resolved, maxCols);
+}
+
+export function resolveDynamicCardColumnsFromData(
+  rawItemColumns: number | string | undefined,
+  data: GameProject['data'] | undefined,
+  maxCols = 6,
+): number | undefined {
+  if (rawItemColumns === undefined || rawItemColumns === null || rawItemColumns === '') return undefined;
+  if (typeof rawItemColumns === 'number') return parseColumnCountValue(rawItemColumns, maxCols);
+  const raw = String(rawItemColumns).trim();
+  if (!raw) return undefined;
+  const resolved = isDynamicCardColumnsExpr(raw) ? resolveDynamicSortFieldFromData(raw, data) : raw;
+  return parseColumnCountValue(resolved, maxCols);
+}
+
 export function resolveEffectiveListColumns(
   layout: WidgetProps['itemLayout'],
-  baseColumns: number | undefined,
+  baseColumns: number | string | undefined,
   overrideLayout: unknown,
   overrideColumns: unknown,
   maxCols = 6,
   isDynamicLayout = false,
+  resolvedDynamicBaseColumns?: number,
 ): number {
   const defaultCols =
     layout === 'portrait_card' || layout === 'wide_photo_bars' || layout === 'tall_poster_bars'
@@ -1687,15 +1959,19 @@ export function resolveEffectiveListColumns(
         : 1;
 
   if (overrideColumns != null) {
-    const parsed = Number(overrideColumns);
-    const safe = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : defaultCols;
-    return Math.max(1, Math.min(maxCols, safe));
+    const parsed = parseColumnCountValue(overrideColumns, maxCols);
+    return Math.max(1, Math.min(maxCols, parsed ?? defaultCols));
   }
 
+  if (resolvedDynamicBaseColumns !== undefined && Number.isFinite(resolvedDynamicBaseColumns)) {
+    return Math.max(1, Math.min(maxCols, Math.round(resolvedDynamicBaseColumns)));
+  }
+
+  const numericBaseCols = parseColumnCountValue(baseColumns, maxCols);
   const hasLayoutOverride =
     isDynamicLayout || (typeof overrideLayout === 'string' && overrideLayout.trim().length > 0);
   if (hasLayoutOverride) {
-    if (defaultCols >= 2 && (!baseColumns || baseColumns <= 1)) {
+    if (defaultCols >= 2 && (!numericBaseCols || numericBaseCols <= 1)) {
       return Math.max(1, Math.min(maxCols, defaultCols));
     }
     if (defaultCols === 1) {
@@ -1703,7 +1979,7 @@ export function resolveEffectiveListColumns(
     }
   }
 
-  return Math.max(1, Math.min(maxCols, baseColumns ?? defaultCols));
+  return Math.max(1, Math.min(maxCols, numericBaseCols ?? defaultCols));
 }
 
 export const SCROLL_BOX_MAX_HEIGHT_MIN = 80;
@@ -2980,14 +3256,8 @@ export function createInitialRuntimeState(project: GameProject): GameRuntimeStat
     project.dateConfig.mode === 'realtime'
       ? getTodayIsoDate()
       : project.dateConfig.startDateIso || getTodayIsoDate();
-  const initialResolution =
-    project.exportPolish?.screenScaleMode === 'fill'
-      ? 'fill'
-      : project.exportPolish?.screenScaleMode === 'stretch'
-        ? 'stretch'
-        : project.exportPolish?.screenScaleMode === 'scale'
-          ? 'scale'
-          : project.defaultSettings.resolution;
+  const initialResolution = resolveBaselineResolutionPreset(project);
+  const initialScaleMode = resolveInitialScreenScaleMode(project);
 
   return {
     currentSceneId: project.startSceneId,
@@ -3000,8 +3270,11 @@ export function createInitialRuntimeState(project: GameProject): GameRuntimeStat
       autoPlayDelaySec: 2.5,
       highContrast: false,
       reducedMotion: false,
+      mobileUiScale: project.exportPolish?.mobileUiScale ?? 'auto',
+      desktopUiScale: project.exportPolish?.desktopUiScale ?? '1',
       ...project.defaultSettings,
       resolution: initialResolution,
+      screenScaleMode: initialScaleMode,
     },
     widgetOverrides: {},
     activeTabs: {},
@@ -4159,6 +4432,146 @@ export function getButtonIconOnlyPadClass(size?: 'sm' | 'md' | 'lg' | 'xl'): str
   if (size === 'lg') return 'p-3.5';
   if (size === 'xl') return 'p-4';
   return 'p-2.5';
+}
+
+export interface ResolvedTextWrapConfig {
+  mode: 'default' | 'wrap' | 'break_all' | 'nowrap';
+  isCustom: boolean;
+  isWrap: boolean;
+  isBreakAll: boolean;
+  isNoWrap: boolean;
+  inlineCssText: string;
+  cssProps: {
+    whiteSpace?: 'normal' | 'nowrap';
+    overflowWrap?: 'break-word' | 'anywhere';
+    wordBreak?: 'normal' | 'break-word';
+    overflow?: 'hidden';
+    textOverflow?: 'ellipsis';
+  };
+}
+
+/**
+ * Resolves universal text wrapping CSS properties & inline style text so widgets
+ * and containers behave consistently across Studio Canvas, Live Playtest, and HTML5 export.
+ */
+export function resolveTextWrapConfig(
+  textWrap?: string,
+  options?: { isContainer?: boolean },
+): ResolvedTextWrapConfig {
+  const isContainer = Boolean(options?.isContainer);
+  if (textWrap === 'wrap') {
+    return {
+      mode: 'wrap',
+      isCustom: true,
+      isWrap: true,
+      isBreakAll: false,
+      isNoWrap: false,
+      inlineCssText: 'white-space:normal;overflow-wrap:break-word;word-break:normal;',
+      cssProps: {
+        whiteSpace: 'normal',
+        overflowWrap: 'break-word',
+        wordBreak: 'normal',
+      },
+    };
+  }
+  if (textWrap === 'break_all') {
+    return {
+      mode: 'break_all',
+      isCustom: true,
+      isWrap: true,
+      isBreakAll: true,
+      isNoWrap: false,
+      inlineCssText: 'white-space:normal;overflow-wrap:anywhere;word-break:break-word;',
+      cssProps: {
+        whiteSpace: 'normal',
+        overflowWrap: 'anywhere',
+        wordBreak: 'break-word',
+      },
+    };
+  }
+  if (textWrap === 'nowrap') {
+    return {
+      mode: 'nowrap',
+      isCustom: true,
+      isWrap: false,
+      isBreakAll: false,
+      isNoWrap: true,
+      inlineCssText: isContainer
+        ? 'white-space:nowrap;'
+        : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
+      cssProps: isContainer
+        ? { whiteSpace: 'nowrap' }
+        : {
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          },
+    };
+  }
+  return {
+    mode: 'default',
+    isCustom: false,
+    isWrap: false,
+    isBreakAll: false,
+    isNoWrap: false,
+    inlineCssText: '',
+    cssProps: {},
+  };
+}
+
+/**
+ * Resolves utility classes for elements that otherwise hardcode single-line `truncate`.
+ */
+export function resolveTextWrapClass(
+  textWrap?: string,
+  defaultClass = 'truncate',
+): string {
+  if (textWrap === 'wrap') return 'whitespace-normal break-words';
+  if (textWrap === 'break_all') return 'whitespace-normal break-all';
+  if (textWrap === 'nowrap') return 'truncate whitespace-nowrap';
+  return defaultClass;
+}
+
+export function normalizeStickyOffsetPx(offset?: number): number {
+  const n = Number(offset);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(120, Math.round(n)));
+}
+
+export function resolveStickyPosition(
+  props?: Partial<WidgetProps>,
+  override?: Partial<WidgetProps>,
+  options?: { inHbox?: boolean; horizontalScroll?: boolean },
+): WidgetStickyPosition {
+  if (options?.inHbox || options?.horizontalScroll) return 'none';
+  const pos = override?.stickyPosition ?? props?.stickyPosition;
+  return pos === 'top' || pos === 'bottom' ? pos : 'none';
+}
+
+export function resolveStickyWidgetStyle(
+  props?: Partial<WidgetProps>,
+  override?: Partial<WidgetProps>,
+  options?: { inHbox?: boolean; horizontalScroll?: boolean },
+): CSSProperties | undefined {
+  const pos = resolveStickyPosition(props, override, options);
+  if (pos === 'none') return undefined;
+  const offset = normalizeStickyOffsetPx(override?.stickyOffsetPx ?? props?.stickyOffsetPx);
+  return pos === 'top'
+    ? { position: 'sticky', top: `${offset}px`, zIndex: 40 }
+    : { position: 'sticky', bottom: `${offset}px`, zIndex: 40 };
+}
+
+export function resolveStickyWidgetCssText(
+  props?: Partial<WidgetProps>,
+  override?: Partial<WidgetProps>,
+  options?: { inHbox?: boolean; horizontalScroll?: boolean },
+): string {
+  const pos = resolveStickyPosition(props, override, options);
+  if (pos === 'none') return '';
+  const offset = normalizeStickyOffsetPx(override?.stickyOffsetPx ?? props?.stickyOffsetPx);
+  return pos === 'top'
+    ? `position:sticky;top:${offset}px;z-index:40;`
+    : `position:sticky;bottom:${offset}px;z-index:40;`;
 }
 
 /**

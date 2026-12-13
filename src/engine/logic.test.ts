@@ -130,14 +130,32 @@ import {
   resolveDynamicSelectOptions,
   resolveDynamicSortField,
   resolveDynamicSortFieldFromData,
+  resolveInitialScreenScaleMode,
+  resolveBaselineResolutionPreset,
+  isDynamicCardColumnsExpr,
+  isValidCardColumnsPreset,
+  parseColumnCountValue,
+  resolveDynamicCardColumns,
+  resolveDynamicCardColumnsFromData,
+  SCREEN_RESOLUTION_OPTIONS,
+  SCREEN_SCALE_MODE_OPTIONS,
+  getDesktopUiScaleSliderState,
+  normalizeStickyOffsetPx,
+  resolveEffectiveDesktopUiZoom,
+  resolveStickyWidgetCssText,
+  resolveStickyWidgetStyle,
   resolveMultiArrayRecords,
   resolveSortableRecordValue,
   resolveWidgetSortDirection,
   resolveRadioSegmentedColors,
   resolveStatCounterAlign,
+  resolveStageViewportCssConfig,
+  resolveTextWrapClass,
+  resolveTextWrapConfig,
   triggerAllEvents,
   triggerSceneEvents,
 } from './logic';
+import { isContainerWidget } from './types';
 import {
   ENGINE_CHANGELOG,
   ENGINE_VERSION,
@@ -3328,18 +3346,18 @@ test('v2.22: resolveGameStageConfig, Button Align, HBox right-align parity, and 
   assert.ok(fitHtml.includes('aspect-ratio: 1600 / 900;'));
   assert.ok(fitHtml.includes("p.justify === 'end' ? 'flex-end'"));
   assert.ok(fitHtml.includes("p.textAlign === 'right') ? 'flex-end'"));
-  assert.ok(fitHtml.includes('style="width:100%;display:flex;flex-direction:row;'));
+  assert.ok(fitHtml.includes('style="width:100%;min-width:0;max-width:100%;display:flex;flex-direction:row;'));
   assert.ok(fitHtml.includes("bAlign === 'right' ? 'width:fit-content;align-self:flex-end;margin-left:auto;'"));
   assert.ok(fitHtml.includes("bAlign === 'center' ? 'width:fit-content;align-self:center;margin-left:auto;margin-right:auto;'"));
-  assert.ok(fitHtml.includes('function renderWidget(w, inHbox)'));
+  assert.ok(fitHtml.includes('function renderWidget(w, inHbox, inheritedTw)'));
 
-  // 3. Fill export fills 100% viewport with zero outer padding & border-radius
+  // 3. Fill export fills 100% viewport while bounding #stage-frame height for internal iframe scrolling
   project.exportPolish.screenScaleMode = 'fill';
   const fillCfg = resolveGameStageConfig(project);
   assert.equal(fillCfg.scaleMode, 'fill');
   const fillHtml = generateStandaloneHtml(project);
-  assert.ok(fillHtml.includes('width: 100%; max-width: none; min-height: 100vh; max-height: none;'));
-  assert.ok(fillHtml.includes('padding: 0; min-height: 100vh;'));
+  assert.ok(fillHtml.includes('flex: 1 1 0%; width: 100%; max-width: none; height: 100%; min-height: 0; max-height: 100%;'));
+  assert.ok(fillHtml.includes('padding: 0; margin: 0; width: 100%; height: 100%; min-height: 100%; overflow: hidden;'));
 
   // 4. Stretch export renders exact virtual width x height with transform-origin: top left & resize scaling
   project.exportPolish.screenScaleMode = 'stretch';
@@ -3421,10 +3439,12 @@ test('v2.23: Scene Back/Forward history, Fill/Stretch runtime resolution, Border
     screenScaleMode: 'fill',
   };
   const seededFillState = createInitialRuntimeState(project);
-  assert.equal(seededFillState.settings.resolution, 'fill');
+  assert.equal(seededFillState.settings.resolution, '1280x720');
+  assert.equal(seededFillState.settings.screenScaleMode, 'fill');
+  assert.equal(resolveGameStageConfig(project, '1280x720', 'fill').scaleMode, 'fill');
   assert.equal(resolveGameStageConfig(project, 'fill').scaleMode, 'fill');
-  assert.equal(resolveGameStageConfig(project, 'stretch').scaleMode, 'stretch');
-  assert.equal(resolveGameStageConfig(project, 'fit').scaleMode, 'fit');
+  assert.equal(resolveGameStageConfig(project, '1280x720', 'stretch').scaleMode, 'stretch');
+  assert.equal(resolveGameStageConfig(project, '1280x720', 'fit').scaleMode, 'fit');
 
   // 3. Exported HTML5 runtime contains all v2.23 features and parses cleanly
   const html = generateStandaloneHtml(project);
@@ -4428,7 +4448,9 @@ test('v2.33: Exact Virtual Scale (1920x1080) and Mobile Browser Landscape Mode (
   assert.equal(resolveGameStageConfig(project, 'scale').scaleMode, 'scale');
 
   const initState = createInitialRuntimeState(project);
-  assert.equal(initState.settings.resolution, 'scale');
+  assert.equal(initState.settings.screenScaleMode, 'scale');
+  assert.equal(initState.settings.resolution, '1280x720');
+  assert.equal(resolveGameStageConfig(project, initState.settings.resolution, initState.settings.screenScaleMode).width, 1920);
 
   // 2. Standalone HTML5 export with 'scale' + 'auto_rotate' includes proportional scaling & 90deg mobile rotation
   const autoHtml = generateStandaloneHtml(project);
@@ -5300,14 +5322,389 @@ test('v2.48: resolveImagePickerSelection handles empty/cleared photos, asset tok
   assert.ok(v248Entry.titleId?.includes('Hapus/Kosongkan Foto'));
 });
 
-test('v2.49: Engine bumped to 2.49.0 with bilingual EN & ID Upload scroll-fix changelog and scroll-safe FileUploadButton coverage', () => {
-  assert.equal(ENGINE_VERSION, '2.49.0');
+test('v2.49: Historical v2.49 changelog retains bilingual EN & ID Upload scroll-fix notes', () => {
+  const v249Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.49.0');
+  assert.ok(v249Entry);
+  assert.ok(v249Entry.title.includes('Scroll-Preserving File Upload'));
+  assert.ok(v249Entry.titleId?.includes('Perbaikan Scroll Melompat ke Bawah'));
+});
+
+test('v2.50: Historical v2.50 changelog retains bilingual EN & ID Word Wrap notes', () => {
+  const v250Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.50.0');
+  assert.ok(v250Entry);
+  assert.ok(v250Entry.title.includes('Universal Word Wrap Option'));
+  assert.ok(v250Entry.titleId?.includes('Opsi Word Wrap Universal'));
+});
+
+test('v2.51: Historical v2.51 changelog retains bilingual EN & ID Portrait Fill scroll-fix and resolveStageViewportCssConfig parity', () => {
+  const v251Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.51.0');
+  assert.ok(v251Entry);
+  assert.ok(v251Entry.title.includes('Scrollable Fill'));
+  assert.ok(v251Entry.titleId?.includes('Perbaikan Scroll Layar Mode Fill'));
+
+  // 1. Portrait 540x960 Fill config locks html/body to 100% overflow:hidden and bounds #stage-frame for scroll
+  const portraitProject = createDefaultProject();
+  portraitProject.screenOrientation = 'portrait';
+  portraitProject.itchWidth = 540;
+  portraitProject.itchHeight = 960;
+  portraitProject.exportPolish = {
+    ...(portraitProject.exportPolish ?? { splashEnabled: false, aspectRatioMode: '9:16' }),
+    aspectRatioMode: '9:16',
+    screenScaleMode: 'fill',
+  };
+
+  const portFillCfg = resolveGameStageConfig(portraitProject, 'fill');
+  assert.equal(portFillCfg.isPortrait, true);
+  assert.equal(portFillCfg.width, 540);
+  assert.equal(portFillCfg.height, 960);
+  assert.equal(portFillCfg.scaleMode, 'fill');
+
+  const fillCss = resolveStageViewportCssConfig(portFillCfg);
+  assert.ok(fillCss.htmlCss.includes('height: 100%'));
+  assert.ok(fillCss.htmlCss.includes('overflow: hidden'));
+  assert.ok(fillCss.bodyCss.includes('overflow: hidden'));
+  assert.ok(fillCss.bodyCss.includes('flex-direction: column'));
+  assert.ok(fillCss.frameCss.includes('height: 100%'));
+  assert.ok(fillCss.frameCss.includes('max-height: 100%'));
+  assert.ok(fillCss.frameCss.includes('min-height: 0'));
+  assert.ok(fillCss.frameCss.includes('overflow-y: auto'));
+
+  const fitCss = resolveStageViewportCssConfig(resolveGameStageConfig(portraitProject, 'fit'));
+  assert.ok(fitCss.frameCss.includes('max-height: calc(100vh - 32px)'));
+  assert.ok(fitCss.frameCss.includes('overflow-y: auto'));
+
+  // 2. Generated standalone HTML supports dynamic switching between Fit Window & Fill (Full Screen) inside portrait iframes
+  const html = generateStandaloneHtml(portraitProject);
+  assert.ok(html.includes("document.documentElement.style.height = '100%';"));
+  assert.ok(html.includes("root.style.maxHeight = '100%';"));
+  assert.ok(html.includes("root.style.overflowY = 'auto';"));
+  assert.ok(html.includes('#stage-frame { touch-action: pan-x pan-y; }'));
+  assert.ok(html.includes('flex-shrink:0;display:flex;flex-direction:column;gap:16px;'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1);
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+});
+
+test('v2.50: resolveTextWrapConfig & resolveTextWrapClass handle wrap, break_all, nowrap, undefined, and container mode', () => {
+  const dflt = resolveTextWrapConfig(undefined);
+  assert.equal(dflt.mode, 'default');
+  assert.equal(dflt.isCustom, false);
+  assert.equal(dflt.cssProps.whiteSpace, undefined);
+  assert.equal(resolveTextWrapClass(undefined), 'truncate');
+  assert.equal(resolveTextWrapClass(undefined, 'whitespace-normal'), 'whitespace-normal');
+
+  const wrapLeaf = resolveTextWrapConfig('wrap');
+  assert.equal(wrapLeaf.mode, 'wrap');
+  assert.equal(wrapLeaf.isWrap, true);
+  assert.equal(wrapLeaf.cssProps.whiteSpace, 'normal');
+  assert.equal(wrapLeaf.cssProps.overflowWrap, 'break-word');
+  assert.equal(wrapLeaf.cssProps.wordBreak, 'normal');
+  assert.equal(wrapLeaf.inlineCssText, 'white-space:normal;overflow-wrap:break-word;word-break:normal;');
+  assert.equal(resolveTextWrapClass('wrap'), 'whitespace-normal break-words');
+
+  const breakAllLeaf = resolveTextWrapConfig('break_all');
+  assert.equal(breakAllLeaf.mode, 'break_all');
+  assert.equal(breakAllLeaf.isBreakAll, true);
+  assert.equal(breakAllLeaf.cssProps.whiteSpace, 'normal');
+  assert.equal(breakAllLeaf.cssProps.overflowWrap, 'anywhere');
+  assert.equal(breakAllLeaf.cssProps.wordBreak, 'break-word');
+  assert.equal(resolveTextWrapClass('break_all'), 'whitespace-normal break-all');
+
+  const nowrapLeaf = resolveTextWrapConfig('nowrap');
+  assert.equal(nowrapLeaf.mode, 'nowrap');
+  assert.equal(nowrapLeaf.isNoWrap, true);
+  assert.equal(nowrapLeaf.cssProps.whiteSpace, 'nowrap');
+  assert.equal(nowrapLeaf.cssProps.overflow, 'hidden');
+  assert.equal(nowrapLeaf.cssProps.textOverflow, 'ellipsis');
+  assert.equal(resolveTextWrapClass('nowrap'), 'truncate whitespace-nowrap');
+
+  const nowrapCont = resolveTextWrapConfig('nowrap', { isContainer: true });
+  assert.equal(nowrapCont.cssProps.whiteSpace, 'nowrap');
+  assert.equal(nowrapCont.cssProps.overflow, undefined);
+  assert.equal(nowrapCont.cssProps.textOverflow, undefined);
+
+  assert.equal(isContainerWidget('panel'), true);
+  assert.equal(isContainerWidget('vbox'), true);
+  assert.equal(isContainerWidget('hbox'), true);
+  assert.equal(isContainerWidget('grid'), true);
+  assert.equal(isContainerWidget('tabs'), true);
+  assert.equal(isContainerWidget('modal'), true);
+  assert.equal(isContainerWidget('scroll_box'), true);
+  assert.equal(isContainerWidget('banner'), true);
+  assert.equal(isContainerWidget('text'), false);
+  assert.equal(isContainerWidget('button'), false);
+});
+
+test('v2.50: generateStandaloneHtml emits valid JS and wires textWrap inheritance, button/stat wrapping, and AutoFit wrap handling', () => {
+  const proj = createDefaultProject();
+  proj.data.arrays.items = [
+    { id: 'it1', name: 'SuperLongUnbrokenItemTitleForWrapTesting', desc: 'Detailed multi-line description inside a panel' },
+  ];
+  const scene = proj.scenes[0];
+  scene.widgets.push({
+    id: 'panel_wrap_test',
+    type: 'panel',
+    name: 'Wrap Panel',
+    props: { textWrap: 'wrap', padding: 12 },
+    children: [
+      { id: 'txt_inherited', type: 'text', name: 'Inherited Text', props: { text: 'Inherited wrapped text inside panel' } },
+      { id: 'txt_break_all', type: 'text', name: 'Break All Text', props: { text: 'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW', textWrap: 'break_all' } },
+      { id: 'btn_wrap', type: 'button', name: 'Wrap Button', props: { label: 'Very Long Wrapped Button Label Inside Panel' } },
+      { id: 'stat_nowrap', type: 'stat_counter', name: 'Nowrap Stat', props: { fieldLabel: 'Score', valueExpr: '100', textWrap: 'nowrap' } },
+      {
+        id: 'dl_wrap',
+        type: 'data_list',
+        name: 'Wrapped List',
+        props: { dataSource: 'arrays.items', itemTitleKey: 'name', itemSubtitleKey: 'desc', itemLayout: 'card' },
+      },
+      {
+        id: 'dt_wrap',
+        type: 'data_table',
+        name: 'Wrapped Table',
+        props: {
+          dataSource: 'arrays.items',
+          tableColumns: [
+            { key: 'name', label: 'Name' },
+            { key: 'desc', label: 'Description' },
+          ],
+        },
+      },
+    ],
+  });
+
+  const html = generateStandaloneHtml(proj);
+  assert.ok(html.includes('function textWrapCss('));
+  assert.ok(html.includes('data-text-wrap='));
+  assert.ok(html.includes('data-autofit-wrapped'));
+  assert.ok(html.includes('[data-text-wrap="wrap"] .sc-wrap-text'));
+  assert.ok(html.includes('[data-text-wrap="break_all"] .sc-wrap-text'));
+  assert.ok(html.includes('[data-text-wrap="nowrap"] .sc-wrap-text'));
+
+  const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length >= 1);
+  assert.doesNotThrow(() => new Function(scriptMatches[scriptMatches.length - 1][1]));
+});
+
+test('v2.52: Variable-bound Data List Columns, separated Screen Resolution (540p-2K) vs Screen Scaling, HTML5 export parity & changelog', () => {
+  const entry252 = ENGINE_CHANGELOG.find((e) => e.version === '2.52.0');
+  assert.ok(entry252);
+  assert.ok(entry252.title.includes('Variable Data List Columns'));
+  assert.ok(entry252.titleId?.includes('Variable Column'));
+
+  // 1. Dynamic Card Columns validation, parsing & runtime variable resolution
+  assert.equal(isValidCardColumnsPreset(3), true);
+  assert.equal(isValidCardColumnsPreset('4'), true);
+  assert.equal(isValidCardColumnsPreset(7), false);
+  assert.equal(isValidCardColumnsPreset('{{variables.listCols}}'), false);
+
+  assert.equal(isDynamicCardColumnsExpr('{{variables.listCols}}'), true);
+  assert.equal(isDynamicCardColumnsExpr('variables.listCols'), true);
+  assert.equal(isDynamicCardColumnsExpr('3'), false);
+  assert.equal(isDynamicCardColumnsExpr(3), false);
+
+  assert.equal(parseColumnCountValue(3), 3);
+  assert.equal(parseColumnCountValue('4 Columns'), 4);
+  assert.equal(parseColumnCountValue('9'), 6);
+  assert.equal(parseColumnCountValue('0'), undefined);
+  assert.equal(parseColumnCountValue('abc'), undefined);
+
+  const project = createDefaultProject();
+  project.data.variables.listCols = 3;
+  const state = createInitialRuntimeState(project);
+  assert.equal(resolveDynamicCardColumns('{{variables.listCols}}', state, project), 3);
+  assert.equal(resolveDynamicCardColumns('variables.listCols', state, project), 3);
+  assert.equal(resolveDynamicCardColumnsFromData('{{variables.listCols}}', project.data), 3);
+
+  // When a Dropdown updates variables.listCols from 3 -> 1, resolveEffectiveListColumns tracks the live variable even with 'row' layout
+  assert.equal(resolveEffectiveListColumns('row', '{{variables.listCols}}', undefined, undefined, 6, false, 3), 3);
+  state.data.variables.listCols = '1 Column';
+  const updatedDynCols = resolveDynamicCardColumns('{{variables.listCols}}', state, project);
+  assert.equal(updatedDynCols, 1);
+  assert.equal(resolveEffectiveListColumns('card', '{{variables.listCols}}', undefined, undefined, 6, false, updatedDynCols), 1);
+  assert.equal(coerceWidgetPropOverride('itemColumns', '5'), 5);
+
+  // Event action set_widget_prop -> itemColumns supports variable template resolution
+  state.data.variables.chosenCols = 4;
+  const evState = executeEventActions(
+    [
+      {
+        id: 'act_cols',
+        type: 'set_widget_prop',
+        targetWidgetId: 'list_roster',
+        propName: 'itemColumns',
+        propValueExpr: '{{variables.chosenCols}}',
+      },
+    ],
+    state,
+    project,
+    [],
+  ).nextState;
+  assert.equal(evState.widgetOverrides['list_roster']?.itemColumns, 4);
+
+  // 2. Screen Resolution (540p, 720p, 1080p, 2K) is cleanly separated from Screen Scaling (Fit, Fill, Stretch, Exact Virtual Scale)
+  assert.deepEqual(
+    SCREEN_RESOLUTION_OPTIONS.map((o) => o.value),
+    ['960x540', '1280x720', '1920x1080', '2560x1440'],
+  );
+  assert.deepEqual(
+    SCREEN_SCALE_MODE_OPTIONS.map((o) => o.value),
+    ['fit', 'fill', 'stretch', 'scale'],
+  );
+
+  assert.equal(state.settings.resolution, '1280x720');
+  assert.equal(state.settings.screenScaleMode, 'fit');
+
+  const legProject = createDefaultProject();
+  legProject.defaultSettings.resolution = 'fill' as never;
+  legProject.exportPolish = { ...(legProject.exportPolish ?? { splashEnabled: false, aspectRatioMode: 'responsive' }), screenScaleMode: undefined };
+  assert.equal(resolveBaselineResolutionPreset(legProject), '1280x720');
+  assert.equal(resolveInitialScreenScaleMode(legProject), 'fill');
+
+  // Landscape preset + separated scaleMode
+  const cfg1080Fill = resolveGameStageConfig(project, '1920x1080', 'fill');
+  assert.equal(cfg1080Fill.width, 1920);
+  assert.equal(cfg1080Fill.height, 1080);
+  assert.equal(cfg1080Fill.scaleMode, 'fill');
+
+  const cfg2kScale = resolveGameStageConfig(project, '2560x1440', 'scale');
+  assert.equal(cfg2kScale.width, 2560);
+  assert.equal(cfg2kScale.height, 1440);
+  assert.equal(cfg2kScale.scaleMode, 'scale');
+
+  // Portrait preset swaps dimensions cleanly while preserving independent scaleMode
+  const portraitProject = createDefaultProject();
+  portraitProject.screenOrientation = 'portrait';
+  portraitProject.itchWidth = 540;
+  portraitProject.itchHeight = 960;
+  const port1080Stretch = resolveGameStageConfig(portraitProject, '1920x1080', 'stretch');
+  assert.equal(port1080Stretch.width, 1080);
+  assert.equal(port1080Stretch.height, 1920);
+  assert.equal(port1080Stretch.scaleMode, 'stretch');
+  assert.equal(port1080Stretch.isPortrait, true);
+
+  // 3. Standalone HTML5 export separates __a11y_res & __a11y_scale and supports dynamic itemColumns
+  project.scenes[0].widgets.push({
+    id: 'dl_dyn_cols',
+    type: 'data_list',
+    name: 'Dynamic Columns List',
+    props: {
+      dataSource: 'arrays.playerGroup',
+      itemLayout: 'card',
+      itemColumns: '{{variables.listCols}}',
+      itemTitleKey: 'name',
+    },
+  });
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("renderedSelectConfigs['__a11y_res']"));
+  assert.ok(html.includes("renderedSelectConfigs['__a11y_scale']"));
+  assert.ok(html.includes('data-sc-select-trigger="__a11y_scale"'));
+  assert.ok(html.includes('data-a11y-scale="1"'));
+  assert.ok(html.includes("['960x540','540p (960 × 540)']"));
+  assert.ok(html.includes("['960x540','540p (540 × 960)']"));
+  assert.ok(html.includes("['2560x1440','2K (2560 × 1440)']"));
+  assert.ok(html.includes("['2560x1440','2K (1440 × 2560)']"));
+  assert.ok(html.includes('function parseColCount('));
+  assert.ok(html.includes('function resolveCardColumns('));
+  assert.ok(html.includes('resolveListCols('));
+
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
+test('v2.53: Sticky On-Top widgets on scroll + Desktop UI & Font Zoom in Reading Controls & HTML5 export', () => {
+  assert.equal(ENGINE_VERSION, '2.53.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.49.0');
-  assert.ok(latestEn[0].title.includes('Scroll-Preserving File Upload'));
-  assert.ok(latestId[0].titleId?.includes('Perbaikan Scroll Melompat ke Bawah'));
+  assert.equal(latestEn[0].version, '2.53.0');
+  assert.ok(latestEn[0].title.includes('Sticky On-Top Widgets'));
+  assert.ok(latestId[0].titleId?.includes('On Top'));
+
+  // 1. Desktop UI & Font Zoom helpers stay isolated from mobile (return 1x on mobile) & clamp cleanly
+  assert.equal(resolveEffectiveDesktopUiZoom(true, '1.50'), 1);
+  assert.equal(resolveEffectiveDesktopUiZoom(false, undefined), 1);
+  assert.equal(resolveEffectiveDesktopUiZoom(false, '1'), 1);
+  assert.equal(resolveEffectiveDesktopUiZoom(false, '1.40'), 1.4);
+  assert.equal(resolveEffectiveDesktopUiZoom(false, '0.80'), 0.8);
+  assert.equal(resolveEffectiveDesktopUiZoom(false, '0.2'), 0.75);
+  assert.equal(resolveEffectiveDesktopUiZoom(false, '5.0'), 2.5);
+  assert.equal(resolveEffectiveMobileUiZoom(1920, false, '1.65'), 1);
+
+  const defDeskSlider = getDesktopUiScaleSliderState('1');
+  assert.equal(defDeskSlider.isDefault, true);
+  assert.equal(defDeskSlider.value, 1);
+  assert.equal(defDeskSlider.displayLabel, '1.00× (Default)');
+
+  const customDeskSlider = getDesktopUiScaleSliderState('1.35');
+  assert.equal(customDeskSlider.isDefault, false);
+  assert.equal(customDeskSlider.value, 1.35);
+  assert.equal(customDeskSlider.displayLabel, '1.35×');
+
+  // 2. Sticky widget style & offset helpers handle top, bottom, overrides, and exclude HBox / horizontal scroll
+  assert.equal(normalizeStickyOffsetPx(-10), 0);
+  assert.equal(normalizeStickyOffsetPx(12.6), 13);
+  assert.equal(normalizeStickyOffsetPx(999), 120);
+
+  assert.equal(resolveStickyWidgetStyle({ stickyPosition: 'none' }), undefined);
+  assert.deepEqual(resolveStickyWidgetStyle({ stickyPosition: 'top', stickyOffsetPx: 8 }), {
+    position: 'sticky',
+    top: '8px',
+    zIndex: 40,
+  });
+  assert.deepEqual(
+    resolveStickyWidgetStyle({ stickyPosition: 'top' }, { stickyPosition: 'bottom', stickyOffsetPx: 12 }),
+    { position: 'sticky', bottom: '12px', zIndex: 40 },
+  );
+  assert.equal(resolveStickyWidgetStyle({ stickyPosition: 'top' }, undefined, { inHbox: true }), undefined);
+  assert.equal(resolveStickyWidgetStyle({ stickyPosition: 'top' }, undefined, { horizontalScroll: true }), undefined);
+  assert.equal(resolveStickyWidgetCssText({ stickyPosition: 'top', stickyOffsetPx: 6 }), 'position:sticky;top:6px;z-index:40;');
+
+  // 3. Project exportPolish desktopUiScale seeds createInitialRuntimeState & HTML5 export
+  const project = createDefaultProject();
+  project.exportPolish = {
+    ...(project.exportPolish ?? { splashEnabled: false, aspectRatioMode: 'responsive' }),
+    desktopUiScale: '1.35',
+    mobileUiScale: '1.55',
+    screenScaleMode: 'fit',
+  };
+  const initState = createInitialRuntimeState(project);
+  assert.equal(initState.settings.desktopUiScale, '1.35');
+  assert.equal(initState.settings.mobileUiScale, '1.55');
+
+  project.scenes[0].widgets.unshift({
+    id: 'w_sticky_hud',
+    type: 'panel',
+    name: 'Sticky HUD Bar',
+    props: {
+      surface: 'white',
+      stickyPosition: 'top',
+      stickyOffsetPx: 6,
+    },
+    children: [],
+  });
+  project.scenes[0].widgets.push({
+    id: 'w_rc_test',
+    type: 'reading_controls',
+    name: 'Reading Settings',
+    props: {},
+  });
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('data-a11y-deskscale="1"'));
+  assert.ok(html.includes('data-a11y-mobscale="1"'));
+  assert.ok(html.includes('data-a11y-deskscale-reset="1"'));
+  assert.ok(html.includes('deskZoom'));
+  assert.ok(html.includes('data-desktop-zoom='));
+  assert.ok(html.includes('data-sticky-position="'));
+  assert.ok(html.includes('position:sticky;'));
+  assert.ok(html.includes('overflow:clip;'));
+
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
 
 
 

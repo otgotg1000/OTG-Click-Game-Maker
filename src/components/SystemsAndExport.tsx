@@ -44,6 +44,7 @@ import {
   formatMoney,
   formatRealLifeDate,
   getContrastTextColor,
+  getDesktopUiScaleSliderState,
   getGlassStageBackdrop,
   getGlassSurfaceCssProps,
   getMobileUiScaleSliderState,
@@ -51,7 +52,9 @@ import {
   isDarkGameTheme,
   isGlassTheme,
   isPresetThemeSaved,
+  resolveBaselineResolutionPreset,
   resolveGameStageConfig,
+  SCREEN_RESOLUTION_OPTIONS,
   togglePresetInGameThemes,
 } from '../engine/logic';
 import {
@@ -1307,6 +1310,72 @@ export function SystemsAndExport({
                   </>
                 );
               })()}
+
+              {(() => {
+                const deskState = getDesktopUiScaleSliderState(exportPolish.desktopUiScale);
+                return (
+                  <div className="pt-3 mt-1 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2.5" data-testid="desktop-ui-scale-panel">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          Desktop UI &amp; Font Zoom (Default Scale on PC / Web)
+                        </h4>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          Default zoom for panels, buttons, and text on desktop monitors (players can also adjust this inside Reading, Auto-Play &amp; Accessibility).
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          data-testid="systems-desktop-ui-scale-value"
+                          className="rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums"
+                        >
+                          {deskState.displayLabel}
+                        </span>
+                        {!deskState.isDefault && (
+                          <button
+                            type="button"
+                            data-testid="systems-desktop-ui-scale-reset"
+                            onClick={() => updateExportPolish({ desktopUiScale: '1' })}
+                            className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            Reset 1.00×
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
+                      <input
+                        id="systems-desktop-ui-scale-slider"
+                        data-testid="systems-desktop-ui-scale-slider"
+                        type="range"
+                        min={0.8}
+                        max={2.2}
+                        step={0.05}
+                        value={deskState.value}
+                        aria-label="Desktop UI and Font Zoom"
+                        onChange={(e) => {
+                          const nextVal = Number(e.target.value);
+                          const formatted =
+                            Number.isFinite(nextVal) && Math.abs(nextVal - 1) < 0.001
+                              ? '1'
+                              : Number.isFinite(nextVal)
+                                ? nextVal.toFixed(2)
+                                : '1';
+                          updateExportPolish({ desktopUiScale: formatted });
+                        }}
+                        className="w-full accent-blue-600 cursor-pointer"
+                      />
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span>0.80× (Compact)</span>
+                        <span>1.00× (Default)</span>
+                        <span>1.50×</span>
+                        <span>2.20× (Extra Large)</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -2458,7 +2527,8 @@ export function SystemsAndExport({
               </label>
               <select
                 id="def-res"
-                value={project.defaultSettings.resolution}
+                data-testid="def-res"
+                value={resolveBaselineResolutionPreset(project)}
                 onChange={(e) =>
                   onUpdateProject((p) => ({
                     ...p,
@@ -2467,11 +2537,15 @@ export function SystemsAndExport({
                 }
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
               >
-                <option value="fit">Fit Window</option>
-                <option value="1024x768">1024 × 768</option>
-                <option value="1280x720">1280 × 720</option>
-                <option value="1600x900">1600 × 900</option>
-                <option value="1920x1080">1920 × 1080</option>
+                {SCREEN_RESOLUTION_OPTIONS.map((opt) => {
+                  const isPort =
+                    project.screenOrientation === 'portrait' || project.exportPolish?.aspectRatioMode === '9:16';
+                  return (
+                    <option key={opt.value} value={opt.value}>
+                      {isPort ? opt.portraitLabel : opt.label}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>
