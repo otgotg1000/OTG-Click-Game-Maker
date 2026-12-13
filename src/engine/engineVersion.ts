@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.56.0';
-export const ENGINE_SHORT_VERSION = 'v2.56';
-export const ENGINE_RELEASE_SUMMARY = 'Topmost Dropdown Popups & Modals Inside Sidebar';
+export const ENGINE_VERSION = '2.57.0';
+export const ENGINE_SHORT_VERSION = 'v2.57';
+export const ENGINE_RELEASE_SUMMARY = 'Up to 9 Columns for Card Layout Style';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.57.0',
+    shortVersion: 'v2.57',
+    title: 'Up to 9 Columns for Card Layout Style',
+    titleId: 'Batas Maksimum 9 Kolom pada Card Layout Style',
+    highlights: [
+      'Expanded Card Layout Style Columns (1–9): raised the maximum column count from 6 to 9 across Data List, Item Grid, Event Sheet actions (Change Widget Property → itemColumns), variable-bound column selectors, Studio Playtest, and standalone HTML5 / itch.io exports.',
+    ],
+    highlightsId: [
+      'Batas Kolom Card Layout Style Diperluas (1–9): batas maksimum jumlah kolom kini naik dari 6 menjadi 9 pada Data List, Item Grid, aksi Event Sheet (Change Widget Property → itemColumns), binding variabel kolom (Dropdown), Playtest Studio, serta hasil ekspor HTML5 / itch.io.',
+    ],
+  },
   {
     version: '2.56.0',
     shortVersion: 'v2.56',

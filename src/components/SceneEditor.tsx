@@ -1185,8 +1185,8 @@ export function SceneEditor({
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
         const rawGridCols = p.itemColumns ?? p.columns;
         const gridCols =
-          resolveDynamicCardColumnsFromData(rawGridCols, project.data, 6) ??
-          parseColumnCountValue(rawGridCols, 6) ??
+          resolveDynamicCardColumnsFromData(rawGridCols, project.data, 9) ??
+          parseColumnCountValue(rawGridCols, 9) ??
           4;
         const sampleRows = limitedPreviewRows.slice(0, isPortraitCard || isPhotoBars ? Math.max(gridCols, 3) : 3);
         const gDims = getImageDisplayDimensions(
@@ -1886,14 +1886,14 @@ export function SceneEditor({
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
         const rawBaseListCols = p.itemColumns ?? p.columns;
         const resolvedDynListCols = isDynamicCardColumnsExpr(rawBaseListCols)
-          ? resolveDynamicCardColumnsFromData(rawBaseListCols, project.data, 6)
+          ? resolveDynamicCardColumnsFromData(rawBaseListCols, project.data, 9)
           : undefined;
         const listCols = resolveEffectiveListColumns(
           effectiveListLayout,
-          parseColumnCountValue(rawBaseListCols, 6),
+          parseColumnCountValue(rawBaseListCols, 9),
           undefined,
           undefined,
-          6,
+          9,
           isDynamicCardLayoutExpr(p.itemLayout),
           resolvedDynListCols,
         );
@@ -9169,7 +9169,7 @@ export function SceneEditor({
                                         <select
                                           id="insp-grid-cols"
                                           data-testid="insp-grid-cols"
-                                          value={parseColumnCountValue(rawCols, 6) ?? 4}
+                                          value={parseColumnCountValue(rawCols, 9) ?? 4}
                                           onChange={(e) => {
                                             if (e.target.value === '__custom_var__') {
                                               updateSelectedWidget((w) => ({
@@ -9185,7 +9185,7 @@ export function SceneEditor({
                                           }}
                                           className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
                                         >
-                                          {[1, 2, 3, 4, 5, 6].map((c) => (
+                                          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((c) => (
                                             <option key={c} value={c}>
                                               {c} {c === 1 ? 'Column' : 'Columns'}
                                             </option>
@@ -9194,7 +9194,7 @@ export function SceneEditor({
                                         </select>
                                       );
                                     }
-                                    const resolvedCols = resolveDynamicCardColumnsFromData(rawCols, project.data, 6);
+                                    const resolvedCols = resolveDynamicCardColumnsFromData(rawCols, project.data, 9);
                                     return (
                                       <div className="space-y-1">
                                         <div className="flex items-center gap-1">
@@ -9231,7 +9231,7 @@ export function SceneEditor({
                                           <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
                                             {resolvedCols ?? 'auto'}
                                           </span>{' '}
-                                          · Valid: 1–6
+                                          · Valid: 1–9
                                         </p>
                                       </div>
                                     );
@@ -9737,7 +9737,7 @@ export function SceneEditor({
                                               | 'wide_photo_bars'
                                               | 'tall_poster_bars';
                                             updateSelectedWidget((w) => {
-                                              const curCols = parseColumnCountValue(w.props.itemColumns, 6);
+                                              const curCols = parseColumnCountValue(w.props.itemColumns, 9);
                                               const keepDynCols = isDynamicCardColumnsExpr(w.props.itemColumns);
                                               return {
                                                 ...w,
@@ -10229,14 +10229,14 @@ export function SceneEditor({
                                   'row',
                                 );
                                 const resolvedColsPreview = isDynCols
-                                  ? resolveDynamicCardColumnsFromData(rawCols, project.data, 6)
+                                  ? resolveDynamicCardColumnsFromData(rawCols, project.data, 9)
                                   : undefined;
                                 const effectiveColsValue = resolveEffectiveListColumns(
                                   resolvedLayout,
-                                  parseColumnCountValue(rawCols, 6),
+                                  parseColumnCountValue(rawCols, 9),
                                   undefined,
                                   undefined,
-                                  6,
+                                  9,
                                   isDynamicCardLayoutExpr(selectedWidget.props.itemLayout),
                                   resolvedColsPreview,
                                 );
@@ -10304,12 +10304,11 @@ export function SceneEditor({
                                       }}
                                       className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
                                     >
-                                      <option value={1}>1</option>
-                                      <option value={2}>2</option>
-                                      <option value={3}>3</option>
-                                      <option value={4}>4</option>
-                                      <option value={5}>5</option>
-                                      <option value={6}>6</option>
+                                      {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((c) => (
+                                        <option key={c} value={c}>
+                                          {c}
+                                        </option>
+                                      ))}
                                       <option value="__custom_var__">Use Variable / Write Expression…</option>
                                     </select>
                                   ) : (
@@ -10348,7 +10347,7 @@ export function SceneEditor({
                                         <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
                                           {resolvedColsPreview ?? effectiveColsValue}
                                         </span>{' '}
-                                        · Bind a Dropdown to this variable (1–6) to let players switch columns live.
+                                        · Bind a Dropdown to this variable (1–9) to let players switch columns live.
                                       </p>
                                     </div>
                                   )}

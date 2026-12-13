@@ -1645,8 +1645,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     if (widget.type === 'grid') {
       const cols =
-        parseColumnCountValue(p.columns, 6) ??
-        resolveDynamicCardColumns(p.itemColumns, state, project, 6) ??
+        parseColumnCountValue(p.columns, 9) ??
+        resolveDynamicCardColumns(p.itemColumns, state, project, 9) ??
         2;
       return (
         <div
@@ -2988,8 +2988,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const effectiveGridLayout = resolveDynamicCardLayout(p.itemLayout, state, project, 'card');
       const rawGridCols = p.itemColumns ?? p.columns;
       const cols =
-        resolveDynamicCardColumns(rawGridCols, state, project, 6) ??
-        parseColumnCountValue(rawGridCols, 6) ??
+        resolveDynamicCardColumns(rawGridCols, state, project, 9) ??
+        parseColumnCountValue(rawGridCols, 9) ??
         4;
       const isPortraitCard = effectiveGridLayout === 'portrait_card';
       const isWidePhotoBars = effectiveGridLayout === 'wide_photo_bars';
@@ -3401,14 +3401,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const isCompact = effectiveListLayout === 'compact';
       const rawBaseListCols = widget.props.itemColumns ?? widget.props.columns;
       const resolvedDynListCols = isDynamicCardColumnsExpr(rawBaseListCols)
-        ? resolveDynamicCardColumns(rawBaseListCols, state, project, 6)
+        ? resolveDynamicCardColumns(rawBaseListCols, state, project, 9)
         : undefined;
       const cols = resolveEffectiveListColumns(
         effectiveListLayout,
-        parseColumnCountValue(rawBaseListCols, 6),
+        parseColumnCountValue(rawBaseListCols, 9),
         override.itemLayout,
         override.itemColumns,
-        6,
+        9,
         isDynamicCardLayoutExpr(widget.props.itemLayout),
         resolvedDynListCols,
       );

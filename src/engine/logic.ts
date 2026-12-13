@@ -1839,6 +1839,8 @@ export function resolveDynamicCardLayoutFromData(
   return normalizeCardLayoutValue(resolved, fallback);
 }
 
+export const MAX_CARD_COLUMNS = 9;
+
 export function coerceWidgetPropOverride(
   propName: NonNullable<EventAction['propName']>,
   rawValue: string,
@@ -1847,7 +1849,7 @@ export function coerceWidgetPropOverride(
     return rawValue !== 'false' && rawValue !== '0';
   }
   if (propName === 'itemColumns') {
-    return parseColumnCountValue(rawValue, 6) ?? 2;
+    return parseColumnCountValue(rawValue, MAX_CARD_COLUMNS) ?? 2;
   }
   if (propName === 'itemLayout') {
     const trimmed = rawValue.trim();
@@ -1862,10 +1864,10 @@ export function coerceWidgetPropOverride(
 
 export function isValidCardColumnsPreset(value: number | string | undefined | null): boolean {
   if (typeof value === 'number') {
-    return Number.isFinite(value) && Number.isInteger(value) && value >= 1 && value <= 6;
+    return Number.isFinite(value) && Number.isInteger(value) && value >= 1 && value <= MAX_CARD_COLUMNS;
   }
   const trimmed = String(value ?? '').trim();
-  return /^[1-6]$/.test(trimmed);
+  return /^[1-9]$/.test(trimmed);
 }
 
 export function isDynamicCardColumnsExpr(rawItemColumns: number | string | undefined | null): boolean {
@@ -1873,7 +1875,7 @@ export function isDynamicCardColumnsExpr(rawItemColumns: number | string | undef
     return false;
   }
   const raw = String(rawItemColumns).trim();
-  if (!raw || /^[1-6]$/.test(raw)) return false;
+  if (!raw || /^[1-9]$/.test(raw)) return false;
   return (
     raw.includes('{{') ||
     raw.startsWith('variables.') ||
@@ -1884,7 +1886,7 @@ export function isDynamicCardColumnsExpr(rawItemColumns: number | string | undef
   );
 }
 
-export function parseColumnCountValue(rawValue: unknown, maxCols = 6): number | undefined {
+export function parseColumnCountValue(rawValue: unknown, maxCols = MAX_CARD_COLUMNS): number | undefined {
   if (rawValue === undefined || rawValue === null) return undefined;
   if (typeof rawValue === 'number') {
     if (!Number.isFinite(rawValue) || rawValue <= 0) return undefined;
@@ -1910,7 +1912,7 @@ export function resolveDynamicCardColumns(
   rawItemColumns: number | string | undefined,
   state: GameRuntimeState,
   project: GameProject,
-  maxCols = 6,
+  maxCols = MAX_CARD_COLUMNS,
 ): number | undefined {
   if (rawItemColumns === undefined || rawItemColumns === null || rawItemColumns === '') return undefined;
   if (typeof rawItemColumns === 'number') return parseColumnCountValue(rawItemColumns, maxCols);
@@ -1933,7 +1935,7 @@ export function resolveDynamicCardColumns(
 export function resolveDynamicCardColumnsFromData(
   rawItemColumns: number | string | undefined,
   data: GameProject['data'] | undefined,
-  maxCols = 6,
+  maxCols = MAX_CARD_COLUMNS,
 ): number | undefined {
   if (rawItemColumns === undefined || rawItemColumns === null || rawItemColumns === '') return undefined;
   if (typeof rawItemColumns === 'number') return parseColumnCountValue(rawItemColumns, maxCols);
@@ -1948,7 +1950,7 @@ export function resolveEffectiveListColumns(
   baseColumns: number | string | undefined,
   overrideLayout: unknown,
   overrideColumns: unknown,
-  maxCols = 6,
+  maxCols = MAX_CARD_COLUMNS,
   isDynamicLayout = false,
   resolvedDynamicBaseColumns?: number,
 ): number {
@@ -6516,7 +6518,7 @@ export function getDataListAlignLayout(
 ): DataListAlignLayoutResult {
   const resolvedAlign: 'left' | 'center' | 'right' =
     align === 'center' || align === 'right' ? align : 'left';
-  const safeCols = Math.max(1, Math.min(6, Math.round(cols || 1)));
+  const safeCols = Math.max(1, Math.min(MAX_CARD_COLUMNS, Math.round(cols || 1)));
   const safeGap = Math.max(0, Math.round(gapPx || 16));
 
   if (resolvedAlign === 'left' || safeCols <= 1) {

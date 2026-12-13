@@ -403,7 +403,7 @@ ${
   }
 
   function listAlignCss(cols, gapPx, align) {
-    const safeCols = Math.max(1, Math.min(6, Number(cols) || 1));
+    const safeCols = Math.max(1, Math.min(9, Number(cols) || 1));
     const safeAlign = align === 'center' || align === 'right' ? align : 'left';
     if (safeAlign === 'left') {
       return {
@@ -1810,22 +1810,22 @@ ${
     return VALID_CARD_LAYOUTS[val.toLowerCase()] || fb;
   }
   function parseColCount(v) {
-    if (typeof v === 'number') return (Number.isFinite(v) && v > 0) ? Math.max(1, Math.min(6, Math.round(v))) : null;
+    if (typeof v === 'number') return (Number.isFinite(v) && v > 0) ? Math.max(1, Math.min(9, Math.round(v))) : null;
     const s = String(v == null ? '' : v).trim();
     if (!s) return null;
     const direct = Number(s);
-    if (Number.isFinite(direct) && direct > 0) return Math.max(1, Math.min(6, Math.round(direct)));
+    if (Number.isFinite(direct) && direct > 0) return Math.max(1, Math.min(9, Math.round(direct)));
     const m = /^(\\d+)/.exec(s);
     if (m) {
       const n = Number(m[1]);
-      if (Number.isFinite(n) && n > 0) return Math.max(1, Math.min(6, Math.round(n)));
+      if (Number.isFinite(n) && n > 0) return Math.max(1, Math.min(9, Math.round(n)));
     }
     return null;
   }
   function isDynColsExpr(rawCols) {
     if (rawCols == null || typeof rawCols === 'number') return false;
     const s = String(rawCols).trim();
-    if (!s || /^[1-6]$/.test(s)) return false;
+    if (!s || /^[1-9]$/.test(s)) return false;
     return s.includes('{{') || s.startsWith('variables.') || s.startsWith('dictionaries.') || s.startsWith('settings.') || s.startsWith('lookup:') || s.startsWith('@');
   }
   function resolveCardColumns(rawCols) {
@@ -1962,7 +1962,7 @@ ${
       return '<div class="'+anim+'"'+twAttr+' style="width:100%;min-width:0;max-width:100%;display:flex;flex-direction:row;flex-wrap:'+(p.wrap===false?'nowrap':'wrap')+';gap:'+(p.gap||12)+'px;padding:'+(p.padding||0)+'px;align-items:'+(p.align||'center')+';justify-content:'+hJust+';'+containerUnderlayCss(p,'transparent')+cs+'">'+hChildrenHtml+'</div>';
     }
     if (w.type === 'grid') {
-      const gCols = Math.max(1, Math.min(6, Number(p.columns || p.itemColumns) || 2));
+      const gCols = Math.max(1, Math.min(9, Number(p.columns || p.itemColumns) || 2));
       return '<div class="'+anim+'"'+twAttr+' style="width:100%;min-width:0;max-width:100%;display:grid;grid-template-columns:repeat('+gCols+',minmax(0,1fr));gap:'+(p.gap||16)+'px;padding:'+(p.padding||0)+'px;'+containerUnderlayCss(p,'transparent')+cs+'">'+childrenHtml+'</div>';
     }
     if (w.type === 'panel') {
@@ -2507,7 +2507,7 @@ ${
         return Math.max(minC, Math.min(maxC, baseC || fallbackDef));
       };
       if (isPhotoBars) {
-        const cols = resolveListCols(4, 1, 6);
+        const cols = resolveListCols(4, 1, 9);
         const alignCfg = listAlignCss(cols, 18, p.dataListAlign);
         const asp = isTallBars ? '5/9' : '16/9';
         const pRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '16px');
@@ -2532,7 +2532,7 @@ ${
           }).join('')+'</div>';
       }
       if (isPC) {
-        const cols = resolveListCols(4, 1, 6);
+        const cols = resolveListCols(4, 1, 9);
         const alignCfg = listAlignCss(cols, 16, p.dataListAlign);
         const asp = p.imageOrientation === 'landscape' ? '16/9' : p.imageOrientation === 'square' ? '1/1' : '3/4';
         const pcAlign = p.textAlign === 'center' ? 'center' : p.textAlign === 'right' ? 'right' : 'left';
@@ -2594,7 +2594,7 @@ ${
         return '<span style="display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:'+(small?'1px 6px':'2px 8px')+';border-radius:6px;border:1px solid var(--sc-border,#cbd5e1);background:rgba(128,128,128,0.08);font-size:'+(small?'10px':'11px')+';"><span style="opacity:0.65;flex-shrink:0;">'+esc(d.label)+':</span><strong style="'+twCss+'">'+esc(txt)+'</strong></span>';
       }).join('')+'</div>' : '';
       if (dataListLayout === 'profile_grid') {
-        const pCols = resolveListCols(2, 1, 6);
+        const pCols = resolveListCols(2, 1, 9);
         const alignCfg = listAlignCss(pCols, 16, p.dataListAlign);
         const isPillCard = p.itemRowShape === 'pill';
         const cardRad = isPillCard ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
@@ -2621,7 +2621,7 @@ ${
           }).join('')+'</div>';
       }
       if (dataListLayout === 'gradient_row') {
-        const gCols = resolveListCols(1, 1, 6);
+        const gCols = resolveListCols(1, 1, 9);
         const alignCfg = listAlignCss(gCols, 12, p.dataListAlign);
         const isPillBan = p.itemRowShape === 'pill';
         const banRad = isPillBan ? '28px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : THEME_RADIUS);
@@ -2649,7 +2649,7 @@ ${
           }).join('')+'</div>';
       }
       if (dataListLayout === 'card') {
-        const cCols = resolveListCols(2, 1, 6);
+        const cCols = resolveListCols(2, 1, 9);
         const alignCfg = listAlignCss(cCols, 14, p.dataListAlign);
         const cH = typeof p.imageHeight === 'number' && p.imageHeight > 0 ? Math.round(p.imageHeight) : 120;
         const isPillCard = p.itemRowShape === 'pill';
@@ -2673,7 +2673,7 @@ ${
           }).join('')+'</div>';
       }
       if (dataListLayout === 'compact') {
-        const cmpCols = resolveListCols(1, 1, 6);
+        const cmpCols = resolveListCols(1, 1, 9);
         const alignCfg = listAlignCss(cmpCols, 6, p.dataListAlign);
         const isPillCmp = p.itemRowShape === 'pill';
         const cmpRad = isPillCmp ? '9999px' : p.itemRowShape === 'rounded' ? '20px' : p.itemRowShape === 'square' ? '4px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '8px');
@@ -2692,7 +2692,7 @@ ${
               '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">'+(metaTxt ? '<span style="font-size:11px;font-weight:600;color:'+THEME.accentColor+';'+twCss+'">'+esc(metaTxt)+'</span>' : '')+(p.itemActionLabel !== '' ? '<span class="btn btn-secondary" style="padding:'+(isPillCmp?'3px 12px':'3px 8px')+';font-size:11px;border-radius:'+(isPillCmp?'9999px':'6px')+';"><span style="'+twCss+'">'+esc(p.itemActionLabel||'Select')+'</span></span>' : '')+'</div></button>';
           }).join('')+'</div>';
       }
-      const rCols = resolveListCols(1, 1, 6);
+      const rCols = resolveListCols(1, 1, 9);
       const rAlignCfg = listAlignCss(rCols, 10, p.dataListAlign);
       const lOri = p.imageOrientation || 'square';
       const lHasW = typeof p.imageWidth === 'number' && p.imageWidth > 0;

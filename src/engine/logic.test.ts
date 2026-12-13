@@ -2372,10 +2372,10 @@ test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card G
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'tall_poster_bars'));
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'profile_grid'));
 
-  // Coercion handles itemLayout, itemColumns (clamped 1..6), and visible
+  // Coercion handles itemLayout, itemColumns (clamped 1..9), and visible
   assert.equal(coerceWidgetPropOverride('itemLayout', '  tall_poster_bars  '), 'tall_poster_bars');
   assert.equal(coerceWidgetPropOverride('itemColumns', '3'), 3);
-  assert.equal(coerceWidgetPropOverride('itemColumns', '99'), 6);
+  assert.equal(coerceWidgetPropOverride('itemColumns', '99'), 9);
   assert.equal(coerceWidgetPropOverride('itemColumns', '0'), 2);
   assert.equal(coerceWidgetPropOverride('visible', 'false'), false);
   assert.equal(coerceWidgetPropOverride('visible', 'true'), true);
@@ -5500,17 +5500,21 @@ test('v2.52: Variable-bound Data List Columns, separated Screen Resolution (540p
   // 1. Dynamic Card Columns validation, parsing & runtime variable resolution
   assert.equal(isValidCardColumnsPreset(3), true);
   assert.equal(isValidCardColumnsPreset('4'), true);
-  assert.equal(isValidCardColumnsPreset(7), false);
+  assert.equal(isValidCardColumnsPreset(7), true);
+  assert.equal(isValidCardColumnsPreset('9'), true);
+  assert.equal(isValidCardColumnsPreset(10), false);
   assert.equal(isValidCardColumnsPreset('{{variables.listCols}}'), false);
 
   assert.equal(isDynamicCardColumnsExpr('{{variables.listCols}}'), true);
   assert.equal(isDynamicCardColumnsExpr('variables.listCols'), true);
   assert.equal(isDynamicCardColumnsExpr('3'), false);
+  assert.equal(isDynamicCardColumnsExpr('9'), false);
   assert.equal(isDynamicCardColumnsExpr(3), false);
 
   assert.equal(parseColumnCountValue(3), 3);
   assert.equal(parseColumnCountValue('4 Columns'), 4);
-  assert.equal(parseColumnCountValue('9'), 6);
+  assert.equal(parseColumnCountValue('9'), 9);
+  assert.equal(parseColumnCountValue('12'), 9);
   assert.equal(parseColumnCountValue('0'), undefined);
   assert.equal(parseColumnCountValue('abc'), undefined);
 
@@ -5708,19 +5712,30 @@ test('v2.53: Sticky On-Top widgets on scroll + Desktop UI & Font Zoom in Reading
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
 
-test('v2.54–v2.56: Slide-Out Sidebar Drawer widget, stage-contained anchor, topmost Dropdown popup z-index, Event Sheet actions, and HTML5 export', () => {
-  assert.equal(ENGINE_VERSION, '2.56.0');
+test('v2.54–v2.57: Slide-Out Sidebar Drawer, topmost Dropdown popup z-index, and 9-column Card Layout Style across helpers, events, and HTML5 export', () => {
+  assert.equal(ENGINE_VERSION, '2.57.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.56.0');
-  assert.ok(latestEn[0].title.includes('Dropdown'));
-  assert.ok(latestId[0].titleId?.includes('Dropdown'));
-  assert.equal(latestEn[1].version, '2.55.0');
-  assert.ok(latestEn[1].title.includes('Sidebar'));
-  assert.ok(latestId[1].titleId?.includes('Sidebar'));
-  assert.equal(latestEn[2].version, '2.54.0');
+  assert.equal(latestEn[0].version, '2.57.0');
+  assert.ok(latestEn[0].title.includes('9 Columns'));
+  assert.ok(latestId[0].titleId?.includes('9 Kolom'));
+  assert.equal(latestEn[1].version, '2.56.0');
+  assert.ok(latestEn[1].title.includes('Dropdown'));
+  assert.ok(latestId[1].titleId?.includes('Dropdown'));
+  assert.equal(latestEn[2].version, '2.55.0');
   assert.ok(latestEn[2].title.includes('Sidebar'));
   assert.ok(latestId[2].titleId?.includes('Sidebar'));
+
+  // v2.57: 7–9 columns across pure helpers, alignment layout, and widget prop overrides
+  assert.equal(coerceWidgetPropOverride('itemColumns', '7'), 7);
+  assert.equal(coerceWidgetPropOverride('itemColumns', '9'), 9);
+  assert.equal(coerceWidgetPropOverride('itemColumns', '15'), 9);
+  assert.equal(resolveEffectiveListColumns('portrait_card', 9, undefined, undefined), 9);
+  assert.equal(resolveEffectiveListColumns('card', 4, undefined, '8'), 8);
+  const align9 = getDataListAlignLayout(9, 12, 'left');
+  assert.equal(align9.containerStyle.gridTemplateColumns, 'repeat(9, minmax(0, 1fr))');
+  const align9Center = getDataListAlignLayout(9, 12, 'center');
+  assert.equal(align9Center.itemStyle.maxWidth, 'calc((100% - 96px) / 9)');
 
   // 1. Container registration & catalog template
   assert.equal(isContainerWidget('sidebar'), true);
@@ -5842,6 +5857,10 @@ test('v2.54–v2.56: Slide-Out Sidebar Drawer widget, stage-contained anchor, to
   assert.ok(html.includes("a.type === 'open_sidebar'"));
   assert.ok(html.includes("a.type === 'close_sidebar'"));
   assert.ok(html.includes("a.type === 'toggle_sidebar'"));
+
+  assert.ok(html.includes('resolveListCols(4, 1, 9)'));
+  assert.ok(html.includes('Math.min(9, Number(cols) || 1)'));
+  assert.ok(html.includes('/^[1-9]$/'));
 
   const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(htmlScripts.length >= 1);

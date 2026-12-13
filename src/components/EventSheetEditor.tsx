@@ -1568,7 +1568,7 @@ export function EventSheetEditor({
                       <option value="label">button label</option>
                       <option value="imageUrl">imageUrl (photo)</option>
                       <option value="itemLayout">Card Layout Style (Data List / Grid)</option>
-                      <option value="itemColumns">Card Grid Columns (1–6)</option>
+                      <option value="itemColumns">Card Grid Columns (1–9)</option>
                       <option value="itemImageKey">Card Image Field (Image Key)</option>
                       <option value="visible">visible (true/false)</option>
                       <option value="bgColor">base color (#hex)</option>
@@ -1647,7 +1647,7 @@ export function EventSheetEditor({
                     ) : act.propName === 'itemColumns' ? (
                       (() => {
                         const curColExpr = String(act.propValueExpr ?? '');
-                        const isPresetCol = ['1', '2', '3', '4', '5', '6'].includes(curColExpr);
+                        const isPresetCol = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(curColExpr);
                         return isPresetCol ? (
                           <div className="flex items-center gap-1 min-w-0">
                             <select
@@ -1669,6 +1669,9 @@ export function EventSheetEditor({
                               <option value="4">4 Columns</option>
                               <option value="5">5 Columns</option>
                               <option value="6">6 Columns</option>
+                              <option value="7">7 Columns</option>
+                              <option value="8">8 Columns</option>
+                              <option value="9">9 Columns</option>
                               <option value="__custom_var__">Use Variable / Expression…</option>
                             </select>
                             <InsertVariableButton
