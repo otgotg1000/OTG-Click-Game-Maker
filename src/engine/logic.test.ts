@@ -6296,16 +6296,14 @@ test('v2.63: Permanent Lora font on Vertical Typography Poster, borderless Gradi
 });
 
 test('v2.64: Borderless Horizontal Row, Portrait Card, Square Grid, and Card Grid across standalone HTML5 export & changelog', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.64.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.64.0');
-  assert.ok(latestEn[0].title.includes('Horizontal Row'));
-  assert.ok(latestEn[0].title.includes('Portrait Card'));
-  assert.ok(latestEn[0].title.includes('Square Grid'));
-  assert.ok(latestEn[0].title.includes('Card Grid'));
-  assert.ok((latestId[0].titleId ?? '').includes('Tanpa Border'));
+  // 1. Bilingual changelog entry for v2.64
+  const v264Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.64.0');
+  assert.ok(v264Entry);
+  assert.ok(v264Entry.title.includes('Horizontal Row'));
+  assert.ok(v264Entry.title.includes('Portrait Card'));
+  assert.ok(v264Entry.title.includes('Square Grid'));
+  assert.ok(v264Entry.title.includes('Card Grid'));
+  assert.ok((v264Entry.titleId ?? '').includes('Tanpa Border'));
 
   // 2. Standalone HTML5 export emits border: none on CSS rules and inline styles for row, portrait_card, profile_grid, and card
   const project = createDefaultProject();
@@ -6320,4 +6318,28 @@ test('v2.64: Borderless Horizontal Row, Portrait Card, Square Grid, and Card Gri
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.65: Borderless photo thumbnails on Horizontal Row, Square Grid, and Card Grid + Portrait Card slot remap & Badge-matched bottom typography', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.65.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.65.0');
+  assert.ok(latestEn[0].title.includes('Portrait Card'));
+  assert.ok((latestId[0].titleId ?? '').includes('Thumbnail Kartu Tanpa Border'));
+
+  // 2. Standalone HTML5 export removes profile_grid avatar border, sets border:none on card/row thumbnails, and remaps Portrait Card slots
+  const project = createDefaultProject();
+  const html = generateStandaloneHtml(project);
+  assert.equal(html.includes('border:2px solid var(--sc-border,rgba(148,163,184,0.35))'), false);
+  assert.ok(html.includes('width:56px;height:56px;border-radius:9999px;overflow:hidden;border:none;flex-shrink:0;'));
+  assert.ok(html.includes("width:100%;height:'+cH+'px;border:none;border-radius:'+cRad+';overflow:hidden;"));
+  assert.ok(html.includes("width:'+lW+'px;height:'+lH+'px;border:none;border-radius:'+lRad+';overflow:hidden;flex-shrink:0;"));
+  assert.ok(html.includes("portrait-card-badge sc-wrap-text\" style=\"background:color-mix(in srgb,'+THEME.accentColor+' 18%,transparent);color:'+THEME.accentColor+';\">'+title+'</span>"));
+  assert.ok(html.includes("font-family:monospace;font-size:calc(10px * var(--sc-font-scale, 1));font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:'+THEME.accentColor+';line-height:1.35;overflow:hidden;\"><span class=\"sc-autofit-inner\" style=\"display:inline-block;white-space:nowrap;\">'+badge+'</span>"));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 

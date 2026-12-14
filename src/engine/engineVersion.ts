@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.64.0';
-export const ENGINE_SHORT_VERSION = 'v2.64';
-export const ENGINE_RELEASE_SUMMARY = 'Borderless Horizontal Row, Portrait Card, Square Grid & Card Grid';
+export const ENGINE_VERSION = '2.65.0';
+export const ENGINE_SHORT_VERSION = 'v2.65';
+export const ENGINE_RELEASE_SUMMARY = 'Borderless Card Thumbnails & Portrait Card Slot Swap';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.65.0',
+    shortVersion: 'v2.65',
+    title: 'Borderless Card Thumbnails & Portrait Card Slot Swap',
+    titleId: 'Thumbnail Kartu Tanpa Border & Penyesuaian Slot Portrait Card',
+    highlights: [
+      'Borderless Photo Thumbnails: removed photo thumbnail borders on Horizontal Row, Square Grid, and Card Grid across Studio preview, Playtest runtime, and standalone HTML5 / itch.io exports.',
+      'Portrait Card Field Remap & Typography: the top Badge / Tag pill now displays the item Name, the middle Name slot displays the Subtitle, and the bottom Subtitle slot displays the Badge / Tag using the same accent color, size, and monospace font as the Badge.',
+    ],
+    highlightsId: [
+      'Thumbnail Foto Tanpa Border: menghilangkan garis border pada thumbnail foto di Horizontal Row, Square Grid, dan Card Grid pada Studio, Playtest, dan ekspor HTML5 / itch.io.',
+      'Pembaruan Slot & Font Portrait Card: bagian Badge / Tag kini menampilkan Nama, bagian Nama menampilkan Subtitle, dan bagian Subtitle menampilkan Badge / Tag dengan warna, ukuran, dan tipe font yang disamakan dengan Badge.',
+    ],
+  },
   {
     version: '2.64.0',
     shortVersion: 'v2.64',

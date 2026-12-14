@@ -3352,37 +3352,41 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     )}
                   </div>
                   <div className={`p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
-                    {(badge || metaText) && (
+                    {(title || metaText) && (
                       <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
-                        {badge && (
+                        {title && (
                           <span
+                            data-testid="portrait-card-badge-slot"
                             className={`px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}
                             style={{
                               backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
                               color: theme.accentColor,
                             }}
                           >
-                            {badge}
+                            {title}
                           </span>
                         )}
                         {metaText && <span className={`opacity-65 tabular-nums max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{metaText}</span>}
                       </div>
                     )}
-                    <AutoFitCardText
-                      text={title}
-                      maxPx={16}
-                      minPx={9.5}
-                      textWrap={effectiveTextWrap}
-                      className="w-full font-bold leading-snug"
-                    />
                     {subtitle && (
                       <AutoFitCardText
-                        as="p"
                         text={subtitle}
-                        maxPx={12}
-                        minPx={8.5}
+                        maxPx={16}
+                        minPx={9.5}
                         textWrap={effectiveTextWrap}
-                        className="w-full opacity-70 leading-relaxed"
+                        className="w-full font-bold leading-snug"
+                      />
+                    )}
+                    {badge && (
+                      <AutoFitCardText
+                        as="p"
+                        text={badge}
+                        maxPx={10}
+                        minPx={8}
+                        textWrap={effectiveTextWrap}
+                        style={{ color: theme.accentColor }}
+                        className="w-full font-mono font-bold uppercase tracking-wider leading-snug"
                       />
                     )}
                     {p.itemActionLabel !== '' && (
@@ -3467,7 +3471,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         maxWidth: '100%',
                         borderRadius: gRadius,
                       }}
-                      className="overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                      className="overflow-hidden border-0 bg-slate-100 dark:bg-slate-800 shrink-0"
                     >
                       {imgSrc ? (
                         <SafeImage
@@ -4099,37 +4103,41 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     )}
                   </div>
                   <div className={`p-4 flex flex-col flex-1 gap-2 min-w-0 w-full break-words ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
-                    {(badgeText || metaText) && (
+                    {(title || metaText) && (
                       <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
-                        {badgeText && (
+                        {title && (
                           <span
+                            data-testid="portrait-card-badge-slot"
                             className={`px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}
                             style={{
                               backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
                               color: theme.accentColor,
                             }}
                           >
-                            {badgeText}
+                            {title}
                           </span>
                         )}
                         {metaText && <span className={`opacity-65 tabular-nums max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{metaText}</span>}
                       </div>
                     )}
-                    <AutoFitCardText
-                      text={title}
-                      maxPx={16}
-                      minPx={9.5}
-                      textWrap={effectiveTextWrap}
-                      className="w-full font-bold leading-snug"
-                    />
                     {subtitle && (
                       <AutoFitCardText
-                        as="p"
                         text={subtitle}
-                        maxPx={12}
-                        minPx={8.5}
+                        maxPx={16}
+                        minPx={9.5}
                         textWrap={effectiveTextWrap}
-                        className="w-full opacity-70 leading-relaxed"
+                        className="w-full font-bold leading-snug"
+                      />
+                    )}
+                    {badgeText && (
+                      <AutoFitCardText
+                        as="p"
+                        text={badgeText}
+                        maxPx={10}
+                        minPx={8}
+                        textWrap={effectiveTextWrap}
+                        style={{ color: theme.accentColor }}
+                        className="w-full font-mono font-bold uppercase tracking-wider leading-snug"
                       />
                     )}
                     {p.itemActionLabel !== '' && (
@@ -4228,8 +4236,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 >
                   <div className="flex items-center gap-3 min-w-0 w-full">
                     <div
-                      style={{ borderColor: isHighlighted ? theme.accentColor : themeBorder }}
-                      className="h-14 w-14 rounded-full overflow-hidden border-2 shrink-0 bg-slate-900/20 flex items-center justify-center text-sm font-bold"
+                      data-testid="runtime-profile-thumb"
+                      className="h-14 w-14 rounded-full overflow-hidden border-0 shrink-0 bg-slate-900/20 flex items-center justify-center text-sm font-bold"
                     >
                       {imgSrc ? (
                         <SafeImage
@@ -4559,12 +4567,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 >
                   {imgSrc && (
                     <div
+                      data-testid="runtime-card-grid-thumb"
                       style={{
                         height: `${p.imageHeight && p.imageHeight > 0 ? p.imageHeight : 120}px`,
                         borderRadius: cardThumbRadius,
-                        borderColor: themeBorder,
                       }}
-                      className="w-full overflow-hidden border shrink-0 bg-slate-900/20"
+                      className="w-full overflow-hidden border-0 shrink-0 bg-slate-900/20"
                     >
                       <SafeImage
                         src={imgSrc}
@@ -4745,6 +4753,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     const lPos = getImageObjectPositionCss(p.imagePosition, 'center');
                     return (
                       <div
+                        data-testid="runtime-row-thumb"
                         data-image-orientation={lDims.orientation}
                         data-image-rounded={p.rounded ?? (isPillRow ? 'full' : 'md')}
                         data-image-fit={lFit}
@@ -4753,9 +4762,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           width: `${lDims.widthPx}px`,
                           height: `${lDims.heightPx}px`,
                           borderRadius: lRadius,
-                          borderColor: themeBorder,
                         }}
-                        className="shrink-0 overflow-hidden border"
+                        className="shrink-0 overflow-hidden border-0"
                       >
                         <SafeImage
                           src={imgSrc}

@@ -1443,30 +1443,32 @@ export function SceneEditor({
                         )}
                       </div>
                       <div className={`p-2 flex flex-col gap-1 flex-1 ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
-                        {(badge || meta) && (
+                        {(label || meta) && (
                           <div className={`w-full flex flex-wrap items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
-                            {badge && (
+                            {label && (
                               <span className={`px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
-                                {badge}
+                                {label}
                               </span>
                             )}
                             {meta && <span className={`opacity-60 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{meta}</span>}
                           </div>
                         )}
-                        <AutoFitCardText
-                          text={label}
-                          maxPx={11}
-                          minPx={7.5}
-                          textWrap={effectiveTextWrap}
-                          className="w-full font-bold"
-                        />
                         {subtitle && (
                           <AutoFitCardText
                             text={subtitle}
-                            maxPx={10}
+                            maxPx={11}
                             minPx={7.5}
                             textWrap={effectiveTextWrap}
-                            className="w-full opacity-70 leading-snug"
+                            className="w-full font-bold"
+                          />
+                        )}
+                        {badge && (
+                          <AutoFitCardText
+                            text={badge}
+                            maxPx={9}
+                            minPx={7.5}
+                            textWrap={effectiveTextWrap}
+                            className="w-full text-blue-600 dark:text-blue-400 font-mono font-bold uppercase leading-snug"
                           />
                         )}
                         {p.itemActionLabel !== '' && (
@@ -1504,7 +1506,7 @@ export function SceneEditor({
                             objectFit: gFit,
                             objectPosition: gPos,
                           }}
-                          className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                          className="border-0 bg-slate-100 dark:bg-slate-800 shrink-0"
                         />
                       )}
                       <AutoFitCardText
@@ -2170,30 +2172,32 @@ export function SceneEditor({
                         )}
                       </div>
                       <div className={`p-2 flex flex-col gap-1 flex-1 ${textAlignCfg.itemsClass} ${textAlignCfg.textClass}`}>
-                        {(badge || meta) && (
+                        {(title || meta) && (
                           <div className={`w-full flex flex-wrap items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
-                            {badge && (
+                            {title && (
                               <span className={`px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
-                                {badge}
+                                {title}
                               </span>
                             )}
                             {meta && <span className={`opacity-60 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{meta}</span>}
                           </div>
                         )}
-                        <AutoFitCardText
-                          text={title}
-                          maxPx={11}
-                          minPx={7.5}
-                          textWrap={effectiveTextWrap}
-                          className="w-full font-bold"
-                        />
                         {subtitle && (
                           <AutoFitCardText
                             text={subtitle}
-                            maxPx={10}
+                            maxPx={11}
                             minPx={7.5}
                             textWrap={effectiveTextWrap}
-                            className="w-full opacity-70 leading-snug"
+                            className="w-full font-bold"
+                          />
+                        )}
+                        {badge && (
+                          <AutoFitCardText
+                            text={badge}
+                            maxPx={9}
+                            minPx={7.5}
+                            textWrap={effectiveTextWrap}
+                            className="w-full text-blue-600 dark:text-blue-400 font-mono font-bold uppercase leading-snug"
                           />
                         )}
                         {p.itemActionLabel !== '' && (
@@ -2234,7 +2238,7 @@ export function SceneEditor({
                       className={`border-0 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="h-10 w-10 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold">
+                        <div className="h-10 w-10 rounded-full overflow-hidden shrink-0 border-0 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold">
                           {imgSrc ? (
                             <SafeImage
                               src={imgSrc}
@@ -2578,7 +2582,7 @@ export function SceneEditor({
                     >
                       {imgSrc && (
                         <div
-                          className="w-full h-20 overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
+                          className="w-full h-20 overflow-hidden border-0 bg-slate-100 dark:bg-slate-800"
                           style={{
                             borderRadius:
                               p.itemRowShape === 'square'
@@ -2706,7 +2710,7 @@ export function SceneEditor({
                             objectFit: lFit,
                             objectPosition: lPos,
                           }}
-                          className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                          className="border-0 bg-slate-100 dark:bg-slate-800 shrink-0"
                         />
                       )}
                       <div className="min-w-0 flex-1">
