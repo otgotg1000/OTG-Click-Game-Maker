@@ -1904,7 +1904,7 @@ ${
     }
     return raw;
   }
-  const VALID_CARD_LAYOUTS = { row: 'row', card: 'card', compact: 'compact', portrait_card: 'portrait_card', profile_grid: 'profile_grid', gradient_row: 'gradient_row', wide_photo_bars: 'wide_photo_bars', tall_poster_bars: 'tall_poster_bars' };
+  const VALID_CARD_LAYOUTS = { row: 'row', card: 'card', compact: 'compact', portrait_card: 'portrait_card', profile_grid: 'profile_grid', gradient_row: 'gradient_row', wide_photo_bars: 'wide_photo_bars', tall_poster_bars: 'tall_poster_bars', split_banner_row: 'split_banner_row', vertical_typo_poster: 'vertical_typo_poster' };
   function isDynLayoutExpr(rawLayout) {
     const raw = String(rawLayout || '').trim();
     if (!raw || VALID_CARD_LAYOUTS[raw]) return false;
@@ -2206,7 +2206,8 @@ ${
       const widgetBg = String(props.bgColor || '').trim();
       const explicitTxt = String(props.textColor || '').trim();
       if (isBar) {
-        const bg = customBg || widgetBg || '#24262b';
+        const defDark = (typeof isBar === 'string' && isBar.trim()) ? isBar.trim() : '#24262b';
+        const bg = customBg || widgetBg || defDark;
         return { bg, text: explicitTxt || getContrastInk(bg) };
       }
       const bg = customBg || widgetBg || ('var(--sc-surface,' + THEME.surfaceColor + ')');
@@ -2617,10 +2618,12 @@ ${
       const isWideBars = dataListLayout === 'wide_photo_bars';
       const isTallBars = dataListLayout === 'tall_poster_bars';
       const isPhotoBars = isWideBars || isTallBars;
-      const hCls = hoverCls(p.hoverEffect || (isPC || isPhotoBars ? 'lift_zoom' : 'none'));
+      const isSplitBanner = dataListLayout === 'split_banner_row';
+      const isVerticalPoster = dataListLayout === 'vertical_typo_poster';
+      const hCls = hoverCls(p.hoverEffect || (isPC || isPhotoBars || isVerticalPoster ? 'lift_zoom' : 'none'));
       const lFit = p.imageFit === 'contain' ? 'contain' : 'cover';
-      const lPos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : ((isPC || isPhotoBars) && p.imageOrientation !== 'landscape' ? 'center top' : 'center center');
-      const cardCol = resolveCardColors(p, isPhotoBars);
+      const lPos = p.imagePosition === 'top' ? 'center top' : p.imagePosition === 'bottom' ? 'center bottom' : ((isPC || isPhotoBars || isSplitBanner || isVerticalPoster) && p.imageOrientation !== 'landscape' ? 'center top' : 'center center');
+      const cardCol = resolveCardColors(p, isSplitBanner ? '#333333' : isPhotoBars);
       const ovObj = state.widgetOverrides[w.id] || {};
       const hasLayoutOv = (typeof ovObj.itemLayout === 'string' && ovObj.itemLayout.length > 0) || isDynLayoutExpr(w.props && w.props.itemLayout);
       const hasColsOv = ovObj.itemColumns != null;
@@ -2658,6 +2661,88 @@ ${
               '<div style="position:relative;width:100%;aspect-ratio:'+asp+';border-radius:'+pRad+';overflow:hidden;box-shadow:'+(active?'0 0 0 2px '+THEME.accentColor+',0 8px 20px rgba(0,0,0,0.22)':'0 6px 18px rgba(0,0,0,0.18)')+';background:rgba(15,23,42,0.18);">'+(img?'<img class="sc-hover-img" src="'+img+'" alt="'+title+'" style="position:absolute;inset:0;width:100%;height:100%;object-fit:'+lFit+';object-position:'+lPos+';display:block;"/>':'')+'</div>'+
               '<div class="sc-autofit-text"'+twAttr+' data-autofit-max="15" data-autofit-min="8.5" style="width:100%;min-height:38px;display:flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:'+bRad+';background:'+barBg+';color:'+barTxt+';font-size:15px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;overflow:hidden;"><span class="sc-autofit-inner" style="display:inline-block;white-space:nowrap;">'+title+'</span></div>'+
               (secBar ? '<div class="sc-autofit-text"'+twAttr+' data-autofit-max="12" data-autofit-min="8" style="width:100%;min-height:30px;display:flex;align-items:center;justify-content:center;padding:4px 12px;border-radius:'+bRad+';background:'+barBg+';color:'+barTxt+';font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:0.08em;opacity:0.95;overflow:hidden;"><span class="sc-autofit-inner" style="display:inline-block;white-space:nowrap;">'+secBar+'</span></div>' : '')+
+              '</button>';
+          }).join('')+'</div>';
+      }
+      if (isSplitBanner) {
+        const cols = resolveListCols(1, 1, 9);
+        const alignCfg = listAlignCss(cols, 12, p.dataListAlign);
+        const tileRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '16px' : p.itemRowShape === 'square' ? '0px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '0px');
+        const splitSpecs = String(p.itemDetailFields || '').split(/[,\\n]+/).map(s => s.trim()).filter(Boolean).map(tok => {
+          const ci = tok.indexOf(':');
+          const key = ci !== -1 ? tok.slice(ci + 1).trim() : tok;
+          const lbl = ci !== -1 && tok.slice(0, ci).trim() ? tok.slice(0, ci).trim() : key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\\b\\w/g, c => c.toUpperCase());
+          return key ? { label: lbl, key } : null;
+        }).filter(Boolean);
+        return '<div class="'+anim+'"'+twAttr+' data-item-layout="split_banner_row" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+          items.map((it, idx) => {
+            const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
+            const title = esc(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
+            const subRaw = p.itemSubtitleKey && it[p.itemSubtitleKey] != null ? String(it[p.itemSubtitleKey]).trim() : '';
+            const badgeRaw = p.itemBadgeKey && it[p.itemBadgeKey] != null ? String(it[p.itemBadgeKey]).trim() : '';
+            const metaRaw = p.itemMetaKey && it[p.itemMetaKey] != null ? it[p.itemMetaKey] : null;
+            const metaTxt = metaRaw == null ? '' : (typeof metaRaw === 'number' && /fee|cost|salary|revenue|price|budget/i.test(p.itemMetaKey||'') ? formatMoney(metaRaw) : String(metaRaw).trim());
+            const seenEyebrow = {};
+            const eyebrowParts = [];
+            [subRaw, badgeRaw, metaTxt].forEach(seg => {
+              if (!seg) return;
+              const k = seg.toLowerCase();
+              if (seenEyebrow[k]) return;
+              seenEyebrow[k] = 1;
+              eyebrowParts.push(seg);
+            });
+            const eyebrow = esc(eyebrowParts.join(' | '));
+            const img = getItemImg(it, p, true);
+            const barBg = active ? THEME.accentColor : cardCol.bg;
+            const barTxt = active ? ACCENT_INK : cardCol.text;
+            const detHtml = splitSpecs.length ? '<div style="margin-top:auto;padding-top:8px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;opacity:0.8;">'+splitSpecs.map(d => {
+              const v = it[d.key];
+              if (v == null || String(v).trim() === '') return '';
+              const txt = typeof v === 'number' && /fee|cost|salary|revenue|price|budget/i.test(d.key) ? formatMoney(v) : String(v);
+              return '<span style="'+twCss+'"><span style="opacity:0.7;">'+esc(d.label)+':</span> <strong>'+esc(txt)+'</strong></span>';
+            }).join('')+'</div>' : '';
+            return '<button type="button" class="'+hCls.trim()+'" style="'+alignCfg.itemCss+'display:flex;flex-direction:row;align-items:stretch;gap:12px;min-height:118px;width:100%;background:transparent;border:none;padding:0;text-align:left;cursor:pointer;--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'" data-item-idx="'+idx+'"'+pfAttr+'>'+
+              (img ? '<div style="position:relative;width:118px;flex-shrink:0;overflow:hidden;border-radius:'+tileRad+';background:rgba(15,23,42,0.16);'+(active?'box-shadow:0 0 0 2px '+THEME.accentColor+';':'')+'"><img class="'+(hCls?'sc-hover-img':'')+'" src="'+img+'" alt="'+title+'" style="position:absolute;inset:0;width:100%;height:100%;object-fit:'+lFit+';object-position:'+lPos+';display:block;"/></div>' : '')+
+              '<div style="flex:1;min-width:0;border-radius:'+tileRad+';background:'+barBg+';color:'+barTxt+';padding:16px 22px;display:flex;flex-direction:column;justify-content:flex-start;gap:4px;overflow:hidden;">'+
+              (eyebrow ? '<div class="sc-autofit-text"'+twAttr+' data-autofit-max="16" data-autofit-min="9.5" style="width:100%;font-size:16px;text-transform:uppercase;letter-spacing:0.04em;opacity:0.75;line-height:1.3;overflow:hidden;"><span class="sc-autofit-inner" style="display:inline-block;white-space:nowrap;">'+eyebrow+'</span></div>' : '')+
+              '<div class="sc-autofit-text"'+twAttr+' data-autofit-max="28" data-autofit-min="13" style="width:100%;font-size:28px;font-weight:500;text-transform:uppercase;letter-spacing:0.03em;line-height:1.15;overflow:hidden;"><span class="sc-autofit-inner" style="display:inline-block;white-space:nowrap;">'+title+'</span></div>'+
+              detHtml+'</div></button>';
+          }).join('')+'</div>';
+      }
+      if (isVerticalPoster) {
+        const cols = resolveListCols(4, 1, 9);
+        const alignCfg = listAlignCss(cols, 16, p.dataListAlign);
+        const pRad = p.itemRowShape === 'pill' ? '24px' : p.itemRowShape === 'rounded' ? '16px' : p.itemRowShape === 'square' ? '0px' : (typeof p.borderRadiusPx === 'number' ? p.borderRadiusPx + 'px' : '0px');
+        const measureVUnits = (str) => {
+          const s = String(str || '').trim();
+          if (!s) return 1;
+          let u = 0;
+          for (let i = 0; i < s.length; i++) u += /\\s/.test(s[i]) ? 0.58 : 1.12;
+          return Math.max(1, u);
+        };
+        return '<div class="'+anim+'"'+twAttr+' data-item-layout="vertical_typo_poster" data-card-align="'+alignCfg.align+'" style="'+alignCfg.containerCss+cs+'">'+
+          items.map((it, idx) => {
+            const active = hlTarget != null && String(it[p.highlightKey]) === hlTarget;
+            const rawTitle = String(it[p.itemTitleKey || 'name'] || ('Item ' + (idx+1)));
+            const title = esc(rawTitle);
+            const rawSub = p.itemSubtitleKey && it[p.itemSubtitleKey] != null ? String(it[p.itemSubtitleKey]).trim() : '';
+            const sub = esc(rawSub);
+            const badgeRaw = p.itemBadgeKey && it[p.itemBadgeKey] != null ? String(it[p.itemBadgeKey]).trim() : '';
+            const metaRaw = p.itemMetaKey && it[p.itemMetaKey] != null ? it[p.itemMetaKey] : null;
+            const metaTxt = metaRaw == null ? '' : (typeof metaRaw === 'number' && /fee|cost|salary|revenue|price|budget/i.test(p.itemMetaKey||'') ? formatMoney(metaRaw) : String(metaRaw).trim());
+            const posTxt = esc(badgeRaw || metaTxt);
+            const img = getItemImg(it, p, true);
+            const tCqw = Math.max(4.4, Math.min(10.6, 114 / measureVUnits(rawTitle))).toFixed(2);
+            const sCqw = Math.max(3.0, Math.min(5.4, 78 / measureVUnits(rawSub))).toFixed(2);
+            const fallbackBg = (p.itemCardBgColor || p.bgColor || '').trim() || '#262930';
+            return '<button type="button" class="'+hCls.trim()+'" style="'+alignCfg.itemCss+'position:relative;width:100%;aspect-ratio:2/3;border-radius:'+pRad+';overflow:hidden;container-type:inline-size;background:'+fallbackBg+';border:none;padding:0;text-align:left;cursor:pointer;box-shadow:'+(active?'0 0 0 2.5px '+THEME.accentColor+',0 10px 24px rgba(0,0,0,0.32)':'0 6px 18px rgba(0,0,0,0.18)')+';--sc-hover-accent:'+THEME.accentColor+';" data-list-widget="'+w.id+'" data-item-id="'+esc(it.id ?? idx)+'" data-item-idx="'+idx+'"'+pfAttr+'>'+
+              (img ? '<img class="sc-hover-img" src="'+img+'" alt="'+title+'" style="position:absolute;inset:0;width:100%;height:100%;object-fit:'+lFit+';object-position:'+lPos+';display:block;"/>' : '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.3);font-size:20px;font-weight:700;">'+esc(rawTitle.slice(0,2).toUpperCase())+'</div>')+
+              '<div style="position:absolute;inset:0;pointer-events:none;background:linear-gradient(to left,rgba(0,0,0,0.44) 0%,rgba(0,0,0,0.16) 28%,rgba(0,0,0,0) 56%),linear-gradient(to top,rgba(0,0,0,0.38) 0%,rgba(0,0,0,0.1) 22%,rgba(0,0,0,0) 46%);"></div>'+
+              '<div style="position:absolute;right:4%;bottom:3.5%;top:4%;z-index:2;display:flex;flex-direction:row-reverse;align-items:flex-end;gap:3%;pointer-events:none;max-width:48%;">'+
+              '<span style="writing-mode:vertical-rl;text-orientation:upright;font-size:clamp(8.5px,'+tCqw+'cqw,28px);letter-spacing:0.06em;line-height:1.05;text-transform:uppercase;color:#ffffff;font-weight:400;text-shadow:0 1px 10px rgba(0,0,0,0.52),0 1px 3px rgba(0,0,0,0.4);white-space:nowrap;max-height:100%;overflow:hidden;">'+title+'</span>'+
+              (sub ? '<span style="writing-mode:vertical-rl;text-orientation:upright;font-size:clamp(6.5px,'+sCqw+'cqw,15px);letter-spacing:0.08em;line-height:1.05;text-transform:uppercase;color:rgba(255,255,255,0.92);font-weight:400;text-shadow:0 1px 8px rgba(0,0,0,0.5),0 1px 3px rgba(0,0,0,0.38);white-space:nowrap;max-height:88%;overflow:hidden;">'+sub+'</span>' : '')+
+              '</div>'+
+              (posTxt ? '<div style="position:absolute;left:5%;bottom:3.5%;right:34%;z-index:2;pointer-events:none;font-size:clamp(8.5px,5.2cqw,15px);letter-spacing:0.05em;text-transform:uppercase;color:#ffffff;font-weight:400;text-shadow:0 1px 8px rgba(0,0,0,0.55),0 1px 3px rgba(0,0,0,0.4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+posTxt+'</div>' : '')+
               '</button>';
           }).join('')+'</div>';
       }

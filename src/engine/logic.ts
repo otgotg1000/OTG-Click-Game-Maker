@@ -1899,6 +1899,8 @@ export const CARD_LAYOUT_STYLE_OPTIONS: ReadonlyArray<{
   { value: 'portrait_card', label: 'Portrait Photo Card (Showcase)' },
   { value: 'wide_photo_bars', label: 'Photo Banner + Label Bars' },
   { value: 'tall_poster_bars', label: 'Tall Poster + Label Bars' },
+  { value: 'split_banner_row', label: 'Split Photo Banner Row' },
+  { value: 'vertical_typo_poster', label: 'Vertical Typography Poster' },
   { value: 'profile_grid', label: 'Square Profile Grid (Avatar + Stats)' },
   { value: 'gradient_row', label: 'Gradient Fade Banner Row' },
   { value: 'card', label: 'Card Grid' },
@@ -1910,6 +1912,8 @@ export type CardLayoutPresetId =
   | 'portrait_card'
   | 'wide_photo_bars'
   | 'tall_poster_bars'
+  | 'split_banner_row'
+  | 'vertical_typo_poster'
   | 'profile_grid'
   | 'gradient_row'
   | 'card'
@@ -2101,7 +2105,10 @@ export function resolveEffectiveListColumns(
   resolvedDynamicBaseColumns?: number,
 ): number {
   const defaultCols =
-    layout === 'portrait_card' || layout === 'wide_photo_bars' || layout === 'tall_poster_bars'
+    layout === 'portrait_card' ||
+    layout === 'wide_photo_bars' ||
+    layout === 'tall_poster_bars' ||
+    layout === 'vertical_typo_poster'
       ? 4
       : layout === 'card' || layout === 'profile_grid'
         ? 2
@@ -5395,14 +5402,15 @@ export function resolveCardSurfaceColors(
   props: Pick<WidgetProps, 'itemCardBgColor' | 'bgColor' | 'textColor'>,
   themeSurfaceColor: string,
   themeTextColor: string,
-  isBarLayout = false,
+  isBarLayout: boolean | string = false,
 ): ResolvedCardSurfaceColors {
   const customCardBg = (props.itemCardBgColor ?? '').trim();
   const widgetBg = (props.bgColor ?? '').trim();
   const explicitText = (props.textColor ?? '').trim();
 
   if (isBarLayout) {
-    const cardBgColor = customCardBg || widgetBg || '#24262b';
+    const defaultDarkBg = typeof isBarLayout === 'string' && isBarLayout.trim() ? isBarLayout.trim() : '#24262b';
+    const cardBgColor = customCardBg || widgetBg || defaultDarkBg;
     const cardTextColor = explicitText || getContrastTextColor(cardBgColor);
     return {
       cardBgColor,
@@ -5418,6 +5426,80 @@ export function resolveCardSurfaceColors(
     cardBgColor,
     cardTextColor,
     hasCustomCardBg: Boolean(customCardBg),
+  };
+}
+
+/**
+ * Joins editorial eyebrow segments (e.g. Group Name + Position) with a clean
+ * ` | ` separator, removing blank and case-insensitive duplicate segments.
+ */
+export function buildSplitBannerEyebrow(
+  subtitle?: string | null,
+  badge?: string | null,
+  meta?: string | null,
+): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of [subtitle, badge, meta]) {
+    const cleaned = String(raw ?? '').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push(cleaned);
+  }
+  return parts.join(' | ');
+}
+
+export interface VerticalPosterTypography {
+  titleCqw: number;
+  subtitleCqw: number;
+  positionCqw: number;
+  titleFontCss: string;
+  subtitleFontCss: string;
+  positionFontCss: string;
+}
+
+function measureUprightVerticalUnits(text: string): number {
+  const cleaned = String(text ?? '').trim();
+  if (!cleaned) return 1;
+  let units = 0;
+  for (const ch of cleaned) {
+    units += /\s/.test(ch) ? 0.58 : 1.12;
+  }
+  return Math.max(1, units);
+}
+
+/**
+ * Computes responsive container-query font sizes for the `vertical_typo_poster`
+ * card layout (`2:3` aspect ratio) so upright vertical titles and secondary
+ * vertical labels scale cleanly with both card width and text length without clipping.
+ */
+export function computeVerticalPosterTypography(
+  title: string,
+  subtitle?: string | null,
+  compactPreview = false,
+): VerticalPosterTypography {
+  const titleUnits = measureUprightVerticalUnits(title);
+  const subUnits = measureUprightVerticalUnits(subtitle ?? '');
+  const titleCqw = Number(Math.max(4.4, Math.min(10.6, 114 / titleUnits)).toFixed(2));
+  const subtitleCqw = Number(Math.max(3.0, Math.min(5.4, 78 / subUnits)).toFixed(2));
+  const positionCqw = 5.2;
+
+  const titleMin = compactPreview ? 6.5 : 8.5;
+  const titleMax = compactPreview ? 15 : 28;
+  const subMin = compactPreview ? 5.5 : 6.5;
+  const subMax = compactPreview ? 10 : 15;
+  const posMin = compactPreview ? 6 : 8.5;
+  const posMax = compactPreview ? 11 : 15;
+
+  return {
+    titleCqw,
+    subtitleCqw,
+    positionCqw,
+    titleFontCss: `clamp(${titleMin}px, ${titleCqw}cqw, ${titleMax}px)`,
+    subtitleFontCss: `clamp(${subMin}px, ${subtitleCqw}cqw, ${subMax}px)`,
+    positionFontCss: `clamp(${posMin}px, ${positionCqw}cqw, ${posMax}px)`,
   };
 }
 

@@ -10,6 +10,7 @@ import {
   applyOfflineProgressToState,
   assignArrayRowToFolder,
   BUILT_IN_FONTS,
+  buildSplitBannerEyebrow,
   calculateAgeFromDob,
   calculateOfflineProgress,
   captureArrayFieldGroupSnapshot,
@@ -18,6 +19,7 @@ import {
   coerceWidgetPropOverride,
   computeAutoFitFontSize,
   computeDialogueGraph,
+  computeVerticalPosterTypography,
   copyEventToTarget,
   countMediaAssetUsage,
   countStaleFieldGroupRows,
@@ -2377,10 +2379,12 @@ test('46. Sort Array action and sortArrayRecords handle A-Z / Z-A text, numeric 
 });
 
 test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card Grid Columns (itemColumns) switching with smart column fallback and HTML export parity', () => {
-  // All 8 Card Layout Style options are exposed
-  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.length, 8);
+  // All 10 Card Layout Style options are exposed
+  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.length, 10);
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'portrait_card'));
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'tall_poster_bars'));
+  assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'split_banner_row'));
+  assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'vertical_typo_poster'));
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'profile_grid'));
 
   // Coercion handles itemLayout, itemColumns (clamped 1..9), and visible
@@ -6126,13 +6130,11 @@ test('v2.59: Foldable / Collapsible Container, dynamic variable-backed Sidebar W
 });
 
 test('v2.60: Linked / Nested Variable References ({{variables.otherVar}}) with cycle safety across logic, preview & HTML5 export', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.60.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.60.0');
-  assert.ok(latestEn[0].title.includes('Linked / Nested Variable'));
-  assert.ok((latestId[0].titleId ?? '').includes('Variabel'));
+  // 1. Historical v2.60 bilingual changelog entry preserved
+  const v260Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.60.0');
+  assert.ok(v260Entry);
+  assert.ok(v260Entry.title.includes('Linked / Nested Variable'));
+  assert.ok((v260Entry.titleId ?? '').includes('Variabel'));
 
   // 2. Project with linked variables, multi-hop chain, mixed template, dictionary link, and circular link
   const project = createDefaultProject();
@@ -6203,6 +6205,69 @@ test('v2.60: Linked / Nested Variable References ({{variables.otherVar}}) with c
   assert.ok(html.includes('MAX_LINKED_VAR_DEPTH'));
   assert.ok(html.includes('function expandLinkedVal(val, ctx, depth, visited)'));
   assert.ok(html.includes('function varVisitKeys(p)'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
+test('v2.61: 2 new Data List card designs (split_banner_row & vertical_typo_poster) across helpers, dynamic variables, HTML5 export & changelog', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.61.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.61.0');
+  assert.ok(latestEn[0].title.includes('Split Photo Banner Row'));
+  assert.ok(latestEn[0].title.includes('Vertical Typography Poster'));
+  assert.ok((latestId[0].titleId ?? '').includes('Split Photo Banner Row'));
+
+  // 2. Preset registration, dynamic layout resolution, and smart column defaults
+  assert.equal(isValidCardLayoutPreset('split_banner_row'), true);
+  assert.equal(isValidCardLayoutPreset('vertical_typo_poster'), true);
+  assert.equal(coerceWidgetPropOverride('itemLayout', '  SPLIT_BANNER_ROW '), 'split_banner_row');
+  assert.equal(coerceWidgetPropOverride('itemLayout', 'vertical_typo_poster'), 'vertical_typo_poster');
+  assert.equal(resolveEffectiveListColumns('split_banner_row', undefined, undefined, undefined), 1);
+  assert.equal(resolveEffectiveListColumns('split_banner_row', 2, undefined, undefined), 2);
+  assert.equal(resolveEffectiveListColumns('vertical_typo_poster', undefined, undefined, undefined), 4);
+  assert.equal(resolveEffectiveListColumns('vertical_typo_poster', 1, 'vertical_typo_poster', undefined, 9), 4);
+  assert.equal(resolveEffectiveListColumns('vertical_typo_poster', 6, undefined, undefined, 9), 6);
+
+  // 3. Eyebrow builder for Split Photo Banner Row (GROUP NAME | POSITION)
+  assert.equal(buildSplitBannerEyebrow('SOLARIS FIVE', 'MAIN VOCAL'), 'SOLARIS FIVE | MAIN VOCAL');
+  assert.equal(buildSplitBannerEyebrow('SOLARIS FIVE', 'solaris five', 'LEADER'), 'SOLARIS FIVE | LEADER');
+  assert.equal(buildSplitBannerEyebrow('', 'MAIN DANCER', ''), 'MAIN DANCER');
+  assert.equal(buildSplitBannerEyebrow('', '', ''), '');
+
+  // 4. Vertical Typography Poster adaptive sizing
+  const shortTypo = computeVerticalPosterTypography('MINA', 'AESPA');
+  const longTypo = computeVerticalPosterTypography('NOCTURNE COLLECTIVE STAR', 'STARLIGHT ENTERTAINMENT');
+  assert.ok(shortTypo.titleCqw > longTypo.titleCqw);
+  assert.ok(shortTypo.titleFontCss.includes('cqw'));
+  assert.ok(longTypo.subtitleFontCss.includes('cqw'));
+  assert.ok(shortTypo.positionFontCss.includes('cqw'));
+
+  // 5. Split Banner charcoal surface default + custom override contrast
+  const defaultSplitColors = resolveCardSurfaceColors({}, '#ffffff', '#0f172a', '#333333');
+  assert.equal(defaultSplitColors.cardBgColor, '#333333');
+  assert.equal(defaultSplitColors.cardTextColor, '#ffffff');
+  const customLightSplit = resolveCardSurfaceColors({ itemCardBgColor: '#f8fafc' }, '#111827', '#ffffff', '#333333');
+  assert.equal(customLightSplit.cardBgColor, '#f8fafc');
+  assert.equal(customLightSplit.cardTextColor, '#0f172a');
+
+  // 6. Dynamic variable-bound card style switching + HTML5 export parity & syntax check
+  const project = createDefaultProject();
+  project.data.variables.cardStyle = 'vertical_typo_poster';
+  assert.equal(resolveDynamicCardLayoutFromData('{{variables.cardStyle}}', project.data, 'row'), 'vertical_typo_poster');
+  const state = createInitialRuntimeState(project);
+  assert.equal(resolveDynamicCardLayout('{{variables.cardStyle}}', state, project, 'row'), 'vertical_typo_poster');
+  state.data.variables.cardStyle = 'split_banner_row';
+  assert.equal(resolveDynamicCardLayout('{{variables.cardStyle}}', state, project, 'row'), 'split_banner_row');
+
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("split_banner_row: 'split_banner_row'"));
+  assert.ok(html.includes("vertical_typo_poster: 'vertical_typo_poster'"));
+  assert.ok(html.includes('data-item-layout="split_banner_row"'));
+  assert.ok(html.includes('data-item-layout="vertical_typo_poster"'));
+  assert.ok(html.includes('writing-mode:vertical-rl;text-orientation:upright'));
   const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));

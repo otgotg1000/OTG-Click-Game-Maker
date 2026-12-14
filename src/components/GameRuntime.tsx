@@ -45,7 +45,9 @@ import {
   applyBackgroundOpacity,
   applyOfflineProgressToState,
   buildImageDirectionalFadeCss,
+  buildSplitBannerEyebrow,
   calculateOfflineProgress,
+  computeVerticalPosterTypography,
   createInitialRuntimeState,
   DEFAULT_LOCALIZATION,
   DEFAULT_THEME_PRESETS,
@@ -3550,6 +3552,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const isWidePhotoBars = effectiveListLayout === 'wide_photo_bars';
       const isTallPosterBars = effectiveListLayout === 'tall_poster_bars';
       const isPhotoBars = isWidePhotoBars || isTallPosterBars;
+      const isSplitBannerRow = effectiveListLayout === 'split_banner_row';
+      const isVerticalTypoPoster = effectiveListLayout === 'vertical_typo_poster';
       const isProfileGrid = effectiveListLayout === 'profile_grid';
       const isGradientRow = effectiveListLayout === 'gradient_row';
       const isCardGrid = effectiveListLayout === 'card';
@@ -3569,11 +3573,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       );
       const listGapPx = isPhotoBars
         ? 18
-        : isPortraitCard || isProfileGrid
+        : isPortraitCard || isProfileGrid || isVerticalTypoPoster
           ? 16
           : isCardGrid
             ? 14
-            : isGradientRow
+            : isGradientRow || isSplitBannerRow
               ? 12
               : isCompact
                 ? 6
@@ -3583,14 +3587,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         ...listAlignLayout.containerStyle,
         ...customStyle,
       };
-      const effectiveHover = p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none');
+      const effectiveHover =
+        p.hoverEffect ?? (isPortraitCard || isPhotoBars || isVerticalTypoPoster ? 'lift_zoom' : 'none');
       const hoverClass = getHoverEffectClass(effectiveHover);
       const textAlignCfg = getCardTextAlignStyles(p.textAlign);
       const listCardColors = resolveCardSurfaceColors(
         p,
         theme.surfaceColor,
         theme.textColor,
-        isPhotoBars,
+        isSplitBannerRow ? '#333333' : isPhotoBars,
       );
 
       if (isPhotoBars) {
@@ -3737,6 +3742,265 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           <span className="opacity-70">{det.label}:</span> <strong>{det.value}</strong>
                         </span>
                       ))}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+
+      if (isSplitBannerRow) {
+        const sFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const sPos = getImageObjectPositionCss(p.imagePosition, 'top');
+        const barGlass =
+          glassActive || p.glassmorphism
+            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
+            : {};
+        const tileRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '0px', true);
+
+        return (
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout="split_banner_row"
+            data-card-align={listAlignLayout.align}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
+            style={listGridStyle}
+          >
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const eyebrowText = buildSplitBannerEyebrow(subtitle, badgeText, metaText);
+              const detailItems = extractRowDetailItems(item, p.itemDetailFields, project.monetaryConfig);
+              const rawImg = resolveListItemRawImage(item, imageKey, true);
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+              const activeBarBg = isHighlighted ? theme.accentColor : listCardColors.cardBgColor;
+              const activeBarText = isHighlighted ? accentInk : listCardColors.cardTextColor;
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid="runtime-split-banner-row-item"
+                  data-row-shape={p.itemRowShape ?? 'default'}
+                  data-card-bg={activeBarBg}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={{ ...listAlignLayout.itemStyle, '--sc-hover-accent': theme.accentColor } as React.CSSProperties}
+                  className={`group flex items-stretch gap-3 min-h-[112px] sm:min-h-[132px] ${
+                    listAlignLayout.isFlexAligned ? '' : 'w-full'
+                  } bg-transparent border-0 p-0 text-left cursor-pointer transition-transform ${hoverClass}`}
+                >
+                  {imgSrc && (
+                    <div
+                      data-testid="runtime-split-banner-photo"
+                      style={{
+                        borderRadius: tileRadius,
+                        boxShadow: isHighlighted ? `0 0 0 2px ${theme.accentColor}` : undefined,
+                      }}
+                      className="relative w-[112px] sm:w-[132px] shrink-0 overflow-hidden bg-slate-900/15"
+                    >
+                      <SafeImage
+                        src={imgSrc}
+                        alt={title}
+                        style={{ objectFit: sFit, objectPosition: sPos }}
+                        className={`absolute inset-0 h-full w-full ${hoverClass ? 'sc-hover-img' : ''}`}
+                      />
+                    </div>
+                  )}
+                  <div
+                    data-testid="runtime-split-banner-bar"
+                    style={{
+                      backgroundColor: activeBarBg,
+                      color: activeBarText,
+                      ...barGlass,
+                      ...(isHighlighted ? { backgroundColor: activeBarBg, color: activeBarText } : {}),
+                      borderRadius: tileRadius,
+                    }}
+                    className="flex-1 min-w-0 px-5 py-4 sm:px-6 sm:py-5 flex flex-col justify-start gap-1 overflow-hidden"
+                  >
+                    {eyebrowText && (
+                      <AutoFitCardText
+                        data-testid="runtime-split-banner-eyebrow"
+                        text={eyebrowText}
+                        maxPx={16}
+                        minPx={9.5}
+                        textWrap={effectiveTextWrap}
+                        className="w-full uppercase tracking-[0.04em] opacity-75 leading-snug"
+                      />
+                    )}
+                    <AutoFitCardText
+                      data-testid="runtime-split-banner-title"
+                      text={title}
+                      maxPx={28}
+                      minPx={13}
+                      textWrap={effectiveTextWrap}
+                      className="w-full uppercase font-normal sm:font-medium tracking-[0.03em] leading-[1.15]"
+                    />
+                    {detailItems.length > 0 && (
+                      <div
+                        data-testid="runtime-split-banner-details"
+                        className="mt-auto pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs opacity-80 tabular-nums"
+                      >
+                        {detailItems.map((det) => (
+                          <span key={det.key} className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>
+                            <span className="opacity-70">{det.label}:</span> <strong>{det.value}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+
+      if (isVerticalTypoPoster) {
+        const vFit = getImageObjectFitCss(p.imageFit, 'cover');
+        const vPos = getImageObjectPositionCss(p.imagePosition, 'top');
+        const posterRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '0px', true);
+
+        return (
+          <div
+            data-testid="runtime-data-list"
+            data-item-layout="vertical_typo_poster"
+            data-card-align={listAlignLayout.align}
+            data-text-wrap={effectiveTextWrap || 'default'}
+            className={`w-full min-w-0 max-w-full ${animClass}`}
+            style={listGridStyle}
+          >
+            {items.map((item, idx) => {
+              const titleKey = p.itemTitleKey?.trim();
+              const subtitleKey = p.itemSubtitleKey?.trim();
+              const badgeKey = p.itemBadgeKey?.trim();
+              const metaKey = p.itemMetaKey?.trim();
+              const imageKey = p.itemImageKey?.trim();
+              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
+              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
+              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
+              const rawMeta = metaKey ? item[metaKey] : undefined;
+              const metaText =
+                rawMeta == null
+                  ? ''
+                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
+                    ? formatMoney(rawMeta, project.monetaryConfig)
+                    : String(rawMeta);
+              const positionText = badgeText || metaText;
+              const rawImg = resolveListItemRawImage(item, imageKey, true);
+              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
+              const isHighlighted =
+                highlightExpected !== null &&
+                p.highlightKey &&
+                String(item[p.highlightKey] ?? '') === highlightExpected;
+              const typo = computeVerticalPosterTypography(title, subtitle, false);
+
+              return (
+                <button
+                  key={String(item.id ?? idx)}
+                  type="button"
+                  data-testid="runtime-vertical-typo-poster-item"
+                  data-hover-effect={effectiveHover}
+                  data-row-shape={p.itemRowShape ?? 'default'}
+                  onClick={() => handleItemClick(widget, item, idx)}
+                  style={
+                    {
+                      ...listAlignLayout.itemStyle,
+                      borderRadius: posterRadius,
+                      containerType: 'inline-size',
+                      backgroundColor: listCardColors.hasCustomCardBg ? listCardColors.cardBgColor : '#262930',
+                      boxShadow: isHighlighted
+                        ? `0 0 0 2.5px ${theme.accentColor}, 0 10px 24px rgba(0,0,0,0.32)`
+                        : '0 6px 18px rgba(0,0,0,0.18)',
+                      '--sc-hover-accent': theme.accentColor,
+                    } as React.CSSProperties
+                  }
+                  className={`group relative w-full aspect-[2/3] overflow-hidden border-0 p-0 text-left cursor-pointer transition-transform ${hoverClass}`}
+                >
+                  {imgSrc ? (
+                    <SafeImage
+                      src={imgSrc}
+                      alt={title}
+                      style={{ objectFit: vFit, objectPosition: vPos }}
+                      className="absolute inset-0 h-full w-full sc-hover-img"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 h-full w-full flex items-center justify-center text-white/30 text-xl font-bold">
+                      {title.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background:
+                        'linear-gradient(to left, rgba(0,0,0,0.44) 0%, rgba(0,0,0,0.16) 28%, rgba(0,0,0,0) 56%), linear-gradient(to top, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.1) 22%, rgba(0,0,0,0) 46%)',
+                    }}
+                  />
+                  <div
+                    data-testid="runtime-vertical-typo-columns"
+                    className="absolute right-[4%] bottom-[3.5%] top-[4%] z-10 flex flex-row-reverse items-end gap-[3%] pointer-events-none max-w-[48%]"
+                  >
+                    <span
+                      data-testid="runtime-vertical-typo-title"
+                      style={{
+                        writingMode: 'vertical-rl',
+                        textOrientation: 'upright',
+                        fontSize: typo.titleFontCss,
+                        letterSpacing: '0.06em',
+                        lineHeight: 1.05,
+                        textShadow: '0 1px 10px rgba(0,0,0,0.52), 0 1px 3px rgba(0,0,0,0.4)',
+                      }}
+                      className="uppercase text-white font-normal whitespace-nowrap max-h-full overflow-hidden"
+                    >
+                      {title}
+                    </span>
+                    {subtitle && (
+                      <span
+                        data-testid="runtime-vertical-typo-subtitle"
+                        style={{
+                          writingMode: 'vertical-rl',
+                          textOrientation: 'upright',
+                          fontSize: typo.subtitleFontCss,
+                          letterSpacing: '0.08em',
+                          lineHeight: 1.05,
+                          textShadow: '0 1px 8px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.38)',
+                        }}
+                        className="uppercase text-white/92 font-normal whitespace-nowrap max-h-[88%] overflow-hidden"
+                      >
+                        {subtitle}
+                      </span>
+                    )}
+                  </div>
+                  {positionText && (
+                    <div
+                      data-testid="runtime-vertical-typo-position"
+                      style={{
+                        fontSize: typo.positionFontCss,
+                        letterSpacing: '0.05em',
+                        textShadow: '0 1px 8px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)',
+                      }}
+                      className="absolute left-[5%] bottom-[3.5%] right-[34%] z-10 pointer-events-none uppercase text-white font-normal truncate"
+                    >
+                      {positionText}
                     </div>
                   )}
                 </button>

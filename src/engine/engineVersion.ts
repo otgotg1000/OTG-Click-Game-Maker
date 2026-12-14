@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.60.0';
-export const ENGINE_SHORT_VERSION = 'v2.60';
-export const ENGINE_RELEASE_SUMMARY = 'Linked / Nested Variable References ({{variables.otherVar}})';
+export const ENGINE_VERSION = '2.61.0';
+export const ENGINE_SHORT_VERSION = 'v2.61';
+export const ENGINE_RELEASE_SUMMARY = '2 New Data List Card Designs: Split Photo Banner Row & Vertical Typography Poster';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.61.0',
+    shortVersion: 'v2.61',
+    title: '2 New Data List Card Designs: Split Photo Banner Row & Vertical Typography Poster',
+    titleId: '2 Desain Kartu Data List Baru: Split Photo Banner Row & Vertical Typography Poster',
+    highlights: [
+      'Split Photo Banner Row (split_banner_row): editorial wide horizontal layout featuring a separated square portrait tile on the left and a matte charcoal info bar on the right with an uppercase "GROUP | POSITION" eyebrow above a large bold title—fully customizable via Card Background Color, Columns (1–9), and variable-bound Card Layout Style.',
+      'Vertical Typography Poster (vertical_typo_poster): full-bleed 2:3 editorial portrait poster with upright stacked vertical right-edge typography (Member Name + adjacent Group Name), bottom-left horizontal Position label, adaptive container-query font sizing, and full Studio, Playtest, Event Sheet, and HTML5 / itch.io export parity.',
+    ],
+    highlightsId: [
+      'Split Photo Banner Row (split_banner_row): tampilan baris horizontal editorial dengan foto kotak terpisah di sebelah kiri dan panel gelap di sebelah kanan berisi label atas "GROUP | POSITION" serta nama besar di bawahnya—mendukung ganti warna latar kartu, jumlah kolom 1–9, dan binding variabel Card Layout Style.',
+      'Vertical Typography Poster (vertical_typo_poster): poster foto potret 2:3 penuh dengan tipografi vertikal tegak di sisi kanan (Nama Member + Nama Grup sejajar di sampingnya), label Posisi horizontal di pojok kiri bawah, ukuran huruf otomatis menyesuaikan lebar kartu, serta paritas penuh di Studio, Playtest, Event Sheet, dan ekspor HTML5 / itch.io.',
+    ],
+  },
   {
     version: '2.60.0',
     shortVersion: 'v2.60',

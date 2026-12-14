@@ -546,6 +546,8 @@ export interface WidgetProps {
     | 'gradient_row'
     | 'wide_photo_bars'
     | 'tall_poster_bars'
+    | 'split_banner_row'
+    | 'vertical_typo_poster'
     | (string & {});
   itemCardBgColor?: string;
   itemRowShape?: 'default' | 'rounded' | 'pill' | 'square';

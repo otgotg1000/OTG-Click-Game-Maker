@@ -48,7 +48,9 @@ import { HotspotVisualEditor } from './HotspotVisualEditor';
 import {
   applyBackgroundOpacity,
   buildImageDirectionalFadeCss,
+  buildSplitBannerEyebrow,
   CARD_LAYOUT_STYLE_OPTIONS,
+  computeVerticalPosterTypography,
   copyEventToTarget,
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
@@ -1958,6 +1960,8 @@ export function SceneEditor({
         const isWidePhotoBars = effectiveListLayout === 'wide_photo_bars';
         const isTallPosterBars = effectiveListLayout === 'tall_poster_bars';
         const isPhotoBars = isWidePhotoBars || isTallPosterBars;
+        const isSplitBannerRow = effectiveListLayout === 'split_banner_row';
+        const isVerticalTypoPoster = effectiveListLayout === 'vertical_typo_poster';
         const isCardGrid = effectiveListLayout === 'card';
         const isCompact = effectiveListLayout === 'compact';
         const textAlignCfg = getCardTextAlignStyles(p.textAlign);
@@ -1965,11 +1969,12 @@ export function SceneEditor({
           p,
           '#ffffff',
           '#0f172a',
-          isPhotoBars,
+          isSplitBannerRow ? '#333333' : isPhotoBars,
         );
-        const listCardInlineStyle: React.CSSProperties = listCardColors.hasCustomCardBg
-          ? { backgroundColor: listCardColors.cardBgColor, color: listCardColors.cardTextColor }
-          : {};
+        const listCardInlineStyle: React.CSSProperties =
+          listCardColors.hasCustomCardBg || isSplitBannerRow
+            ? { backgroundColor: listCardColors.cardBgColor, color: listCardColors.cardTextColor }
+            : {};
         const lDims = getImageDisplayDimensions(
           p.imageOrientation,
           'list',
@@ -2011,7 +2016,7 @@ export function SceneEditor({
         );
         const sampleRows = limitedPreviewRows.slice(
           0,
-          isPortraitCard || isPhotoBars
+          isPortraitCard || isPhotoBars || isVerticalTypoPoster
             ? Math.max(listCols, 3)
             : isCardGrid || isProfileGrid
               ? Math.max(listCols, 2)
@@ -2026,30 +2031,36 @@ export function SceneEditor({
         const lFit = getImageObjectFitCss(p.imageFit, 'cover');
         const lPos = getImageObjectPositionCss(
           p.imagePosition ??
-            (isPortraitCard || isProfileGrid || isGradientRow || isPhotoBars ? 'top' : 'center'),
-          isPortraitCard || isProfileGrid || isGradientRow || isPhotoBars ? 'top' : 'center',
+            (isPortraitCard || isProfileGrid || isGradientRow || isPhotoBars || isSplitBannerRow || isVerticalTypoPoster ? 'top' : 'center'),
+          isPortraitCard || isProfileGrid || isGradientRow || isPhotoBars || isSplitBannerRow || isVerticalTypoPoster ? 'top' : 'center',
         );
         const titleKey = p.itemTitleKey || 'name';
         const subKey = p.itemSubtitleKey || '';
         const badgeKey = p.itemBadgeKey || '';
         const metaKey = p.itemMetaKey || '';
         const imgKey = p.itemImageKey || '';
-        const hoverClass = getHoverEffectClass(p.hoverEffect ?? (isPortraitCard || isPhotoBars ? 'lift_zoom' : 'none'));
+        const hoverClass = getHoverEffectClass(
+          p.hoverEffect ?? (isPortraitCard || isPhotoBars || isVerticalTypoPoster ? 'lift_zoom' : 'none'),
+        );
         const layoutLabel = isWidePhotoBars
           ? 'Photo Banner + Label Bars'
           : isTallPosterBars
             ? 'Tall Poster + Label Bars'
-            : isPortraitCard
-              ? 'Portrait Photo Card'
-              : isProfileGrid
-                ? 'Square Profile Grid'
-                : isGradientRow
-                  ? 'Gradient Fade Banner Row'
-                  : isCardGrid
-                    ? 'Card Grid'
-                    : isCompact
-                      ? 'Compact'
-                      : 'Horizontal Row';
+            : isSplitBannerRow
+              ? 'Split Photo Banner Row'
+              : isVerticalTypoPoster
+                ? 'Vertical Typography Poster'
+                : isPortraitCard
+                  ? 'Portrait Photo Card'
+                  : isProfileGrid
+                    ? 'Square Profile Grid'
+                    : isGradientRow
+                      ? 'Gradient Fade Banner Row'
+                      : isCardGrid
+                        ? 'Card Grid'
+                        : isCompact
+                          ? 'Compact'
+                          : 'Horizontal Row';
 
         const listAlignLayout = getDataListAlignLayout(listCols, 8, p.dataListAlign);
         return (
@@ -2375,6 +2386,171 @@ export function SceneEditor({
                           </div>
                         )}
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isSplitBannerRow ? (
+              <div style={listAlignLayout.containerStyle as React.CSSProperties}>
+                {sampleRows.map((row, idx) => {
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const eyebrow = buildSplitBannerEyebrow(subtitle, badge, meta);
+                  const detailItems = extractRowDetailItems(row, p.itemDetailFields, project.monetaryConfig);
+                  const tileRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '0px', true);
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-split-banner-row-item"
+                      data-row-shape={p.itemRowShape ?? 'default'}
+                      style={{ ...(listAlignLayout.itemStyle as React.CSSProperties) }}
+                      className={`flex items-stretch gap-2 min-h-[68px] ${hoverClass}`}
+                    >
+                      {imgSrc && (
+                        <div
+                          style={{ borderRadius: tileRadius }}
+                          className="relative w-[68px] shrink-0 overflow-hidden bg-slate-200 dark:bg-slate-800"
+                        >
+                          <SafeImage
+                            src={imgSrc}
+                            alt={title}
+                            data-testid="canvas-list-thumb"
+                            style={{ objectFit: lFit, objectPosition: lPos }}
+                            className="absolute inset-0 h-full w-full sc-hover-img"
+                          />
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          borderRadius: tileRadius,
+                          backgroundColor: listCardColors.cardBgColor,
+                          color: listCardColors.cardTextColor,
+                        }}
+                        className="flex-1 min-w-0 px-3 py-2 flex flex-col justify-start gap-0.5 overflow-hidden"
+                      >
+                        {eyebrow && (
+                          <AutoFitCardText
+                            text={eyebrow}
+                            maxPx={9.5}
+                            minPx={7.5}
+                            textWrap={effectiveTextWrap}
+                            className="w-full uppercase tracking-[0.05em] opacity-75 leading-tight"
+                          />
+                        )}
+                        <AutoFitCardText
+                          text={title}
+                          maxPx={15}
+                          minPx={9.5}
+                          textWrap={effectiveTextWrap}
+                          className="w-full uppercase font-medium tracking-[0.03em] leading-tight"
+                        />
+                        {detailItems.length > 0 && (
+                          <div className="mt-auto pt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[8.5px] opacity-75 tabular-nums">
+                            {detailItems.map((det) => (
+                              <span key={det.key} className={resolveTextWrapClass(effectiveTextWrap, 'truncate')}>
+                                {det.label}: <strong>{det.value}</strong>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sampleRows.length > 0 && isVerticalTypoPoster ? (
+              <div style={listAlignLayout.containerStyle as React.CSSProperties}>
+                {sampleRows.map((row, idx) => {
+                  const rawImg = resolveListItemRawImage(row, p.itemImageKey, true);
+                  const imgSrc = rawImg ? resolvePreviewImage(rawImg, '') : '';
+                  const title = String(row[titleKey] ?? row.name ?? `Item ${idx + 1}`);
+                  const subtitle = subKey ? String(row[subKey] ?? '') : '';
+                  const badge = badgeKey ? String(row[badgeKey] ?? '') : '';
+                  const meta = metaKey ? String(row[metaKey] ?? '') : '';
+                  const positionText = badge || meta;
+                  const posterRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '0px', true);
+                  const typo = computeVerticalPosterTypography(title, subtitle, true);
+                  return (
+                    <div
+                      key={String(row.id ?? idx)}
+                      data-testid="canvas-vertical-typo-poster-item"
+                      data-row-shape={p.itemRowShape ?? 'default'}
+                      style={{
+                        borderRadius: posterRadius,
+                        containerType: 'inline-size',
+                        backgroundColor: listCardColors.hasCustomCardBg ? listCardColors.cardBgColor : '#262930',
+                        ...(listAlignLayout.itemStyle as React.CSSProperties),
+                      }}
+                      className={`relative aspect-[2/3] w-full overflow-hidden ${hoverClass}`}
+                    >
+                      {imgSrc ? (
+                        <SafeImage
+                          src={imgSrc}
+                          alt={title}
+                          data-testid="canvas-list-thumb"
+                          style={{ objectFit: lFit, objectPosition: lPos }}
+                          className="absolute inset-0 h-full w-full sc-hover-img"
+                        />
+                      ) : (
+                        <div className="absolute inset-0 flex items-center justify-center text-white/30 font-bold text-sm">
+                          {title.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          background:
+                            'linear-gradient(to left, rgba(0,0,0,0.44) 0%, rgba(0,0,0,0.14) 30%, rgba(0,0,0,0) 58%), linear-gradient(to top, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.1) 24%, rgba(0,0,0,0) 48%)',
+                        }}
+                      />
+                      <div
+                        className="absolute right-[4%] bottom-[3.5%] top-[4%] z-10 flex flex-row-reverse items-end gap-[3%] pointer-events-none max-w-[48%]"
+                      >
+                        <span
+                          style={{
+                            writingMode: 'vertical-rl',
+                            textOrientation: 'upright',
+                            fontSize: typo.titleFontCss,
+                            letterSpacing: '0.06em',
+                            lineHeight: 1.05,
+                            textShadow: '0 1px 8px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)',
+                          }}
+                          className="uppercase text-white font-normal whitespace-nowrap max-h-full overflow-hidden"
+                        >
+                          {title}
+                        </span>
+                        {subtitle && (
+                          <span
+                            style={{
+                              writingMode: 'vertical-rl',
+                              textOrientation: 'upright',
+                              fontSize: typo.subtitleFontCss,
+                              letterSpacing: '0.08em',
+                              lineHeight: 1.05,
+                              textShadow: '0 1px 6px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.38)',
+                            }}
+                            className="uppercase text-white/90 font-normal whitespace-nowrap max-h-[88%] overflow-hidden"
+                          >
+                            {subtitle}
+                          </span>
+                        )}
+                      </div>
+                      {positionText && (
+                        <div
+                          style={{
+                            fontSize: typo.positionFontCss,
+                            letterSpacing: '0.05em',
+                            textShadow: '0 1px 6px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.4)',
+                          }}
+                          className="absolute left-[5%] bottom-[3.5%] right-[34%] z-10 pointer-events-none uppercase text-white font-normal truncate"
+                        >
+                          {positionText}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -10127,7 +10303,9 @@ export function SceneEditor({
                                               | 'profile_grid'
                                               | 'gradient_row'
                                               | 'wide_photo_bars'
-                                              | 'tall_poster_bars';
+                                              | 'tall_poster_bars'
+                                              | 'split_banner_row'
+                                              | 'vertical_typo_poster';
                                             updateSelectedWidget((w) => {
                                               const curCols = parseColumnCountValue(w.props.itemColumns, 9);
                                               const keepDynCols = isDynamicCardColumnsExpr(w.props.itemColumns);
@@ -10138,7 +10316,8 @@ export function SceneEditor({
                                                   itemLayout: nextLayout,
                                                   ...(nextLayout === 'portrait_card' ||
                                                   nextLayout === 'wide_photo_bars' ||
-                                                  nextLayout === 'tall_poster_bars'
+                                                  nextLayout === 'tall_poster_bars' ||
+                                                  nextLayout === 'vertical_typo_poster'
                                                     ? {
                                                         ...(keepDynCols
                                                           ? {}
@@ -10163,7 +10342,7 @@ export function SceneEditor({
                                                             ? { imagePosition: w.props.imagePosition ?? 'top' }
                                                             : {}),
                                                         }
-                                                      : nextLayout === 'gradient_row'
+                                                      : nextLayout === 'gradient_row' || nextLayout === 'split_banner_row'
                                                         ? {
                                                             ...(keepDynCols ? {} : { itemColumns: 1 }),
                                                             imagePosition: w.props.imagePosition ?? 'top',
@@ -10229,7 +10408,7 @@ export function SceneEditor({
                                           </span>{' '}
                                           · Valid:{' '}
                                           <span className="font-mono">
-                                            row, portrait_card, wide_photo_bars, tall_poster_bars, profile_grid, gradient_row, card, compact
+                                            row, portrait_card, wide_photo_bars, tall_poster_bars, split_banner_row, vertical_typo_poster, profile_grid, gradient_row, card, compact
                                           </span>
                                         </p>
                                       </div>
@@ -10256,7 +10435,8 @@ export function SceneEditor({
                                         );
                                         return rl === 'portrait_card' ||
                                           rl === 'wide_photo_bars' ||
-                                          rl === 'tall_poster_bars'
+                                          rl === 'tall_poster_bars' ||
+                                          rl === 'vertical_typo_poster'
                                           ? 'lift_zoom'
                                           : 'none';
                                       })()
@@ -10323,7 +10503,9 @@ export function SceneEditor({
                                             );
                                             return rl === 'wide_photo_bars' || rl === 'tall_poster_bars'
                                               ? '#24262b'
-                                              : '#1e293b';
+                                              : rl === 'split_banner_row'
+                                                ? '#333333'
+                                                : '#1e293b';
                                           })()
                                     }
                                     onChange={(e) =>
@@ -10346,7 +10528,9 @@ export function SceneEditor({
                                       );
                                       return rl === 'wide_photo_bars' || rl === 'tall_poster_bars'
                                         ? 'Default (#24262b bars)'
-                                        : 'Theme Default (e.g. #1e293b)';
+                                        : rl === 'split_banner_row'
+                                          ? 'Default (#333333 bar)'
+                                          : 'Theme Default (e.g. #1e293b)';
                                     })()}
                                     value={selectedWidget.props.itemCardBgColor ?? ''}
                                     onChange={(e) =>
