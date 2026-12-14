@@ -4,6 +4,8 @@ import type {
   ArrayRowGroupingConfig,
   BuiltInFontFamily,
   ConditionOperator,
+  DataFilterOperator,
+  DataFilterRule,
   DataRecord,
   DateConfig,
   DesktopUiScaleOption,
@@ -26,6 +28,8 @@ import type {
   PrimitiveValue,
   ResolutionPresetOption,
   RuntimeViewportMode,
+  SaveBackupPayload,
+  SaveSlot,
   SceneWidget,
   ScreenOrientation,
   ScreenScaleMode,
@@ -143,44 +147,89 @@ export interface ScreenResolutionOptionDef {
   height: number;
   portraitWidth: number;
   portraitHeight: number;
+  orientation: 'landscape' | 'portrait';
 }
 
 export const SCREEN_RESOLUTION_OPTIONS: ScreenResolutionOptionDef[] = [
   {
     value: '960x540',
-    label: '540p (960 × 540)',
-    portraitLabel: '540p (540 × 960)',
+    label: '540p Landscape (960 × 540)',
+    portraitLabel: '540p Landscape (960 × 540)',
     width: 960,
     height: 540,
     portraitWidth: 540,
     portraitHeight: 960,
+    orientation: 'landscape',
   },
   {
     value: '1280x720',
-    label: '720p (1280 × 720)',
-    portraitLabel: '720p (720 × 1280)',
+    label: '720p Landscape (1280 × 720)',
+    portraitLabel: '720p Landscape (1280 × 720)',
     width: 1280,
     height: 720,
     portraitWidth: 720,
     portraitHeight: 1280,
+    orientation: 'landscape',
   },
   {
     value: '1920x1080',
-    label: '1080p (1920 × 1080)',
-    portraitLabel: '1080p (1080 × 1920)',
+    label: '1080p Landscape (1920 × 1080)',
+    portraitLabel: '1080p Landscape (1920 × 1080)',
     width: 1920,
     height: 1080,
     portraitWidth: 1080,
     portraitHeight: 1920,
+    orientation: 'landscape',
   },
   {
     value: '2560x1440',
-    label: '2K (2560 × 1440)',
-    portraitLabel: '2K (1440 × 2560)',
+    label: '2K Landscape (2560 × 1440)',
+    portraitLabel: '2K Landscape (2560 × 1440)',
     width: 2560,
     height: 1440,
     portraitWidth: 1440,
     portraitHeight: 2560,
+    orientation: 'landscape',
+  },
+  {
+    value: '540x960',
+    label: '540p Portrait (540 × 960)',
+    portraitLabel: '540p Portrait (540 × 960)',
+    width: 540,
+    height: 960,
+    portraitWidth: 540,
+    portraitHeight: 960,
+    orientation: 'portrait',
+  },
+  {
+    value: '720x1280',
+    label: '720p Portrait (720 × 1280)',
+    portraitLabel: '720p Portrait (720 × 1280)',
+    width: 720,
+    height: 1280,
+    portraitWidth: 720,
+    portraitHeight: 1280,
+    orientation: 'portrait',
+  },
+  {
+    value: '1080x1920',
+    label: '1080p Portrait (1080 × 1920)',
+    portraitLabel: '1080p Portrait (1080 × 1920)',
+    width: 1080,
+    height: 1920,
+    portraitWidth: 1080,
+    portraitHeight: 1920,
+    orientation: 'portrait',
+  },
+  {
+    value: '1440x2560',
+    label: '2K Portrait (1440 × 2560)',
+    portraitLabel: '2K Portrait (1440 × 2560)',
+    width: 1440,
+    height: 2560,
+    portraitWidth: 1440,
+    portraitHeight: 2560,
+    orientation: 'portrait',
   },
 ];
 
@@ -198,18 +247,43 @@ function isScaleModeToken(value: string | undefined | null): value is ScreenScal
 
 function isPresetResolutionToken(value: string | undefined | null): value is ResolutionPresetOption {
   const norm = String(value ?? '').trim().toLowerCase();
-  return norm === '960x540' || norm === '1280x720' || norm === '1920x1080' || norm === '2560x1440';
+  return (
+    norm === '960x540' ||
+    norm === '1280x720' ||
+    norm === '1920x1080' ||
+    norm === '2560x1440' ||
+    norm === '540x960' ||
+    norm === '720x1280' ||
+    norm === '1080x1920' ||
+    norm === '1440x2560'
+  );
 }
 
 export function resolveBaselineResolutionPreset(
-  project: Pick<GameProject, 'itchWidth' | 'itchHeight' | 'defaultSettings'>,
+  project: Pick<GameProject, 'itchWidth' | 'itchHeight' | 'defaultSettings'> &
+    Partial<Pick<GameProject, 'screenOrientation' | 'exportPolish'>>,
 ): ResolutionPresetOption {
+  const projectIsPortrait =
+    project.screenOrientation === 'portrait' || project.exportPolish?.aspectRatioMode === '9:16';
   const defRes = String(project.defaultSettings?.resolution ?? '').trim().toLowerCase();
-  if (isPresetResolutionToken(defRes)) return defRes;
-  if (defRes === '1024x768') return '1280x720';
-  if (defRes === '1600x900') return '1920x1080';
   const rawW = Number(project.itchWidth) || 0;
   const rawH = Number(project.itchHeight) || 0;
+  const pickPortraitPresetFromDims = (): ResolutionPresetOption => {
+    const shortest = rawW > 0 && rawH > 0 ? Math.min(rawW, rawH) : 720;
+    if (shortest <= 600) return '540x960';
+    if (shortest >= 1350) return '1440x2560';
+    if (shortest >= 980) return '1080x1920';
+    return '720x1280';
+  };
+  if (isPresetResolutionToken(defRes)) {
+    if (projectIsPortrait && defRes === '1280x720' && rawW > 0 && rawH > rawW) {
+      return pickPortraitPresetFromDims();
+    }
+    return defRes;
+  }
+  if (defRes === '1024x768') return projectIsPortrait ? '720x1280' : '1280x720';
+  if (defRes === '1600x900') return projectIsPortrait ? '1080x1920' : '1920x1080';
+  if (projectIsPortrait) return pickPortraitPresetFromDims();
   if (rawW > 0 && rawH > 0) {
     const shortest = Math.min(rawW, rawH);
     if (shortest <= 600) return '960x540';
@@ -260,64 +334,65 @@ export function resolveGameStageConfig(
       ? resNorm
       : projectScaleMode;
 
-  const isPortrait = project.screenOrientation === 'portrait' || polish.aspectRatioMode === '9:16';
+  const projectIsPortrait =
+    project.screenOrientation === 'portrait' || polish.aspectRatioMode === '9:16';
   const rawW = Number(project.itchWidth) || 0;
   const rawH = Number(project.itchHeight) || 0;
   const baselineRes = resolveBaselineResolutionPreset(project);
   const defaultRes = String(project.defaultSettings?.resolution ?? '').trim();
-  const activeRes =
-    !resNorm || isScaleModeToken(resNorm)
-      ? (isScaleModeToken(defaultRes) ? '' : defaultRes)
-      : String(runtimeResolution ?? '').trim();
+  const hasExplicitRuntimeRes = Boolean(resNorm && !isScaleModeToken(resNorm));
+  const activeRes = !hasExplicitRuntimeRes
+    ? (isScaleModeToken(defaultRes) ? '' : defaultRes)
+    : String(runtimeResolution ?? '').trim();
   const rm = /^(\d+)x(\d+)$/.exec(activeRes);
+  const rmW = rm ? Number(rm[1]) : 0;
+  const rmH = rm ? Number(rm[2]) : 0;
+  const explicitPortraitRes = Boolean(rm && rmH > rmW);
+  const explicitLandscapeRes = Boolean(rm && rmW > rmH);
   const runtimeChangedRes = Boolean(
-    rm &&
+    hasExplicitRuntimeRes &&
+      rm &&
       ((defaultRes && !isScaleModeToken(defaultRes) && activeRes.toLowerCase() !== defaultRes.toLowerCase()) ||
         activeRes.toLowerCase() !== baselineRes),
   );
 
+  let isPortrait = explicitPortraitRes
+    ? true
+    : runtimeChangedRes && explicitLandscapeRes
+      ? false
+      : projectIsPortrait;
   let width = 1280;
   let height = 720;
   let aspectRatio = '16 / 9';
 
-  if (isPortrait) {
-    if (runtimeChangedRes && rm) {
-      const rw = Number(rm[1]);
-      const rh = Number(rm[2]);
-      const presetMatch = SCREEN_RESOLUTION_OPTIONS.find((o) => o.value === activeRes.toLowerCase());
-      if (presetMatch) {
-        width = presetMatch.portraitWidth;
-        height = presetMatch.portraitHeight;
-      } else {
-        width = Math.min(rw, rh);
-        height = Math.max(rw, rh);
-      }
-    } else {
-      const hasPortraitDims = rawW > 0 && (rawH > rawW || rawW <= 600);
-      width = hasPortraitDims ? Math.round(rawW) : 480;
-      height =
-        hasPortraitDims && rawH >= 500
-          ? Math.round(rawH)
-          : Math.round((width * 16) / 9);
-    }
+  if (explicitPortraitRes) {
+    width = rmW;
+    height = rmH;
+    isPortrait = true;
+    aspectRatio = `${width} / ${height}`;
+  } else if (isPortrait) {
+    const hasPortraitDims = rawW > 0 && (rawH > rawW || rawW <= 600);
+    width = hasPortraitDims ? Math.round(rawW) : 480;
+    height =
+      hasPortraitDims && rawH >= 500
+        ? Math.round(rawH)
+        : Math.round((width * 16) / 9);
     aspectRatio = `${width} / ${height}`;
   } else if (polish.aspectRatioMode === '4:3') {
     if (runtimeChangedRes && rm) {
-      const rh = Number(rm[2]);
-      const rw = Number(rm[1]);
       if (isPresetResolutionToken(activeRes.toLowerCase())) {
-        height = rh;
-        width = Math.round((rh * 4) / 3);
+        height = rmH;
+        width = Math.round((rmH * 4) / 3);
       } else {
-        width = rw;
-        height = rh;
+        width = rmW;
+        height = rmH;
       }
     } else if (rawW > 0 && (rawW !== 1280 || rawH !== 720)) {
       width = Math.round(rawW);
       height = rawH > 0 ? Math.round(rawH) : Math.round((width * 3) / 4);
     } else if (rm) {
-      width = Number(rm[1]);
-      height = Number(rm[2]);
+      width = rmW;
+      height = rmH;
     } else {
       width = 1024;
       height = 768;
@@ -325,19 +400,20 @@ export function resolveGameStageConfig(
     aspectRatio = '4 / 3';
   } else {
     if (runtimeChangedRes && rm) {
-      width = Number(rm[1]);
-      height = Number(rm[2]);
+      width = rmW;
+      height = rmH;
     } else if (rawW > 0 && rawH > 0 && (rawW !== 1280 || rawH !== 720)) {
       width = Math.round(rawW);
       height = Math.round(rawH);
     } else if (rm) {
-      width = Number(rm[1]);
-      height = Number(rm[2]);
+      width = rmW;
+      height = rmH;
     } else {
       width = rawW > 0 ? Math.round(rawW) : 1280;
       height = rawH > 0 ? Math.round(rawH) : 720;
     }
-    aspectRatio = polish.aspectRatioMode === '16:9' ? '16 / 9' : `${width} / ${height}`;
+    aspectRatio =
+      polish.aspectRatioMode === '16:9' && !isPortrait ? '16 / 9' : `${width} / ${height}`;
   }
 
   return {
@@ -1768,6 +1844,10 @@ export function evaluateSingleCondition(
       return String(leftVal ?? '') === rightStr;
     case 'not_equals':
       return String(leftVal ?? '') !== rightStr;
+    case 'contains':
+      return String(leftVal ?? '').toLowerCase().includes(rightStr.toLowerCase());
+    case 'not_contains':
+      return !String(leftVal ?? '').toLowerCase().includes(rightStr.toLowerCase());
     case 'gte':
       return Number(leftVal ?? 0) >= Number(rightStr);
     case 'lte':
@@ -1994,7 +2074,7 @@ export function coerceWidgetPropOverride(
   if (propName === 'visible') {
     return rawValue !== 'false' && rawValue !== '0';
   }
-  if (propName === 'itemColumns') {
+  if (propName === 'itemColumns' || propName === 'itemColumnsMobile') {
     return parseColumnCountValue(rawValue, MAX_CARD_COLUMNS) ?? 2;
   }
   if (propName === 'itemLayout') {
@@ -2002,8 +2082,14 @@ export function coerceWidgetPropOverride(
     const matched = CARD_LAYOUT_LOWER_MAP.get(trimmed.toLowerCase());
     return matched ?? (trimmed || 'row');
   }
-  if (propName === 'itemImageKey') {
+  if (propName === 'itemImageKey' || propName === 'sortByKey') {
     return rawValue.trim();
+  }
+  if (propName === 'sortDirection') {
+    const lower = rawValue.trim().toLowerCase();
+    return lower === 'asc' || lower === 'ascending' || lower === 'a-z' || lower === 'low'
+      ? 'asc'
+      : 'desc';
   }
   if (propName === 'sidebarWidth') {
     return normalizeSidebarWidth(rawValue, 300);
@@ -2259,8 +2345,17 @@ function summarizeAction(action: EventAction): string {
       if (action.propName === 'itemColumns') {
         return `Card Columns → ${action.propValueExpr ?? '2'}`;
       }
+      if (action.propName === 'itemColumnsMobile') {
+        return `Mobile Columns → ${action.propValueExpr ?? '1'}`;
+      }
       if (action.propName === 'itemImageKey') {
         return `Card Image Field → ${action.propValueExpr || 'photo'}`;
+      }
+      if (action.propName === 'sortByKey') {
+        return `Sort Field → ${action.propValueExpr || 'name'}`;
+      }
+      if (action.propName === 'sortDirection') {
+        return `Sort Direction → ${action.propValueExpr || 'desc'}`;
       }
       if (action.propName === 'sidebarWidth') {
         return `Sidebar Width → ${action.propValueExpr || '300'}px`;
@@ -3357,6 +3452,8 @@ function triggerDisplayLabel(triggerType: EventTriggerType, matcher: EventMatche
       return `Calendar Date Changed`;
     case 'on_custom_event':
       return `Linked (${matcher.eventName ?? 'event'})`;
+    case 'on_viewport_change':
+      return `Screen / Orientation Changed`;
   }
 }
 
@@ -7493,6 +7590,460 @@ export function resolveCollapsibleConfig(
   const padding = Math.max(0, Number(p.padding ?? 14) || 0);
   return { title, subtitle, defaultOpen, gap, padding };
 }
+
+// ============================================================
+// Advanced Data List / Grid / Table Filtering, Search, Pagination,
+// Dynamic Sort Direction, Responsive Mobile Columns & Save Backup
+// ============================================================
+
+export interface AdvancedDataFilterOptions {
+  filterKey?: string;
+  filterOperator?: DataFilterOperator;
+  filterEqualsExpr?: string;
+  extraFilters?: DataFilterRule[];
+  searchExpr?: string;
+  inlineSearchQuery?: string;
+  searchFields?: string;
+}
+
+function buildCrossArrayAliases(expectedLower: string, state: GameRuntimeState): Set<string> {
+  const accepted = new Set<string>([expectedLower]);
+  if (!expectedLower) return accepted;
+  for (const arr of Object.values(state.data.arrays ?? {})) {
+    if (!Array.isArray(arr)) continue;
+    for (const rec of arr) {
+      if (!rec || typeof rec !== 'object') continue;
+      const recId = String(rec.id ?? '').trim().toLowerCase();
+      const recName = String(rec.name ?? '').trim().toLowerCase();
+      const recTitle = String(rec.title ?? '').trim().toLowerCase();
+      if (
+        (recId && recId === expectedLower) ||
+        (recName && recName === expectedLower) ||
+        (recTitle && recTitle === expectedLower)
+      ) {
+        if (recId) accepted.add(recId);
+        if (recName) accepted.add(recName);
+        if (recTitle) accepted.add(recTitle);
+      }
+    }
+  }
+  return accepted;
+}
+
+function isLikelyImageDataString(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('asset:') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://')
+  );
+}
+
+function matchesSingleDataFilterRule(
+  item: DataRecord,
+  key: string,
+  operator: DataFilterOperator,
+  expected: string,
+  state: GameRuntimeState,
+  aliasCache: Map<string, Set<string>>,
+): boolean {
+  const rawVal = item[key];
+  const valStr = String(rawVal ?? '').trim();
+  const valLower = valStr.toLowerCase();
+  const expectedLower = expected.toLowerCase();
+
+  switch (operator) {
+    case 'contains':
+      return valLower.includes(expectedLower);
+    case 'not_contains':
+      return !valLower.includes(expectedLower);
+    case 'gte': {
+      const a = Number(String(rawVal ?? '').replace(/,/g, '').trim());
+      const b = Number(expected.replace(/,/g, '').trim());
+      return Number.isFinite(a) && Number.isFinite(b) ? a >= b : valLower >= expectedLower;
+    }
+    case 'lte': {
+      const a = Number(String(rawVal ?? '').replace(/,/g, '').trim());
+      const b = Number(expected.replace(/,/g, '').trim());
+      return Number.isFinite(a) && Number.isFinite(b) ? a <= b : valLower <= expectedLower;
+    }
+    case 'not_equals': {
+      let aliases = aliasCache.get(expectedLower);
+      if (!aliases) {
+        aliases = buildCrossArrayAliases(expectedLower, state);
+        aliasCache.set(expectedLower, aliases);
+      }
+      return !aliases.has(valLower);
+    }
+    case 'equals':
+    default: {
+      let aliases = aliasCache.get(expectedLower);
+      if (!aliases) {
+        aliases = buildCrossArrayAliases(expectedLower, state);
+        aliasCache.set(expectedLower, aliases);
+      }
+      return aliases.has(valLower);
+    }
+  }
+}
+
+/**
+ * Full-featured filter pipeline for Data List, Item Grid & Data Table:
+ * - Primary filter (supports equals, not_equals, contains, not_contains, gte, lte)
+ * - Unlimited stacked `extraFilters` (AND logic; empty resolved values act as "Show All")
+ * - Live search from `inlineSearchQuery` and/or variable-bound `searchExpr`
+ *   across `searchFields` (comma-separated) or all non-image text/number fields.
+ */
+export function filterDataListItemsAdvanced(
+  items: DataRecord[],
+  opts: AdvancedDataFilterOptions,
+  state: GameRuntimeState,
+  project: GameProject,
+): DataRecord[] {
+  if (!Array.isArray(items) || items.length === 0) return items ?? [];
+
+  const aliasCache = new Map<string, Set<string>>();
+  const activeRules: Array<{ key: string; operator: DataFilterOperator; expected: string }> = [];
+
+  // 1. Primary filter
+  const primaryKey = (opts.filterKey ?? '').trim();
+  const primaryExpr = (opts.filterEqualsExpr ?? '').trim();
+  if (primaryKey && primaryExpr) {
+    const resolved = resolveFilterExpectedValue(primaryExpr, state, project).trim();
+    // Preserve backward compatibility for exact-match equals when expr is explicit literal,
+    // while allowing dynamic variable filters that resolve to "" to behave as "Show All"
+    // ONLY when an operator or dynamic expression is empty. Wait: keep primary equals matching
+    // filterDataListItems behavior when primaryOperator is 'equals' & expr is non-dynamic,
+    // and treat empty dynamic variable as "Show All" if it's a dynamic expression!
+    const isDynamic =
+      primaryExpr.includes('{{') ||
+      primaryExpr.startsWith('variables.') ||
+      primaryExpr.startsWith('dictionaries.');
+    if (!isDynamic || resolved !== '') {
+      activeRules.push({
+        key: primaryKey,
+        operator: opts.filterOperator ?? 'equals',
+        expected: resolved,
+      });
+    }
+  }
+
+  // 2. Stacked extra filters
+  if (Array.isArray(opts.extraFilters)) {
+    for (const rule of opts.extraFilters) {
+      const k = (rule?.key ?? '').trim();
+      const expr = (rule?.valueExpr ?? '').trim();
+      if (!k || !expr) continue;
+      const resolved = resolveFilterExpectedValue(expr, state, project).trim();
+      if (!resolved) continue; // Blank resolved value = "Show All"
+      activeRules.push({
+        key: k,
+        operator: rule.operator ?? 'equals',
+        expected: resolved,
+      });
+    }
+  }
+
+  // 3. Live Search terms (inline bar + optional variable-bound searchExpr)
+  const searchTerms: string[] = [];
+  const inlineQ = (opts.inlineSearchQuery ?? '').trim().toLowerCase();
+  if (inlineQ) searchTerms.push(inlineQ);
+  const exprQRaw = (opts.searchExpr ?? '').trim();
+  if (exprQRaw) {
+    const resolvedQ = resolveFilterExpectedValue(exprQRaw, state, project).trim().toLowerCase();
+    if (resolvedQ && resolvedQ !== inlineQ) searchTerms.push(resolvedQ);
+  }
+
+  if (activeRules.length === 0 && searchTerms.length === 0) {
+    return items;
+  }
+
+  const explicitSearchFields = (opts.searchFields ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return items.filter((item) => {
+    for (const rule of activeRules) {
+      if (!matchesSingleDataFilterRule(item, rule.key, rule.operator, rule.expected, state, aliasCache)) {
+        return false;
+      }
+    }
+
+    if (searchTerms.length > 0) {
+      const fieldsToCheck =
+        explicitSearchFields.length > 0
+          ? explicitSearchFields
+          : Object.keys(item).filter(
+              (k) => !/photo|image|avatar|portrait|banner|thumb|cover|icon|url/i.test(k),
+            );
+      const haystack = fieldsToCheck
+        .map((k) => {
+          const v = item[k];
+          if (v === undefined || v === null || isLikelyImageDataString(v)) return '';
+          return String(v);
+        })
+        .join(' ')
+        .toLowerCase();
+      for (const term of searchTerms) {
+        if (!haystack.includes(term)) return false;
+      }
+    }
+
+    return true;
+  });
+}
+
+export interface PaginatedResult<T> {
+  visibleItems: T[];
+  currentPage: number;
+  totalPages: number;
+  totalItems: number;
+  pageSize: number;
+  hasPrev: boolean;
+  hasNext: boolean;
+  remainingCount: number;
+}
+
+export function paginateItems<T>(
+  items: T[],
+  requestedPage: number,
+  rawPageSize: number | undefined,
+  style: 'pages' | 'load_more' = 'pages',
+): PaginatedResult<T> {
+  const totalItems = Array.isArray(items) ? items.length : 0;
+  const pageSize = Math.max(1, Math.min(200, Math.round(Number(rawPageSize ?? 12) || 12)));
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const currentPage = Math.max(1, Math.min(totalPages, Math.floor(Number(requestedPage) || 1)));
+
+  if (style === 'load_more') {
+    const endIdx = Math.min(totalItems, currentPage * pageSize);
+    return {
+      visibleItems: items.slice(0, endIdx),
+      currentPage,
+      totalPages,
+      totalItems,
+      pageSize,
+      hasPrev: currentPage > 1,
+      hasNext: endIdx < totalItems,
+      remainingCount: Math.max(0, totalItems - endIdx),
+    };
+  }
+
+  const startIdx = (currentPage - 1) * pageSize;
+  const endIdx = Math.min(totalItems, startIdx + pageSize);
+  return {
+    visibleItems: items.slice(startIdx, endIdx),
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    hasPrev: currentPage > 1,
+    hasNext: currentPage < totalPages,
+    remainingCount: Math.max(0, totalItems - endIdx),
+  };
+}
+
+/**
+ * Resolves a dynamic or static Sort Direction ('asc' | 'desc' | '{{variables.sortDir}}').
+ */
+export function parseSortDirectionToken(raw: unknown): 'asc' | 'desc' | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const lower = String(raw).trim().toLowerCase();
+  if (!lower) return undefined;
+  if (lower === 'asc' || lower === 'ascending' || lower === 'a-z' || lower === 'az' || lower === 'low' || lower === '1') {
+    return 'asc';
+  }
+  if (lower === 'desc' || lower === 'descending' || lower === 'z-a' || lower === 'za' || lower === 'high' || lower === '-1') {
+    return 'desc';
+  }
+  return undefined;
+}
+
+export function resolveDynamicSortDirection(
+  rawSortDirection: string | undefined,
+  sortByKey: string | undefined,
+  widgetType: string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+): 'asc' | 'desc' {
+  const direct = parseSortDirectionToken(rawSortDirection);
+  if (direct) return direct;
+  const raw = String(rawSortDirection ?? '').trim();
+  if (raw && isDynamicSortExpression(raw)) {
+    const resolved = raw.includes('{{')
+      ? resolveTemplateString(raw, state, project).trim()
+      : String(resolvePathValue(raw, state, project) ?? '').trim();
+    const parsed = parseSortDirectionToken(resolved);
+    if (parsed) return parsed;
+  }
+  return resolveWidgetSortDirection(rawSortDirection, sortByKey, widgetType);
+}
+
+export function resolveDynamicSortDirectionFromData(
+  rawSortDirection: string | undefined,
+  sortByKey: string | undefined,
+  widgetType: string | undefined,
+  data: GameProject['data'] | undefined,
+): 'asc' | 'desc' {
+  const direct = parseSortDirectionToken(rawSortDirection);
+  if (direct) return direct;
+  const raw = String(rawSortDirection ?? '').trim();
+  if (raw && isDynamicSortExpression(raw)) {
+    const resolved = resolveDynamicSortFieldFromData(raw, data);
+    const parsed = parseSortDirectionToken(resolved);
+    if (parsed) return parsed;
+  }
+  return resolveWidgetSortDirection(rawSortDirection, sortByKey, widgetType);
+}
+
+/**
+ * Resolves the effective column count for Data List / Item Grid taking optional
+ * Mobile / Portrait column override (`itemColumnsMobile`) into account.
+ */
+export function resolveResponsiveCardColumns(
+  desktopCols: number | string | undefined,
+  mobileCols: number | string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+  maxCols = MAX_CARD_COLUMNS,
+): number | undefined {
+  const viewportMode = getStateViewportMode(state, project);
+  if (viewportMode === 'mobile_portrait' && mobileCols !== undefined && mobileCols !== null && String(mobileCols).trim() !== '') {
+    const resolvedMobile = resolveDynamicCardColumns(mobileCols, state, project, maxCols);
+    if (resolvedMobile !== undefined) return resolvedMobile;
+  }
+  return resolveDynamicCardColumns(desktopCols, state, project, maxCols);
+}
+
+// ============================================================
+// Player Save Backup / Transfer (Export JSON & Save Code)
+// ============================================================
+
+export const SAVE_CODE_PREFIX = 'OTGSAVE1:';
+
+export function serializeSaveBackupPayload(
+  projectId: string,
+  projectTitle: string,
+  currentState: GameRuntimeState,
+  saveSlots: SaveSlot[],
+  autoSave?: SaveSlot | null,
+): SaveBackupPayload {
+  return {
+    format: 'otg_save_backup_v1',
+    projectId,
+    projectTitle,
+    exportedAtIso: new Date().toISOString(),
+    currentState,
+    saveSlots: Array.isArray(saveSlots) ? saveSlots : [],
+    ...(autoSave ? { autoSave } : {}),
+  };
+}
+
+function utf8ToBase64(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  if (typeof btoa === 'function') {
+    return btoa(binary);
+  }
+  return Buffer.from(bytes).toString('base64');
+}
+
+function base64ToUtf8(b64: string): string {
+  if (typeof atob === 'function') {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+  return Buffer.from(b64, 'base64').toString('utf8');
+}
+
+export function encodeSaveCode(payload: SaveBackupPayload): string {
+  return `${SAVE_CODE_PREFIX}${utf8ToBase64(JSON.stringify(payload))}`;
+}
+
+export function decodeSaveCode(rawInput: string): string {
+  const trimmed = String(rawInput ?? '').trim();
+  if (trimmed.startsWith(SAVE_CODE_PREFIX)) {
+    return base64ToUtf8(trimmed.slice(SAVE_CODE_PREFIX.length).trim());
+  }
+  return trimmed;
+}
+
+export function parseAndValidateSaveBackup(
+  rawText: string,
+  expectedProjectId?: string,
+):
+  | { ok: true; payload: SaveBackupPayload; projectMismatch: boolean }
+  | { ok: false; error: string } {
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Save data is empty. Paste a save code or select a .json save file.' };
+  }
+  let jsonText = trimmed;
+  try {
+    jsonText = decodeSaveCode(trimmed);
+  } catch {
+    return { ok: false, error: 'Invalid save code format (could not decode).' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return { ok: false, error: 'Save file or code is not valid JSON.' };
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Invalid save backup object.' };
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const currentState = obj.currentState as GameRuntimeState | undefined;
+  if (
+    !currentState ||
+    typeof currentState !== 'object' ||
+    typeof currentState.currentSceneId !== 'string' ||
+    !currentState.data ||
+    typeof currentState.data !== 'object'
+  ) {
+    return {
+      ok: false,
+      error: 'Save backup is missing valid game state (currentSceneId / data).',
+    };
+  }
+
+  const slots = Array.isArray(obj.saveSlots)
+    ? (obj.saveSlots as SaveSlot[]).filter(
+        (s) => s && typeof s === 'object' && typeof s.slotId === 'number' && s.state && typeof s.state === 'object',
+      )
+    : [];
+
+  const payload: SaveBackupPayload = {
+    format: 'otg_save_backup_v1',
+    projectId: typeof obj.projectId === 'string' ? obj.projectId : '',
+    projectTitle: typeof obj.projectTitle === 'string' ? obj.projectTitle : 'Saved Game',
+    exportedAtIso: typeof obj.exportedAtIso === 'string' ? obj.exportedAtIso : new Date().toISOString(),
+    currentState,
+    saveSlots: slots,
+    ...(obj.autoSave && typeof obj.autoSave === 'object' ? { autoSave: obj.autoSave as SaveSlot } : {}),
+  };
+
+  const projectMismatch = Boolean(
+    expectedProjectId && payload.projectId && payload.projectId !== expectedProjectId,
+  );
+
+  return { ok: true, payload, projectMismatch };
+}
+
 
 
 

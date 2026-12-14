@@ -53,7 +53,15 @@ export type SfxPresetId =
 export type FontSizeOption = 'small' | 'medium' | 'large' | 'xlarge';
 export type TextSpeedOption = 'slow' | 'normal' | 'fast' | 'instant';
 
-export type ResolutionPresetOption = '960x540' | '1280x720' | '1920x1080' | '2560x1440';
+export type ResolutionPresetOption =
+  | '960x540'
+  | '1280x720'
+  | '1920x1080'
+  | '2560x1440'
+  | '540x960'
+  | '720x1280'
+  | '1080x1920'
+  | '1440x2560';
 
 export type ResolutionOption =
   | ResolutionPresetOption
@@ -357,6 +365,21 @@ export interface JukeboxTrackDef {
   lockedHint?: string;
 }
 
+export type DataFilterOperator =
+  | 'equals'
+  | 'not_equals'
+  | 'contains'
+  | 'not_contains'
+  | 'gte'
+  | 'lte';
+
+export interface DataFilterRule {
+  id: string;
+  key: string;
+  operator?: DataFilterOperator;
+  valueExpr: string;
+}
+
 export interface WidgetProps {
   // Per-widget custom appearance (supported across all widgets & containers)
   bgColor?: string;
@@ -533,7 +556,21 @@ export interface WidgetProps {
   /** Optional max number of items/rows to show after filtering and sorting (e.g. Top 10 Leaderboard). */
   maxItems?: number;
   filterKey?: string;
+  filterOperator?: DataFilterOperator;
   filterEqualsExpr?: string;
+  /** Additional stacked filter rules (AND logic) for Data List, Item Grid & Data Table. */
+  extraFilters?: DataFilterRule[];
+  /** Built-in live search bar rendered above Data List, Item Grid & Data Table. */
+  showSearchBar?: boolean;
+  searchPlaceholder?: string;
+  /** Optional variable / template expression driving live search (e.g. '{{variables.searchQuery}}'). */
+  searchExpr?: string;
+  /** Optional comma-separated field names to search (blank = all non-image text/number fields). */
+  searchFields?: string;
+  /** Pagination / Load More controls for large Data Lists, Item Grids & Data Tables. */
+  paginationEnabled?: boolean;
+  pageSize?: number;
+  paginationStyle?: 'pages' | 'load_more';
   clickNavigateSceneId?: string;
   clickSaveToVariable?: string;
   clickSaveField?: string;
@@ -550,6 +587,8 @@ export interface WidgetProps {
   itemCardBgColor?: string;
   itemRowShape?: 'default' | 'rounded' | 'pill' | 'square';
   itemColumns?: number | string;
+  /** Optional Mobile / Portrait column override (1–9 or variable expression; blank = inherit Desktop itemColumns). */
+  itemColumnsMobile?: number | string;
   dataListAlign?: 'left' | 'center' | 'right';
   itemTitleKey?: string;
   itemSubtitleKey?: string;
@@ -566,7 +605,7 @@ export interface WidgetProps {
   // Universal Data Table
   tableColumns?: TableColumnDef[];
   sortByKey?: string;
-  sortDirection?: 'asc' | 'desc';
+  sortDirection?: 'asc' | 'desc' | (string & {});
   showRankColumn?: boolean;
   highlightRowKey?: string;
   highlightRowValue?: string;
@@ -574,6 +613,8 @@ export interface WidgetProps {
   // Save Slots
   slotCount?: number;
   afterLoadSceneId?: string;
+  /** Show Export/Import Save File (.json) & Save Code backup bar inside Save Slots (default true). */
+  showSaveBackup?: boolean;
 
   // Stat Bar / Radar Chart
   chartType?: 'bar' | 'radar';
@@ -649,6 +690,7 @@ export type EventTriggerType =
   | 'on_timer'
   | 'on_scene_start'
   | 'on_date_change'
+  | 'on_viewport_change'
   | 'on_custom_event';
 
 export interface EventTrigger {
@@ -664,6 +706,8 @@ export interface EventTrigger {
 export type ConditionOperator =
   | 'equals'
   | 'not_equals'
+  | 'contains'
+  | 'not_contains'
   | 'gte'
   | 'lte'
   | 'gt'
@@ -781,7 +825,10 @@ export interface EventAction {
     | 'textColor'
     | 'itemLayout'
     | 'itemColumns'
+    | 'itemColumnsMobile'
     | 'itemImageKey'
+    | 'sortByKey'
+    | 'sortDirection'
     | 'sidebarWidth';
   propValueExpr?: string;
   tabIndex?: number;
@@ -944,6 +991,16 @@ export interface SaveSlot {
   subtitle: string;
   inGameDateIso: string;
   state: GameRuntimeState;
+}
+
+export interface SaveBackupPayload {
+  format: 'otg_save_backup_v1';
+  projectId: string;
+  projectTitle: string;
+  exportedAtIso: string;
+  currentState: GameRuntimeState;
+  saveSlots: SaveSlot[];
+  autoSave?: SaveSlot | null;
 }
 
 export interface ProjectSummary {

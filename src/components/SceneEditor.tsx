@@ -102,6 +102,7 @@ import {
   resolveDynamicCardLayoutFromData,
   resolveDynamicSelectOptions,
   resolveDynamicSidebarWidthFromData,
+  resolveDynamicSortDirectionFromData,
   resolveDynamicSortFieldFromData,
   resolveEffectiveListColumns,
   resolveHboxChildAlign,
@@ -144,6 +145,8 @@ import type {
   ChoiceMenuOption,
   ConditionOperator,
   CustomEventRecipe,
+  DataFilterOperator,
+  DataFilterRule,
   DevicePreviewMode,
   GalleryItemDef,
   GameEvent,
@@ -1292,12 +1295,16 @@ export function SceneEditor({
           ? sortArrayRecords(
               rawListRows,
               resolvedGridPreviewSort,
-              resolveWidgetSortDirection(p.sortDirection, p.sortByKey, w.type),
+              resolveDynamicSortDirectionFromData(p.sortDirection, p.sortByKey, w.type, project.data),
             )
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
-        const rawGridCols = p.itemColumns ?? p.columns;
+        const isMobilePreview = devicePreview === 'phone';
+        const rawGridCols =
+          isMobilePreview && p.itemColumnsMobile !== undefined && String(p.itemColumnsMobile).trim() !== ''
+            ? p.itemColumnsMobile
+            : (p.itemColumns ?? p.columns);
         const gridCols =
           resolveDynamicCardColumnsFromData(rawGridCols, project.data, 9) ??
           parseColumnCountValue(rawGridCols, 9) ??
@@ -1999,12 +2006,16 @@ export function SceneEditor({
           ? sortArrayRecords(
               rawListRows,
               resolvedListPreviewSort,
-              resolveWidgetSortDirection(p.sortDirection, p.sortByKey, w.type),
+              resolveDynamicSortDirectionFromData(p.sortDirection, p.sortByKey, w.type, project.data),
             )
           : rawListRows;
         const limitedPreviewRows =
           p.maxItems && p.maxItems > 0 ? sortedPreviewRows.slice(0, p.maxItems) : sortedPreviewRows;
-        const rawBaseListCols = p.itemColumns ?? p.columns;
+        const isMobilePreview = devicePreview === 'phone';
+        const rawBaseListCols =
+          isMobilePreview && p.itemColumnsMobile !== undefined && String(p.itemColumnsMobile).trim() !== ''
+            ? p.itemColumnsMobile
+            : (p.itemColumns ?? p.columns);
         const resolvedDynListCols = isDynamicCardColumnsExpr(rawBaseListCols)
           ? resolveDynamicCardColumnsFromData(rawBaseListCols, project.data, 9)
           : undefined;
@@ -2077,11 +2088,21 @@ export function SceneEditor({
               </div>
               <div className="mt-0.5 opacity-80">
                 Renders each item ({layoutLabel} · {listCols} {listCols === 1 ? 'col' : 'cols'}
+                {p.itemColumnsMobile ? ` · Mobile ${p.itemColumnsMobile}` : ''}
                 {p.dataListAlign && p.dataListAlign !== 'left' ? ` · Align ${p.dataListAlign}` : ''})
+                {p.showSearchBar || p.searchExpr ? ' · Live Search' : ''}
+                {(p.extraFilters?.length ?? 0) > 0 ? ` · +${p.extraFilters!.length} Filters` : ''}
+                {p.paginationEnabled ? ` · ${p.paginationStyle === 'load_more' ? 'Load More' : 'Pages'} (${p.pageSize ?? 12}/pg)` : ''}
                 {imgKey ? ` · Image: ${imgKey} (${lDims.orientation}${sizeNote}${roundNote}${fitNote})` : ''}
                 {p.hoverEffect && p.hoverEffect !== 'none' ? ` · Hover: ${p.hoverEffect}` : isPortraitCard || isPhotoBars ? ' · Hover: lift_zoom' : ''}
               </div>
             </div>
+            {p.showSearchBar && (
+              <div className="flex items-center gap-1.5 rounded-md border border-slate-300/80 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px] text-slate-400">
+                <Search className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
+                <span className="truncate">{p.searchPlaceholder || 'Search items...'}</span>
+              </div>
+            )}
             {sampleRows.length > 0 && isPhotoBars ? (
               <div style={listAlignLayout.containerStyle as React.CSSProperties}>
                 {sampleRows.map((row, idx) => {
@@ -2797,8 +2818,14 @@ export function SceneEditor({
         const tableSources = getCombinedArraySources(p.dataSource, p.extraDataSources);
         const rawTableRows = resolveMultiArrayRecords(project.data.arrays, p.dataSource, p.extraDataSources);
         const effectiveTableSortKey = resolveDynamicSortFieldFromData(p.sortByKey, project.data);
+        const effectiveTableSortDir = resolveDynamicSortDirectionFromData(
+          p.sortDirection,
+          p.sortByKey,
+          w.type,
+          project.data,
+        );
         const sortedTableRows = effectiveTableSortKey
-          ? sortArrayRecords(rawTableRows, effectiveTableSortKey, p.sortDirection === 'asc' ? 'asc' : 'desc')
+          ? sortArrayRecords(rawTableRows, effectiveTableSortKey, effectiveTableSortDir)
           : rawTableRows;
         const limitedTableRows =
           p.maxItems && p.maxItems > 0 ? sortedTableRows.slice(0, p.maxItems) : sortedTableRows;
@@ -2812,27 +2839,34 @@ export function SceneEditor({
           <div
             data-testid="canvas-data-table-preview"
             data-text-wrap={effectiveTextWrap || 'default'}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
+            className="w-full min-w-0 max-w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-2"
             style={customStyle}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="font-semibold truncate">
                 Data Table →{' '}
                 {tableSources.length > 0
                   ? tableSources.map((s) => `arrays.${s}`).join(' + ')
                   : p.dataSource || 'arrays.leaderboard'}
                 {p.maxItems && p.maxItems > 0 ? ` · Top ${p.maxItems}` : ''}
+                {p.paginationEnabled ? ` · ${p.pageSize ?? 12}/pg` : ''}
               </div>
               {p.sortByKey && (
-                <span className="text-[10px] font-mono opacity-75">
+                <span className="text-[10px] font-mono opacity-75 shrink-0">
                   Sort: {effectiveTableSortKey || p.sortByKey}
-                  {effectiveTableSortKey && effectiveTableSortKey !== p.sortByKey.trim() ? ' (var)' : ''} ({p.sortDirection === 'asc' ? '↑' : '↓'})
+                  {effectiveTableSortKey && effectiveTableSortKey !== p.sortByKey.trim() ? ' (var)' : ''} ({effectiveTableSortDir === 'asc' ? '↑' : '↓'})
                 </span>
               )}
             </div>
+            {p.showSearchBar && (
+              <div className="flex items-center gap-1.5 rounded-md border border-slate-300/80 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px] text-slate-400">
+                <Search className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
+                <span className="truncate">{p.searchPlaceholder || 'Search table...'}</span>
+              </div>
+            )}
             {previewCols.length > 0 ? (
-              <div className="overflow-x-auto rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <table className="w-full text-left border-collapse text-[11px]">
+              <div className="w-full min-w-0 max-w-full overflow-x-auto rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <table className="w-full max-w-full text-left border-collapse text-[11px]">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase opacity-75">
                       {p.showRankColumn && <th className="py-1.5 px-2 w-10">Rank</th>}
@@ -5126,6 +5160,8 @@ export function SceneEditor({
                         >
                           <option value="equals">equals (=)</option>
                           <option value="not_equals">not equals (≠)</option>
+                          <option value="contains">contains text</option>
+                          <option value="not_contains">does NOT contain</option>
                           <option value="gte">≥ at least</option>
                           <option value="gt">&gt; greater</option>
                           <option value="lte">≤ at most</option>
@@ -7208,6 +7244,8 @@ export function SceneEditor({
                               <option value="lte">&lt;= (at most)</option>
                               <option value="equals">equals</option>
                               <option value="not_equals">not equals</option>
+                              <option value="contains">contains text</option>
+                              <option value="not_contains">does NOT contain</option>
                               <option value="gte">&gt;= (at least)</option>
                               <option value="gt">&gt; (greater than)</option>
                               <option value="is_empty">is empty</option>
@@ -9407,26 +9445,93 @@ export function SceneEditor({
                                   })()}
                                 </div>
                                 <div>
-                                  <label
-                                    htmlFor="insp-table-sort-dir"
-                                    className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                                  >
-                                    Direction
-                                  </label>
-                                  <select
-                                    id="insp-table-sort-dir"
-                                    value={selectedWidget.props.sortDirection ?? 'desc'}
-                                    onChange={(e) =>
-                                      updateSelectedWidget((w) => ({
-                                        ...w,
-                                        props: { ...w.props, sortDirection: e.target.value as 'asc' | 'desc' },
-                                      }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                                  >
-                                    <option value="desc">High → Low / Z → A</option>
-                                    <option value="asc">Low → High / A → Z</option>
-                                  </select>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label
+                                      htmlFor="insp-table-sort-dir"
+                                      className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                                    >
+                                      Direction (Static or Variable)
+                                    </label>
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      label="Use Var"
+                                      ariaLabel="Pick variable for Table Sort Direction"
+                                      testId="insp-table-sort-dir-var-btn"
+                                      onInsert={(token) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, sortDirection: token },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                  {isDynamicSortExpression(selectedWidget.props.sortDirection) ? (
+                                    <div className="space-y-1">
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          id="insp-table-sort-dir"
+                                          data-testid="insp-table-sort-dir-var-input"
+                                          type="text"
+                                          placeholder="{{variables.sortDir}} (asc / desc)"
+                                          value={selectedWidget.props.sortDirection ?? ''}
+                                          onChange={(e) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, sortDirection: e.target.value },
+                                            }))
+                                          }
+                                          className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, sortDirection: 'desc' },
+                                            }))
+                                          }
+                                          className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                        >
+                                          Preset
+                                        </button>
+                                      </div>
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                                        Live direction:{' '}
+                                        <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                          {resolveDynamicSortDirectionFromData(
+                                            selectedWidget.props.sortDirection,
+                                            selectedWidget.props.sortByKey,
+                                            selectedWidget.type,
+                                            project.data,
+                                          )}
+                                        </span>
+                                      </p>
+                                    </div>
+                                  ) : (
+                                    <select
+                                      id="insp-table-sort-dir"
+                                      value={selectedWidget.props.sortDirection ?? 'desc'}
+                                      onChange={(e) => {
+                                        if (e.target.value === '__custom_var__') {
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, sortDirection: '{{variables.sortDir}}' },
+                                          }));
+                                          return;
+                                        }
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, sortDirection: e.target.value as 'asc' | 'desc' },
+                                        }));
+                                      }}
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                                    >
+                                      <option value="desc">High → Low / Z → A</option>
+                                      <option value="asc">Low → High / A → Z</option>
+                                      <option value="__custom_var__">Use Variable / Expression…</option>
+                                    </select>
+                                  )}
                                 </div>
                               </div>
                               <div>
@@ -9452,6 +9557,131 @@ export function SceneEditor({
                                   }}
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs tabular-nums"
                                 />
+                              </div>
+
+                              {/* Table Search, Multi-Filter & Pagination */}
+                              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    data-testid="insp-table-show-search"
+                                    checked={Boolean(selectedWidget.props.showSearchBar)}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, showSearchBar: e.target.checked },
+                                      }))
+                                    }
+                                  />
+                                  Show Built-In Live Search Bar
+                                </label>
+                                {selectedWidget.props.showSearchBar && (
+                                  <input
+                                    type="text"
+                                    aria-label="Table search placeholder"
+                                    placeholder="Search placeholder (e.g. Search rows...)"
+                                    value={selectedWidget.props.searchPlaceholder ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, searchPlaceholder: e.target.value || undefined },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                                  />
+                                )}
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    aria-label="Table variable search query"
+                                    placeholder="Or bind search variable (e.g. {{variables.searchQuery}})"
+                                    value={selectedWidget.props.searchExpr ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, searchExpr: e.target.value || undefined },
+                                      }))
+                                    }
+                                    className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                  />
+                                  <InsertVariableButton
+                                    project={project}
+                                    compact
+                                    label="Var"
+                                    ariaLabel="Pick variable for table search"
+                                    onInsert={(tok) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, searchExpr: tok },
+                                      }))
+                                    }
+                                  />
+                                </div>
+                                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    data-testid="insp-table-pagination-toggle"
+                                    checked={Boolean(selectedWidget.props.paginationEnabled)}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          paginationEnabled: e.target.checked,
+                                          pageSize: w.props.pageSize ?? 12,
+                                          paginationStyle: w.props.paginationStyle ?? 'pages',
+                                        },
+                                      }))
+                                    }
+                                  />
+                                  Enable Pagination / Load More
+                                </label>
+                                {selectedWidget.props.paginationEnabled && (
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                        Rows Per Page
+                                      </label>
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={200}
+                                        value={selectedWidget.props.pageSize ?? 12}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: {
+                                              ...w.props,
+                                              pageSize: Math.max(1, Math.min(200, Math.round(Number(e.target.value) || 12))),
+                                            },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs tabular-nums"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                        Pager Style
+                                      </label>
+                                      <select
+                                        value={selectedWidget.props.paginationStyle ?? 'pages'}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: {
+                                              ...w.props,
+                                              paginationStyle: e.target.value as 'pages' | 'load_more',
+                                            },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                                      >
+                                        <option value="pages">Prev / Next Pages</option>
+                                        <option value="load_more">Load More Button</option>
+                                      </select>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -10833,6 +11063,106 @@ export function SceneEditor({
                                 );
                               })()}
 
+                              {/* Optional Mobile / Portrait Columns Override */}
+                              {(() => {
+                                const rawMobCols = selectedWidget.props.itemColumnsMobile;
+                                const isDynMobCols = isDynamicCardColumnsExpr(rawMobCols);
+                                const resolvedMobPreview = isDynMobCols
+                                  ? resolveDynamicCardColumnsFromData(rawMobCols, project.data, 9)
+                                  : parseColumnCountValue(rawMobCols, 9);
+                                return (
+                                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5 space-y-1.5">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <label
+                                        htmlFor="insp-list-cols-mobile"
+                                        className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                                      >
+                                        Mobile / Portrait Columns (Optional)
+                                      </label>
+                                      <InsertVariableButton
+                                        project={project}
+                                        compact
+                                        label="Use Var"
+                                        ariaLabel="Pick variable for Mobile Columns"
+                                        testId="insp-list-cols-mobile-var-btn"
+                                        onInsert={(token) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, itemColumnsMobile: token },
+                                          }))
+                                        }
+                                      />
+                                    </div>
+                                    {!isDynMobCols ? (
+                                      <select
+                                        id="insp-list-cols-mobile"
+                                        data-testid="insp-list-cols-mobile"
+                                        value={resolvedMobPreview ?? ''}
+                                        onChange={(e) => {
+                                          if (e.target.value === '') {
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumnsMobile: undefined },
+                                            }));
+                                          } else if (e.target.value === '__custom_var__') {
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumnsMobile: '{{variables.mobileColumns}}' },
+                                            }));
+                                          } else {
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumnsMobile: Number(e.target.value) || 1 },
+                                            }));
+                                          }
+                                        }}
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                                      >
+                                        <option value="">Same as Desktop Columns</option>
+                                        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((c) => (
+                                          <option key={c} value={c}>
+                                            {c} {c === 1 ? 'Column' : 'Columns'} on Mobile / Portrait
+                                          </option>
+                                        ))}
+                                        <option value="__custom_var__">Use Variable / Write Expression…</option>
+                                      </select>
+                                    ) : (
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          id="insp-list-cols-mobile"
+                                          data-testid="insp-list-cols-mobile-var-input"
+                                          type="text"
+                                          placeholder="e.g. {{variables.mobileColumns}}"
+                                          value={String(rawMobCols ?? '')}
+                                          onChange={(e) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumnsMobile: e.target.value || undefined },
+                                            }))
+                                          }
+                                          className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, itemColumnsMobile: undefined },
+                                            }))
+                                          }
+                                          className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                        >
+                                          Reset
+                                        </button>
+                                      </div>
+                                    )}
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                      Automatically switches column count on phones / portrait screens without writing Event Sheet rules.
+                                    </p>
+                                  </div>
+                                );
+                              })()}
+
                               <div>
                                 <span className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                                   Card Alignment
@@ -10955,34 +11285,101 @@ export function SceneEditor({
                                 />
                               </div>
                               <div>
-                                <label
-                                  htmlFor="insp-list-sort-dir"
-                                  className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                                >
-                                  Direction
-                                </label>
-                                <select
-                                  id="insp-list-sort-dir"
-                                  data-testid="insp-list-sort-dir"
-                                  value={resolveWidgetSortDirection(
-                                    selectedWidget.props.sortDirection,
-                                    selectedWidget.props.sortByKey,
-                                    selectedWidget.type,
-                                  )}
-                                  onChange={(e) =>
-                                    updateSelectedWidget((w) => ({
-                                      ...w,
-                                      props: {
-                                        ...w.props,
-                                        sortDirection: e.target.value as 'asc' | 'desc',
-                                      },
-                                    }))
-                                  }
-                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                                >
-                                  <option value="desc">High → Low / Z → A</option>
-                                  <option value="asc">Low → High / A → Z</option>
-                                </select>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                  <label
+                                    htmlFor="insp-list-sort-dir"
+                                    className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                                  >
+                                    Direction (Static or Variable)
+                                  </label>
+                                  <InsertVariableButton
+                                    project={project}
+                                    compact
+                                    label="Use Var"
+                                    ariaLabel="Pick variable for Sort Direction"
+                                    testId="insp-list-sort-dir-var-btn"
+                                    onInsert={(token) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, sortDirection: token },
+                                      }))
+                                    }
+                                  />
+                                </div>
+                                {isDynamicSortExpression(selectedWidget.props.sortDirection) ? (
+                                  <div className="space-y-1">
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        id="insp-list-sort-dir"
+                                        data-testid="insp-list-sort-dir-var-input"
+                                        type="text"
+                                        placeholder="{{variables.sortDir}} (asc / desc)"
+                                        value={selectedWidget.props.sortDirection ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, sortDirection: e.target.value },
+                                          }))
+                                        }
+                                        className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, sortDirection: 'desc' },
+                                          }))
+                                        }
+                                        className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                      >
+                                        Preset
+                                      </button>
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                                      Live direction:{' '}
+                                      <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                        {resolveDynamicSortDirectionFromData(
+                                          selectedWidget.props.sortDirection,
+                                          selectedWidget.props.sortByKey,
+                                          selectedWidget.type,
+                                          project.data,
+                                        )}
+                                      </span>
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <select
+                                    id="insp-list-sort-dir"
+                                    data-testid="insp-list-sort-dir"
+                                    value={resolveWidgetSortDirection(
+                                      selectedWidget.props.sortDirection,
+                                      selectedWidget.props.sortByKey,
+                                      selectedWidget.type,
+                                    )}
+                                    onChange={(e) => {
+                                      if (e.target.value === '__custom_var__') {
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, sortDirection: '{{variables.sortDir}}' },
+                                        }));
+                                        return;
+                                      }
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          sortDirection: e.target.value as 'asc' | 'desc',
+                                        },
+                                      }));
+                                    }}
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                                  >
+                                    <option value="desc">High → Low / Z → A</option>
+                                    <option value="asc">Low → High / A → Z</option>
+                                    <option value="__custom_var__">Use Variable / Expression…</option>
+                                  </select>
+                                )}
                               </div>
                             </div>
                             <div>
@@ -11009,8 +11406,86 @@ export function SceneEditor({
                                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs tabular-nums"
                               />
                             </div>
+                            {/* Pagination / Load More Controls */}
+                            <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  data-testid="insp-list-pagination-toggle"
+                                  checked={Boolean(selectedWidget.props.paginationEnabled)}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: {
+                                        ...w.props,
+                                        paginationEnabled: e.target.checked,
+                                        pageSize: w.props.pageSize ?? 12,
+                                        paginationStyle: w.props.paginationStyle ?? 'pages',
+                                      },
+                                    }))
+                                  }
+                                />
+                                Enable Pagination / Load More
+                              </label>
+                              {selectedWidget.props.paginationEnabled && (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label
+                                      htmlFor="insp-list-page-size"
+                                      className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                    >
+                                      Items Per Page
+                                    </label>
+                                    <input
+                                      id="insp-list-page-size"
+                                      data-testid="insp-list-page-size"
+                                      type="number"
+                                      min={1}
+                                      max={200}
+                                      value={selectedWidget.props.pageSize ?? 12}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            pageSize: Math.max(1, Math.min(200, Math.round(Number(e.target.value) || 12))),
+                                          },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs tabular-nums"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor="insp-list-page-style"
+                                      className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                    >
+                                      Navigation Style
+                                    </label>
+                                    <select
+                                      id="insp-list-page-style"
+                                      data-testid="insp-list-page-style"
+                                      value={selectedWidget.props.paginationStyle ?? 'pages'}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            paginationStyle: e.target.value as 'pages' | 'load_more',
+                                          },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                                    >
+                                      <option value="pages">Prev / Next Pages</option>
+                                      <option value="load_more">Load More Button</option>
+                                    </select>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                             <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                              Leave blank if you sort dynamically with <strong>Sort Array</strong> buttons in the Event Sheet.
+                              Leave sort blank if you sort dynamically with <strong>Sort Array</strong> buttons in the Event Sheet.
                             </p>
                           </div>
 
@@ -11415,38 +11890,318 @@ export function SceneEditor({
                                   </div>
 
                                   {selectedWidget.props.filterKey && (
-                                    <div>
-                                      <label
-                                        htmlFor="insp-list-filter-expr"
-                                        className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                    <div className="space-y-2">
+                                      <div>
+                                        <label
+                                          htmlFor="insp-list-filter-op"
+                                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                        >
+                                          Match Mode
+                                        </label>
+                                        <select
+                                          id="insp-list-filter-op"
+                                          data-testid="insp-list-filter-op"
+                                          value={selectedWidget.props.filterOperator ?? 'equals'}
+                                          onChange={(e) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: {
+                                                ...w.props,
+                                                filterOperator: e.target.value as DataFilterOperator,
+                                              },
+                                            }))
+                                          }
+                                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                                        >
+                                          <option value="equals">Equals (Exact / Alias)</option>
+                                          <option value="not_equals">Does Not Equal</option>
+                                          <option value="contains">Contains Text</option>
+                                          <option value="not_contains">Does Not Contain</option>
+                                          <option value="gte">&gt;= At Least (Number)</option>
+                                          <option value="lte">&lt;= At Most (Number)</option>
+                                        </select>
+                                      </div>
+                                      <div>
+                                        <label
+                                          htmlFor="insp-list-filter-expr"
+                                          className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                        >
+                                          Filter Value (Variable or Text)
+                                        </label>
+                                        <input
+                                          id="insp-list-filter-expr"
+                                          data-testid="insp-list-filter-expr"
+                                          type="text"
+                                          placeholder="{{variables.selectedGroupId}} or exact value"
+                                          value={selectedWidget.props.filterEqualsExpr ?? ''}
+                                          onChange={(e) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: {
+                                                ...w.props,
+                                                filterEqualsExpr: e.target.value || undefined,
+                                              },
+                                            }))
+                                          }
+                                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                                        />
+                                        {!selectedWidget.props.filterEqualsExpr && (
+                                          <p className="text-[10px] text-amber-700 dark:text-amber-400 mt-1">
+                                            Pick a variable above (or type a value) so this list knows which{' '}
+                                            <code className="font-mono">{selectedWidget.props.filterKey}</code> to show.
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Additional Stacked Filters (Multi-Filter AND) */}
+                                  <div className="pt-2 border-t border-blue-200/70 dark:border-blue-900/60 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                        Additional Filters (Multi-Filter)
+                                      </span>
+                                      <button
+                                        type="button"
+                                        data-testid="insp-list-add-extra-filter"
+                                        onClick={() =>
+                                          updateSelectedWidget((w) => {
+                                            const nextRule: DataFilterRule = {
+                                              id: `flt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                                              key: boundFieldKeys[0] ?? 'name',
+                                              operator: 'equals',
+                                              valueExpr: '',
+                                            };
+                                            return {
+                                              ...w,
+                                              props: {
+                                                ...w.props,
+                                                extraFilters: [...(w.props.extraFilters ?? []), nextRule],
+                                              },
+                                            };
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                                       >
-                                        Must Equal (Variable or Exact Value)
-                                      </label>
+                                        <Plus className="h-3 w-3" aria-hidden="true" />
+                                        Add Filter
+                                      </button>
+                                    </div>
+                                    {(selectedWidget.props.extraFilters ?? []).map((rule, rIdx) => (
+                                      <div
+                                        key={rule.id}
+                                        className="rounded-md border border-blue-200/80 dark:border-blue-800/70 bg-white dark:bg-slate-900 p-2 space-y-1.5"
+                                      >
+                                        <div className="flex items-center justify-between gap-1">
+                                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                            AND Filter #{rIdx + 2}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            aria-label={`Remove filter ${rIdx + 2}`}
+                                            onClick={() =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: {
+                                                  ...w.props,
+                                                  extraFilters: (w.props.extraFilters ?? []).filter(
+                                                    (f) => f.id !== rule.id,
+                                                  ),
+                                                },
+                                              }))
+                                            }
+                                            className="text-slate-400 hover:text-red-600 cursor-pointer"
+                                          >
+                                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                          </button>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                          <select
+                                            aria-label={`Filter ${rIdx + 2} field`}
+                                            value={rule.key}
+                                            onChange={(e) =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: {
+                                                  ...w.props,
+                                                  extraFilters: (w.props.extraFilters ?? []).map((f) =>
+                                                    f.id === rule.id ? { ...f, key: e.target.value } : f,
+                                                  ),
+                                                },
+                                              }))
+                                            }
+                                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-[11px] font-mono"
+                                          >
+                                            {boundFieldKeys.map((fk) => (
+                                              <option key={fk} value={fk}>
+                                                {fk}
+                                              </option>
+                                            ))}
+                                            {rule.key && !boundFieldKeys.includes(rule.key) && (
+                                              <option value={rule.key}>{rule.key}</option>
+                                            )}
+                                          </select>
+                                          <select
+                                            aria-label={`Filter ${rIdx + 2} operator`}
+                                            value={rule.operator ?? 'equals'}
+                                            onChange={(e) =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: {
+                                                  ...w.props,
+                                                  extraFilters: (w.props.extraFilters ?? []).map((f) =>
+                                                    f.id === rule.id
+                                                      ? { ...f, operator: e.target.value as DataFilterOperator }
+                                                      : f,
+                                                  ),
+                                                },
+                                              }))
+                                            }
+                                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-[11px]"
+                                          >
+                                            <option value="equals">Equals</option>
+                                            <option value="not_equals">Not Equals</option>
+                                            <option value="contains">Contains</option>
+                                            <option value="not_contains">Not Contains</option>
+                                            <option value="gte">&gt;= Min</option>
+                                            <option value="lte">&lt;= Max</option>
+                                          </select>
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            type="text"
+                                            aria-label={`Filter ${rIdx + 2} value`}
+                                            placeholder="{{variables.filterPosition}} (blank = All)"
+                                            value={rule.valueExpr}
+                                            onChange={(e) =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: {
+                                                  ...w.props,
+                                                  extraFilters: (w.props.extraFilters ?? []).map((f) =>
+                                                    f.id === rule.id ? { ...f, valueExpr: e.target.value } : f,
+                                                  ),
+                                                },
+                                              }))
+                                            }
+                                            className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px] font-mono"
+                                          />
+                                          <InsertVariableButton
+                                            project={project}
+                                            compact
+                                            label="Var"
+                                            ariaLabel={`Insert variable into filter ${rIdx + 2}`}
+                                            onInsert={(tok) =>
+                                              updateSelectedWidget((w) => ({
+                                                ...w,
+                                                props: {
+                                                  ...w.props,
+                                                  extraFilters: (w.props.extraFilters ?? []).map((f) =>
+                                                    f.id === rule.id ? { ...f, valueExpr: tok } : f,
+                                                  ),
+                                                },
+                                              }))
+                                            }
+                                          />
+                                        </div>
+                                      </div>
+                                    ))}
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                      Tip: Blank variable values automatically act as <strong>Show All</strong>, perfect for multi-dropdown filters.
+                                    </p>
+                                  </div>
+
+                                  {/* 3. Live Search Bar & Variable Search */}
+                                  <div className="pt-2 border-t border-blue-200/70 dark:border-blue-900/60 space-y-2">
+                                    <div className={INSPECTOR_SECTION_HEADING}>Live Search</div>
+                                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
                                       <input
-                                        id="insp-list-filter-expr"
-                                        data-testid="insp-list-filter-expr"
-                                        type="text"
-                                        placeholder="{{variables.selectedGroupId}} or exact value"
-                                        value={selectedWidget.props.filterEqualsExpr ?? ''}
+                                        type="checkbox"
+                                        data-testid="insp-list-show-search"
+                                        checked={Boolean(selectedWidget.props.showSearchBar)}
                                         onChange={(e) =>
                                           updateSelectedWidget((w) => ({
                                             ...w,
-                                            props: {
-                                              ...w.props,
-                                              filterEqualsExpr: e.target.value || undefined,
-                                            },
+                                            props: { ...w.props, showSearchBar: e.target.checked },
+                                          }))
+                                        }
+                                      />
+                                      Show Built-In Search Bar Above List
+                                    </label>
+                                    {selectedWidget.props.showSearchBar && (
+                                      <input
+                                        type="text"
+                                        data-testid="insp-list-search-placeholder"
+                                        aria-label="Search bar placeholder"
+                                        placeholder="Placeholder (e.g. Search member name or group...)"
+                                        value={selectedWidget.props.searchPlaceholder ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, searchPlaceholder: e.target.value || undefined },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                      />
+                                    )}
+                                    <div>
+                                      <label
+                                        htmlFor="insp-list-search-expr"
+                                        className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                      >
+                                        Or Bind Search to Text Input Variable (Optional)
+                                      </label>
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          id="insp-list-search-expr"
+                                          data-testid="insp-list-search-expr"
+                                          type="text"
+                                          placeholder="{{variables.searchQuery}}"
+                                          value={selectedWidget.props.searchExpr ?? ''}
+                                          onChange={(e) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, searchExpr: e.target.value || undefined },
+                                            }))
+                                          }
+                                          className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                                        />
+                                        <InsertVariableButton
+                                          project={project}
+                                          compact
+                                          label="Var"
+                                          ariaLabel="Pick variable for Live Search"
+                                          onInsert={(tok) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              props: { ...w.props, searchExpr: tok },
+                                            }))
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <label
+                                        htmlFor="insp-list-search-fields"
+                                        className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                      >
+                                        Searchable Fields (Optional, comma-separated)
+                                      </label>
+                                      <input
+                                        id="insp-list-search-fields"
+                                        type="text"
+                                        placeholder="Blank = search all text fields (e.g. name,group,position)"
+                                        value={selectedWidget.props.searchFields ?? ''}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            props: { ...w.props, searchFields: e.target.value || undefined },
                                           }))
                                         }
                                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
                                       />
-                                      {!selectedWidget.props.filterEqualsExpr && (
-                                        <p className="text-[10px] text-amber-700 dark:text-amber-400 mt-1">
-                                          Pick a variable above (or type a value) so this list knows which{' '}
-                                          <code className="font-mono">{selectedWidget.props.filterKey}</code> to show.
-                                        </p>
-                                      )}
                                     </div>
-                                  )}
+                                  </div>
                                 </div>
                               </div>
                             );
@@ -12317,6 +13072,69 @@ export function SceneEditor({
                         }
                       />
                       Show High Contrast &amp; Reduced Motion toggles
+                    </label>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'save_slots' && (
+                  <div className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Save Slots &amp; Player Backup</div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                        Number of Save Slots (1–12)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={selectedWidget.props.slotCount ?? 6}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              slotCount: Math.max(1, Math.min(12, Math.round(Number(e.target.value) || 6))),
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                        Go To Scene After Load (Optional)
+                      </label>
+                      <select
+                        value={selectedWidget.props.afterLoadSceneId ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, afterLoadSceneId: e.target.value || undefined },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">Stay on Saved Scene</option>
+                        {project.scenes.map((sc) => (
+                          <option key={sc.id} value={sc.id}>
+                            {sc.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid="insp-save-slots-backup-toggle"
+                        checked={selectedWidget.props.showSaveBackup !== false}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, showSaveBackup: e.target.checked },
+                          }))
+                        }
+                      />
+                      Show Export / Import Save File (.json) &amp; Copy/Paste Save Code
                     </label>
                   </div>
                 )}

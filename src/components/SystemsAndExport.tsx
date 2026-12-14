@@ -2541,15 +2541,20 @@ export function SystemsAndExport({
                 }
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
               >
-                {SCREEN_RESOLUTION_OPTIONS.map((opt) => {
-                  const isPort =
-                    project.screenOrientation === 'portrait' || project.exportPolish?.aspectRatioMode === '9:16';
-                  return (
+                <optgroup label="Landscape">
+                  {SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'landscape').map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {isPort ? opt.portraitLabel : opt.label}
+                      {opt.label}
                     </option>
-                  );
-                })}
+                  ))}
+                </optgroup>
+                <optgroup label="Portrait">
+                  {SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'portrait').map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
             <div>

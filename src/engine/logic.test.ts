@@ -172,6 +172,17 @@ import {
   triggerAllEvents,
   triggerSceneEvents,
   VERTICAL_TYPO_POSTER_FONT_FAMILY,
+  filterDataListItemsAdvanced,
+  paginateItems,
+  parseSortDirectionToken,
+  resolveDynamicSortDirection,
+  resolveDynamicSortDirectionFromData,
+  resolveResponsiveCardColumns,
+  SAVE_CODE_PREFIX,
+  serializeSaveBackupPayload,
+  encodeSaveCode,
+  decodeSaveCode,
+  parseAndValidateSaveBackup,
 } from './logic';
 import { isContainerWidget } from './types';
 import { WIDGET_CATALOG } from './widgetCatalog';
@@ -189,11 +200,17 @@ import {
   renderStockButtonIconSvg,
 } from './buttonIcons';
 import {
+  arrayTemplateCsv,
   arrayToCsv,
   csvToArrayRecords,
+  csvToDictionary,
   csvToLocalization,
+  csvToVariables,
+  dictionaryToCsv,
   localizationToCsv,
+  mergeArrayRecordsFromCsv,
   parseCsv,
+  variablesToCsv,
 } from './csvUtils';
 import {
   EVENT_RECIPES,
@@ -5549,10 +5566,10 @@ test('v2.52: Variable-bound Data List Columns, separated Screen Resolution (540p
   ).nextState;
   assert.equal(evState.widgetOverrides['list_roster']?.itemColumns, 4);
 
-  // 2. Screen Resolution (540p, 720p, 1080p, 2K) is cleanly separated from Screen Scaling (Fit, Fill, Stretch, Exact Virtual Scale)
+  // 2. Screen Resolution (Landscape + Portrait 540p, 720p, 1080p, 2K) is cleanly separated from Screen Scaling (Fit, Fill, Stretch, Exact Virtual Scale)
   assert.deepEqual(
     SCREEN_RESOLUTION_OPTIONS.map((o) => o.value),
-    ['960x540', '1280x720', '1920x1080', '2560x1440'],
+    ['960x540', '1280x720', '1920x1080', '2560x1440', '540x960', '720x1280', '1080x1920', '1440x2560'],
   );
   assert.deepEqual(
     SCREEN_SCALE_MODE_OPTIONS.map((o) => o.value),
@@ -5579,12 +5596,12 @@ test('v2.52: Variable-bound Data List Columns, separated Screen Resolution (540p
   assert.equal(cfg2kScale.height, 1440);
   assert.equal(cfg2kScale.scaleMode, 'scale');
 
-  // Portrait preset swaps dimensions cleanly while preserving independent scaleMode
+  // Explicit portrait preset resolves portrait dimensions cleanly while preserving independent scaleMode
   const portraitProject = createDefaultProject();
   portraitProject.screenOrientation = 'portrait';
   portraitProject.itchWidth = 540;
   portraitProject.itchHeight = 960;
-  const port1080Stretch = resolveGameStageConfig(portraitProject, '1920x1080', 'stretch');
+  const port1080Stretch = resolveGameStageConfig(portraitProject, '1080x1920', 'stretch');
   assert.equal(port1080Stretch.width, 1080);
   assert.equal(port1080Stretch.height, 1920);
   assert.equal(port1080Stretch.scaleMode, 'stretch');
@@ -5607,10 +5624,10 @@ test('v2.52: Variable-bound Data List Columns, separated Screen Resolution (540p
   assert.ok(html.includes("renderedSelectConfigs['__a11y_scale']"));
   assert.ok(html.includes('data-sc-select-trigger="__a11y_scale"'));
   assert.ok(html.includes('data-a11y-scale="1"'));
-  assert.ok(html.includes("['960x540','540p (960 × 540)']"));
-  assert.ok(html.includes("['960x540','540p (540 × 960)']"));
-  assert.ok(html.includes("['2560x1440','2K (2560 × 1440)']"));
-  assert.ok(html.includes("['2560x1440','2K (1440 × 2560)']"));
+  assert.ok(html.includes("['960x540','540p Landscape (960 × 540)','Landscape']"));
+  assert.ok(html.includes("['540x960','540p Portrait (540 × 960)','Portrait']"));
+  assert.ok(html.includes("['2560x1440','2K Landscape (2560 × 1440)','Landscape']"));
+  assert.ok(html.includes("['1440x2560','2K Portrait (1440 × 2560)','Portrait']"));
   assert.ok(html.includes('function parseColCount('));
   assert.ok(html.includes('function resolveCardColumns('));
   assert.ok(html.includes('resolveListCols('));
@@ -6341,13 +6358,11 @@ test('v2.65: Borderless photo thumbnails on Horizontal Row, Square Grid, and Car
 });
 
 test('v2.66: Portrait Card swaps font sizes between Name (Badge pill) and Subtitle across HTML5 export & changelog', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.66.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.66.0');
-  assert.ok(latestEn[0].title.includes('Portrait Card'));
-  assert.ok((latestId[0].titleId ?? '').includes('Tukar Ukuran Font'));
+  // 1. Bilingual changelog entry for v2.66
+  const v266Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.66.0');
+  assert.ok(v266Entry);
+  assert.ok(v266Entry.title.includes('Portrait Card'));
+  assert.ok((v266Entry.titleId ?? '').includes('Tukar Ukuran Font'));
 
   // 2. Standalone HTML5 export gives Portrait Card Name badge 15px (auto-fit) and Subtitle 10px
   const project = createDefaultProject();
@@ -6359,5 +6374,277 @@ test('v2.66: Portrait Card swaps font sizes between Name (Badge pill) and Subtit
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
 
+test('v2.67: Live Search, Multi-Filter, Pagination, Mobile Columns, Dynamic Sort Direction, contains/not_contains, Save Backup Transfer, CSV Suite & HTML5 export parity', () => {
+  // 1. Version bump & bilingual changelog entry preserved
+  const entry267 = ENGINE_CHANGELOG.find((e) => e.version === '2.67.0');
+  assert.ok(entry267);
+  assert.ok(entry267.title.includes('Live Search'));
+  assert.ok((entry267.titleId ?? '').includes('Pencarian Live'));
 
+  // 2. Live Search & Multi-Filter (primary filterOperator + extraFilters + searchExpr + inlineSearchQuery + searchFields)
+  const project = createDefaultProject();
+  project.data.variables.selectedRole = 'Vocal';
+  project.data.variables.minScore = 80;
+  project.data.variables.sortDir = 'desc';
+  const state = createInitialRuntimeState(project);
+  const roster = [
+    { id: 'm1', name: 'Karina', group: 'aespa', role: 'Main Vocal', score: 95, photo: 'data:image/png;base64,KARINA_IMAGE_DATA' },
+    { id: 'm2', name: 'Winter', group: 'aespa', role: 'Lead Vocal', score: 92, photo: 'data:image/png;base64,WINTER_IMAGE_DATA' },
+    { id: 'm3', name: 'Giselle', group: 'aespa', role: 'Main Rapper', score: 86, photo: 'data:image/png;base64,GISELLE_IMAGE_DATA' },
+    { id: 'm4', name: 'Ningning', group: 'aespa', role: 'Main Vocal', score: 75, photo: 'data:image/png;base64,NINGNING_IMAGE_DATA' },
+    { id: 'm5', name: 'Wonyoung', group: 'IVE', role: 'Center Vocal', score: 98, photo: 'data:image/png;base64,WONYOUNG_IMAGE_DATA' },
+  ];
+
+  // Filter: group equals 'aespa' AND role contains {{variables.selectedRole}} AND score gte {{variables.minScore}}
+  const multiFiltered = filterDataListItemsAdvanced(
+    roster,
+    {
+      filterKey: 'group',
+      filterOperator: 'equals',
+      filterEqualsExpr: 'aespa',
+      extraFilters: [
+        { id: 'f1', key: 'role', operator: 'contains', valueExpr: '{{variables.selectedRole}}' },
+        { id: 'f2', key: 'score', operator: 'gte', valueExpr: '{{variables.minScore}}' },
+      ],
+    },
+    state,
+    project,
+  );
+  assert.deepEqual(multiFiltered.map((r) => r.name), ['Karina', 'Winter']);
+
+  // Live search ignores base64 data:image strings and respects searchFields
+  const imgSearchIgnored = filterDataListItemsAdvanced(
+    roster,
+    { inlineSearchQuery: 'KARINA_IMAGE_DATA' },
+    state,
+    project,
+  );
+  assert.equal(imgSearchIgnored.length, 0);
+
+  const nameOnlySearch = filterDataListItemsAdvanced(
+    roster,
+    { inlineSearchQuery: 'won', searchFields: 'name,group' },
+    state,
+    project,
+  );
+  assert.deepEqual(nameOnlySearch.map((r) => r.name), ['Wonyoung']);
+
+  // 3. Pagination & Load More
+  const p1 = paginateItems(roster, 1, 2, 'pages');
+  assert.equal(p1.totalPages, 3);
+  assert.equal(p1.hasPrev, false);
+  assert.equal(p1.hasNext, true);
+  assert.deepEqual(p1.visibleItems.map((r) => r.id), ['m1', 'm2']);
+
+  const p2 = paginateItems(roster, 2, 2, 'pages');
+  assert.equal(p2.hasPrev, true);
+  assert.equal(p2.hasNext, true);
+  assert.deepEqual(p2.visibleItems.map((r) => r.id), ['m3', 'm4']);
+
+  const lm2 = paginateItems(roster, 2, 2, 'load_more');
+  assert.equal(lm2.visibleItems.length, 4);
+  assert.equal(lm2.hasNext, true);
+  assert.equal(lm2.remainingCount, 1);
+
+  // 4. Dynamic (Variable-Bound) Sort Direction & Responsive Mobile Columns
+  assert.equal(parseSortDirectionToken('ascending'), 'asc');
+  assert.equal(parseSortDirectionToken('Z-A'), 'desc');
+  assert.equal(parseSortDirectionToken('unknown'), undefined);
+  assert.equal(resolveDynamicSortDirection('{{variables.sortDir}}', 'score', 'data_list', state, project), 'desc');
+  assert.equal(resolveDynamicSortDirectionFromData('variables.sortDir', 'score', 'data_list', project.data), 'desc');
+  const ascState = { ...state, data: { ...state.data, variables: { ...state.data.variables, sortDir: 'asc' } } };
+  assert.equal(resolveDynamicSortDirection('{{variables.sortDir}}', 'score', 'data_list', ascState, project), 'asc');
+
+  const desktopState = { ...state, viewportMode: 'desktop_landscape' as const };
+  const mobileState = { ...state, viewportMode: 'mobile_portrait' as const };
+  assert.equal(resolveResponsiveCardColumns(4, 2, desktopState, project), 4);
+  assert.equal(resolveResponsiveCardColumns(4, 2, mobileState, project), 2);
+  assert.equal(resolveResponsiveCardColumns(4, undefined, mobileState, project), 4);
+
+  // coerceWidgetPropOverride handles new properties
+  assert.equal(coerceWidgetPropOverride('itemColumnsMobile', '2'), 2);
+  assert.equal(coerceWidgetPropOverride('sortByKey', ' popularity '), 'popularity');
+  assert.equal(coerceWidgetPropOverride('sortDirection', 'DESC'), 'desc');
+
+  // 5. contains & not_contains condition operators
+  const condState = {
+    ...state,
+    data: { ...state.data, variables: { ...state.data.variables, playerTitle: 'Starlight Producer' } },
+  };
+  assert.equal(
+    evaluateSingleCondition({ leftPath: 'variables.playerTitle', operator: 'contains', rightValue: 'starlight' }, condState, project),
+    true,
+  );
+  assert.equal(
+    evaluateSingleCondition({ leftPath: 'variables.playerTitle', operator: 'not_contains', rightValue: 'rookie' }, condState, project),
+    true,
+  );
+  assert.equal(
+    evaluateSingleCondition({ leftPath: 'variables.playerTitle', operator: 'not_contains', rightValue: 'Producer' }, condState, project),
+    false,
+  );
+
+  // 6. Player Save Backup & Transfer (OTGSAVE1 code & JSON round-trip)
+  const slots = [
+    { slotId: 1, title: 'Slot One', subtitle: '$500', savedAtIso: '2026-01-01T00:00:00.000Z', inGameDateIso: '2026-01-01', state },
+  ];
+  const payload = serializeSaveBackupPayload(project.id, project.title, state, slots, null);
+  const code = encodeSaveCode(payload);
+  assert.ok(code.startsWith(SAVE_CODE_PREFIX));
+  const decoded = decodeSaveCode(code);
+  assert.ok(decoded);
+  const parsedFromCode = parseAndValidateSaveBackup(code, project.id);
+  assert.equal(parsedFromCode.ok, true);
+  if (parsedFromCode.ok) {
+    assert.equal(parsedFromCode.payload.saveSlots[0]?.title, 'Slot One');
+    assert.equal(parsedFromCode.projectMismatch, false);
+  }
+  const parsedFromJson = parseAndValidateSaveBackup(JSON.stringify(payload), project.id);
+  assert.equal(parsedFromJson.ok, true);
+  if (parsedFromJson.ok) {
+    assert.equal(parsedFromJson.payload.saveSlots.length, 1);
+  }
+  const badBackup = parseAndValidateSaveBackup('OTGSAVE1:!!!invalid!!!', project.id);
+  assert.equal(badBackup.ok, false);
+
+  // 7. Enhanced CSV Suite (Template, Merge by ID preserving photos, Append, Replace, Variables & Dictionaries)
+  const tplCsv = arrayTemplateCsv(roster);
+  assert.ok(tplCsv.includes('id,name,group,role,score,photo'));
+  const incomingCsv = 'id,name,group,role,score,photo\nm1,Karina Updated,aespa,Main Vocal,99,\nm6,New Member,aespa,Dancer,88,';
+  const merged = mergeArrayRecordsFromCsv(roster, incomingCsv, 'roster', 'merge_by_id');
+  assert.equal(merged.ok, true);
+  if (merged.ok) {
+    assert.equal(merged.records.length, 6);
+    assert.equal(merged.updatedCount, 1);
+    assert.equal(merged.addedCount, 1);
+    // Existing photo preserved when CSV photo cell is blank!
+    assert.equal(merged.records.find((r) => r.id === 'm1')?.photo, 'data:image/png;base64,KARINA_IMAGE_DATA');
+    assert.equal(merged.records.find((r) => r.id === 'm1')?.score, 99);
+  }
+
+  const appended = mergeArrayRecordsFromCsv(roster, incomingCsv, 'roster', 'append');
+  assert.equal(appended.ok, true);
+  if (appended.ok) {
+    assert.equal(appended.records.length, 7);
+  }
+
+  const varsCsv = variablesToCsv({ money: 1200, active: true, hero: 'Alice' });
+  const parsedVars = csvToVariables(varsCsv, {});
+  assert.equal(parsedVars.ok, true);
+  if (parsedVars.ok) {
+    assert.equal(parsedVars.variables.money, 1200);
+    assert.equal(parsedVars.variables.active, true);
+    assert.equal(parsedVars.variables.hero, 'Alice');
+  }
+
+  const dictCsv = dictionaryToCsv({ rank: 1, title: 'CEO', verified: false });
+  const parsedDict = csvToDictionary(dictCsv, {});
+  assert.equal(parsedDict.ok, true);
+  if (parsedDict.ok) {
+    assert.equal(parsedDict.dictionary.rank, 1);
+    assert.equal(parsedDict.dictionary.title, 'CEO');
+    assert.equal(parsedDict.dictionary.verified, false);
+  }
+
+  // 8. Standalone HTML5 export parity & zero JS syntax errors
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("c.operator === 'contains'"));
+  assert.ok(html.includes("c.operator === 'not_contains'"));
+  assert.ok(html.includes('wrapSearchAndPagerHtml'));
+  assert.ok(html.includes('data-widget-search-input'));
+  assert.ok(html.includes('data-widget-page-set'));
+  assert.ok(html.includes('data-copy-save-code'));
+  assert.ok(html.includes('OTGSAVE1:'));
+  assert.ok(html.includes('on_viewport_change'));
+  assert.ok(html.includes('itemColumnsMobile'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
+test('v2.68: No same-scene re-animation on Radio/Collapsible, Portrait screen resolutions in Reading/Accessibility, and responsive Mobile/Portrait Data Tables', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.68.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.68.0');
+  assert.ok(latestEn[0].title.includes('Portrait Resolutions'));
+  assert.ok((latestId[0].titleId ?? '').includes('Resolusi Portrait'));
+
+  // 2. Portrait & Landscape resolution presets in SCREEN_RESOLUTION_OPTIONS & resolveGameStageConfig
+  const landscapeOpts = SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'landscape');
+  const portraitOpts = SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'portrait');
+  assert.deepEqual(
+    landscapeOpts.map((o) => o.value),
+    ['960x540', '1280x720', '1920x1080', '2560x1440'],
+  );
+  assert.deepEqual(
+    portraitOpts.map((o) => o.value),
+    ['540x960', '720x1280', '1080x1920', '1440x2560'],
+  );
+
+  // Switching a landscape project to a portrait resolution at runtime switches stage to Portrait
+  const landProj = createDefaultProject();
+  const switchedToPortrait = resolveGameStageConfig(landProj, '720x1280', 'fit');
+  assert.equal(switchedToPortrait.width, 720);
+  assert.equal(switchedToPortrait.height, 1280);
+  assert.equal(switchedToPortrait.isPortrait, true);
+  assert.equal(switchedToPortrait.aspectRatio, '720 / 1280');
+
+  const switchedTo540Portrait = resolveGameStageConfig(landProj, '540x960', 'scale');
+  assert.equal(switchedTo540Portrait.width, 540);
+  assert.equal(switchedTo540Portrait.height, 960);
+  assert.equal(switchedTo540Portrait.isPortrait, true);
+  assert.equal(switchedTo540Portrait.scaleMode, 'scale');
+
+  // Portrait project untouched default stays portrait, and baseline resolves to a portrait preset
+  const portProj = createDefaultProject();
+  portProj.screenOrientation = 'portrait';
+  portProj.itchWidth = 540;
+  portProj.itchHeight = 960;
+  assert.equal(resolveBaselineResolutionPreset(portProj), '540x960');
+  const untouchedPort = resolveGameStageConfig(portProj);
+  assert.equal(untouchedPort.isPortrait, true);
+  assert.equal(untouchedPort.width, 540);
+  assert.equal(untouchedPort.height, 960);
+
+  // Portrait project explicitly switching to Landscape resolution at runtime switches cleanly to Landscape
+  const switchedToLand = resolveGameStageConfig(portProj, '1920x1080', 'fit');
+  assert.equal(switchedToLand.isPortrait, false);
+  assert.equal(switchedToLand.width, 1920);
+  assert.equal(switchedToLand.height, 1080);
+
+  // 3. Standalone HTML5 export:
+  //    (a) gates scene transitions & widget animations strictly on sceneChanged / isSceneEnterRender
+  //    (b) tracks already-open sidebars & modals so Radio/Collapsible clicks never replay entrance animations
+  //    (c) renders Portrait + Landscape options with group labels in Reading Controls
+  //    (d) wraps Data Tables in responsive .sc-table-wrap with mobile_portrait CSS containment
+  const html = generateStandaloneHtml(landProj);
+  assert.ok(html.includes('isSceneEnterRender = sceneChanged;'));
+  assert.ok(
+    html.includes(
+      "const transClass = (sceneChanged && scene.transition && scene.transition !== 'none') ? 'sc-anim-' + scene.transition : '';",
+    ),
+  );
+  assert.ok(
+    html.includes(
+      "const anim = (isSceneEnterRender && p.enterAnimation && p.enterAnimation !== 'none') ? ' sc-anim-' + p.enterAnimation : '';",
+    ),
+  );
+  assert.ok(html.includes('prevOpenSidebarIds'));
+  assert.ok(html.includes('prevOpenModalIds'));
+  assert.ok(html.includes("['540x960','540p Portrait (540 × 960)','Portrait']"));
+  assert.ok(html.includes("['720x1280','720p Portrait (720 × 1280)','Portrait']"));
+  assert.ok(html.includes("['1080x1920','1080p Portrait (1080 × 1920)','Portrait']"));
+  assert.ok(html.includes("['1440x2560','2K Portrait (1440 × 2560)','Portrait']"));
+  assert.ok(html.includes('.sc-select-group-label'));
+  assert.ok(html.includes('.sc-table-wrap { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto;'));
+  assert.ok(html.includes('[data-viewport-mode="mobile_portrait"] .sc-table-wrap table'));
+  assert.ok(html.includes('<div class="sc-table-wrap'));
+
+  // Exported HTML5 runtime script parses with zero JS syntax errors
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
 

@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Clock,
   Coins,
+  Copy,
   Download,
   FastForward,
   Globe,
@@ -24,6 +25,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Search,
   Sliders,
   Smartphone,
   Sparkles,
@@ -51,12 +53,14 @@ import {
   createInitialRuntimeState,
   DEFAULT_LOCALIZATION,
   DEFAULT_THEME_PRESETS,
+  encodeSaveCode,
   evaluateAutoAchievements,
   evaluateSingleCondition,
   executeEventActions,
   extractChartData,
   extractRowDetailItems,
   filterDataListItems,
+  filterDataListItemsAdvanced,
   formatDateAsDdMmYyyy,
   formatDataTableCellValue,
   formatMoney,
@@ -95,6 +99,8 @@ import {
   normalizeBindPath,
   normalizeScrollBoxMaxHeight,
   normalizeScrollBoxMaxWidth,
+  paginateItems,
+  parseAndValidateSaveBackup,
   parseColumnCountValue,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
@@ -105,6 +111,7 @@ import {
   resolveDynamicCardLayout,
   resolveDynamicSelectOptions,
   resolveDynamicSidebarWidth,
+  resolveDynamicSortDirection,
   resolveDynamicSortField,
   resolveEffectiveDesktopUiZoom,
   resolveEffectiveListColumns,
@@ -115,6 +122,8 @@ import {
   resolveListItemRawImage,
   resolvePathValue,
   resolveRadioSegmentedColors,
+  resolveBaselineResolutionPreset,
+  resolveResponsiveCardColumns,
   resolveRuntimeViewportMode,
   resolveSelectWidgetOptions,
   resolveSidebarLayoutConfig,
@@ -128,6 +137,7 @@ import {
   resolveWidgetSortDirection,
   SCREEN_RESOLUTION_OPTIONS,
   SCREEN_SCALE_MODE_OPTIONS,
+  serializeSaveBackupPayload,
   sortArrayRecords,
   setPathValue,
   toHtmlDateInputValue,
@@ -182,6 +192,14 @@ interface GameRuntimeProps {
 
 function getResolutionMaxWidth(res: GameRuntimeState['settings']['resolution']): string {
   switch (res) {
+    case '540x960':
+      return '540px';
+    case '720x1280':
+      return '720px';
+    case '1080x1920':
+      return '1080px';
+    case '1440x2560':
+      return '1440px';
     case '960x540':
       return '960px';
     case '1024x768':
@@ -616,6 +634,11 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [exitConfirmOpen, setExitConfirmOpen] = useState<boolean>(false);
   const [localInputValues, setLocalInputValues] = useState<Record<string, string>>({});
   const [openSelectWidgetId, setOpenSelectWidgetId] = useState<string | null>(null);
+  const [widgetSearchQueries, setWidgetSearchQueries] = useState<Record<string, string>>({});
+  const [widgetPages, setWidgetPages] = useState<Record<string, number>>({});
+  const [saveCodeBoxOpen, setSaveCodeBoxOpen] = useState<boolean>(false);
+  const [saveCodeDraft, setSaveCodeDraft] = useState<string>('');
+  const [copiedSaveCode, setCopiedSaveCode] = useState<boolean>(false);
   const [hideToolbar, setHideToolbar] = useState<boolean>(false);
   const [fullscreenHintVisible, setFullscreenHintVisible] = useState<boolean>(false);
 
@@ -675,6 +698,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const liveViewportModeRef = useRef(liveViewportMode);
   liveViewportModeRef.current = liveViewportMode;
 
+  const prevViewportModeRef = useRef(liveViewportMode);
   useEffect(() => {
     if (stateRef.current.viewportMode !== liveViewportMode) {
       stateRef.current = { ...stateRef.current, viewportMode: liveViewportMode };
@@ -1123,6 +1147,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     [project, processExecutionResult],
   );
 
+  // Trigger on_viewport_change events when Desktop/Landscape <-> Mobile/Portrait flips
+  useEffect(() => {
+    if (prevViewportModeRef.current === liveViewportMode) return;
+    prevViewportModeRef.current = liveViewportMode;
+    const nextState: GameRuntimeState = { ...stateRef.current, viewportMode: liveViewportMode };
+    stateRef.current = nextState;
+    fireTrigger('on_viewport_change', {}, nextState);
+  }, [liveViewportMode, fireTrigger]);
+
   // Sync volumes to Web Audio engine
   useEffect(() => {
     audioEngine.updateVolumes({
@@ -1532,7 +1565,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const effectiveTextWrap: TextWrapMode | undefined = p.textWrap ?? inheritedTextWrap;
     const wrapCfg = resolveTextWrapConfig(effectiveTextWrap, { isContainer });
     const childInheritedWrap: TextWrapMode | undefined = effectiveTextWrap;
-    const animClass = getWidgetAnimClass(p.enterAnimation);
+    const animClass = state.settings.reducedMotion ? '' : getWidgetAnimClass(p.enterAnimation);
     const customStyle = getCustomWidgetStyle(
       p,
       { isDark: isDarkTheme, blurPx: glassBlurPx },
@@ -1939,7 +1972,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           data-testid={`runtime-collapsible-${widget.id}`}
           data-collapsible-open={isOpen ? 'true' : 'false'}
           data-text-wrap={effectiveTextWrap || 'default'}
-          className={`w-full border overflow-hidden transition-colors ${animClass}`}
+          className={`w-full min-w-0 max-w-full border overflow-hidden transition-colors ${animClass}`}
           style={{
             backgroundColor: appliedBg,
             color: txtCol,
@@ -2000,13 +2033,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           {isOpen && (
             <div
               data-testid={`runtime-collapsible-body-${widget.id}`}
-              className="flex flex-col min-w-0"
+              className="flex flex-col min-w-0 max-w-full"
               style={{
                 gap: p.gap ?? 10,
                 padding: p.padding ?? 14,
               }}
             >
-              {(widget.children ?? []).map((child) => renderWidget(child, false, effectiveTextWrap))}
+              {childrenNodes}
             </div>
           )}
         </div>
@@ -3107,6 +3140,158 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       );
     }
 
+    // Shared wrapper for Built-In Live Search Bar + Pagination / Load More controls
+    const wrapWithSearchAndPager = (
+      widgetId: string,
+      wp: typeof p,
+      bodyNode: React.ReactNode,
+      pageInfo: {
+        currentPage: number;
+        totalPages: number;
+        totalItems: number;
+        pageSize: number;
+        hasPrev: boolean;
+        hasNext: boolean;
+        remainingCount: number;
+      } | null,
+    ): React.ReactNode => {
+      const showSearch = Boolean(wp.showSearchBar);
+      const showPager = Boolean(wp.paginationEnabled && pageInfo && pageInfo.totalItems > pageInfo.pageSize);
+      if (!showSearch && !showPager) return bodyNode;
+      const inlineQ = widgetSearchQueries[widgetId] ?? '';
+      const pagerStyle = wp.paginationStyle === 'load_more' ? 'load_more' : 'pages';
+      return (
+        <div className="w-full min-w-0 max-w-full space-y-2.5" data-testid={`runtime-list-wrapper-${widgetId}`}>
+          {showSearch && (
+            <div className="relative flex items-center w-full">
+              <Search
+                className="h-3.5 w-3.5 absolute left-3 pointer-events-none opacity-55"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                data-testid={`runtime-list-search-${widgetId}`}
+                aria-label={wp.searchPlaceholder || 'Search items'}
+                placeholder={wp.searchPlaceholder || 'Search...'}
+                value={inlineQ}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setWidgetSearchQueries((prev) => ({ ...prev, [widgetId]: val }));
+                  setWidgetPages((prev) => (prev[widgetId] === 1 ? prev : { ...prev, [widgetId]: 1 }));
+                }}
+                style={{
+                  backgroundColor: theme.surfaceColor,
+                  color: theme.textColor,
+                  borderColor: themeBorder,
+                  borderRadius: themeRadius,
+                }}
+                className="w-full border pl-8 pr-8 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+              />
+              {inlineQ && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  data-testid={`runtime-list-search-clear-${widgetId}`}
+                  onClick={() => {
+                    setWidgetSearchQueries((prev) => ({ ...prev, [widgetId]: '' }));
+                    setWidgetPages((prev) => ({ ...prev, [widgetId]: 1 }));
+                  }}
+                  className="absolute right-2.5 p-0.5 rounded opacity-65 hover:opacity-100 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+          {bodyNode}
+          {showPager && pageInfo && (
+            <div
+              data-testid={`runtime-list-pager-${widgetId}`}
+              className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs"
+            >
+              {pagerStyle === 'load_more' ? (
+                <div className="w-full flex items-center justify-center">
+                  {pageInfo.hasNext ? (
+                    <button
+                      type="button"
+                      data-testid={`runtime-list-loadmore-${widgetId}`}
+                      onClick={() =>
+                        setWidgetPages((prev) => ({
+                          ...prev,
+                          [widgetId]: (prev[widgetId] ?? 1) + 1,
+                        }))
+                      }
+                      style={{
+                        backgroundColor: theme.surfaceColor,
+                        color: theme.textColor,
+                        borderColor: themeBorder,
+                        borderRadius: themeRadius,
+                      }}
+                      className="px-4 py-1.5 border text-xs font-semibold hover:brightness-95 cursor-pointer"
+                    >
+                      Load More ({pageInfo.remainingCount} remaining)
+                    </button>
+                  ) : (
+                    <span className="text-[11px] opacity-65 tabular-nums">
+                      Showing all {pageInfo.totalItems} items
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <span className="text-[11px] opacity-70 tabular-nums">
+                    Page {pageInfo.currentPage} of {pageInfo.totalPages} ({pageInfo.totalItems} items)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`runtime-list-prev-${widgetId}`}
+                      disabled={!pageInfo.hasPrev}
+                      onClick={() =>
+                        setWidgetPages((prev) => ({
+                          ...prev,
+                          [widgetId]: Math.max(1, pageInfo.currentPage - 1),
+                        }))
+                      }
+                      style={{
+                        backgroundColor: theme.surfaceColor,
+                        color: theme.textColor,
+                        borderColor: themeBorder,
+                        borderRadius: themeRadius,
+                      }}
+                      className="px-2.5 py-1 border text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:brightness-95 cursor-pointer"
+                    >
+                      Prev
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`runtime-list-next-${widgetId}`}
+                      disabled={!pageInfo.hasNext}
+                      onClick={() =>
+                        setWidgetPages((prev) => ({
+                          ...prev,
+                          [widgetId]: Math.min(pageInfo.totalPages, pageInfo.currentPage + 1),
+                        }))
+                      }
+                      style={{
+                        backgroundColor: theme.surfaceColor,
+                        color: theme.textColor,
+                        borderColor: themeBorder,
+                        borderRadius: themeRadius,
+                      }}
+                      className="px-2.5 py-1 border text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:brightness-95 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    };
+
     // ---- ITEM / INVENTORY GRID ----
     if (widget.type === 'item_grid') {
       const rawItems: DataRecord[] =
@@ -3116,10 +3301,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
               return Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
             })();
-      const filteredItems: DataRecord[] = filterDataListItems(
+      const filteredItems: DataRecord[] = filterDataListItemsAdvanced(
         rawItems,
-        p.filterKey,
-        p.filterEqualsExpr,
+        {
+          filterKey: p.filterKey,
+          filterOperator: p.filterOperator,
+          filterEqualsExpr: p.filterEqualsExpr,
+          extraFilters: p.extraFilters,
+          searchExpr: p.searchExpr,
+          inlineSearchQuery: widgetSearchQueries[widget.id] ?? '',
+          searchFields: p.searchFields,
+        },
         state,
         project,
       );
@@ -3128,11 +3320,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         ? sortArrayRecords(
             filteredItems,
             resolvedGridSortKey,
-            resolveWidgetSortDirection(p.sortDirection, p.sortByKey, widget.type),
+            resolveDynamicSortDirection(p.sortDirection, p.sortByKey, widget.type, state, project),
           )
         : filteredItems;
-      const items: DataRecord[] =
+      const cappedItems: DataRecord[] =
         p.maxItems && p.maxItems > 0 ? sortedGridItems.slice(0, p.maxItems) : sortedGridItems;
+      const gridPageInfo = p.paginationEnabled
+        ? paginateItems(cappedItems, widgetPages[widget.id] ?? 1, p.pageSize, p.paginationStyle ?? 'pages')
+        : null;
+      const items: DataRecord[] = gridPageInfo ? gridPageInfo.visibleItems : cappedItems;
+
+      const gridBodyNode = (() => {
       if (items.length === 0) {
         return (
           <div
@@ -3146,7 +3344,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const effectiveGridLayout = resolveDynamicCardLayout(p.itemLayout, state, project, 'card');
       const rawGridCols = p.itemColumns ?? p.columns;
       const cols =
-        resolveDynamicCardColumns(rawGridCols, state, project, 9) ??
+        resolveResponsiveCardColumns(rawGridCols, p.itemColumnsMobile, state, project, 9) ??
         parseColumnCountValue(rawGridCols, 9) ??
         4;
       const isPortraitCard = effectiveGridLayout === 'portrait_card';
@@ -3505,6 +3703,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           })}
         </div>
       );
+      })();
+      return wrapWithSearchAndPager(widget.id, p, gridBodyNode, gridPageInfo);
     }
 
     // ---- UNIVERSAL DATA LIST ----
@@ -3516,10 +3716,17 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               const rawArr = p.dataSource ? resolvePathValue(p.dataSource, state, project) : [];
               return Array.isArray(rawArr) ? (rawArr as DataRecord[]) : [];
             })();
-      const filteredItems: DataRecord[] = filterDataListItems(
+      const filteredItems: DataRecord[] = filterDataListItemsAdvanced(
         rawItems,
-        p.filterKey,
-        p.filterEqualsExpr,
+        {
+          filterKey: p.filterKey,
+          filterOperator: p.filterOperator,
+          filterEqualsExpr: p.filterEqualsExpr,
+          extraFilters: p.extraFilters,
+          searchExpr: p.searchExpr,
+          inlineSearchQuery: widgetSearchQueries[widget.id] ?? '',
+          searchFields: p.searchFields,
+        },
         state,
         project,
       );
@@ -3528,17 +3735,22 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         ? sortArrayRecords(
             filteredItems,
             resolvedListSortKey,
-            resolveWidgetSortDirection(p.sortDirection, p.sortByKey, widget.type),
+            resolveDynamicSortDirection(p.sortDirection, p.sortByKey, widget.type, state, project),
           )
         : filteredItems;
-      const items: DataRecord[] =
+      const cappedListItems: DataRecord[] =
         p.maxItems && p.maxItems > 0 ? sortedListItems.slice(0, p.maxItems) : sortedListItems;
+      const listPageInfo = p.paginationEnabled
+        ? paginateItems(cappedListItems, widgetPages[widget.id] ?? 1, p.pageSize, p.paginationStyle ?? 'pages')
+        : null;
+      const items: DataRecord[] = listPageInfo ? listPageInfo.visibleItems : cappedListItems;
 
       const highlightExpected =
         p.highlightKey && p.highlightEqualsExpr
           ? resolveTemplateString(p.highlightEqualsExpr, state, project)
           : null;
 
+      const listBodyNode = (() => {
       if (items.length === 0) {
         return (
           <div
@@ -3563,18 +3775,26 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const isGradientRow = effectiveListLayout === 'gradient_row';
       const isCardGrid = effectiveListLayout === 'card';
       const rawBaseListCols = widget.props.itemColumns ?? widget.props.columns;
-      const resolvedDynListCols = isDynamicCardColumnsExpr(rawBaseListCols)
-        ? resolveDynamicCardColumns(rawBaseListCols, state, project, 9)
+      const rawMobileListCols = p.itemColumnsMobile;
+      const useMobileCols =
+        liveViewportMode === 'mobile_portrait' &&
+        rawMobileListCols !== undefined &&
+        String(rawMobileListCols).trim() !== '';
+      const activeRawCols = useMobileCols ? rawMobileListCols : rawBaseListCols;
+      const resolvedDynListCols = isDynamicCardColumnsExpr(activeRawCols)
+        ? resolveDynamicCardColumns(activeRawCols, state, project, 9)
         : undefined;
-      const cols = resolveEffectiveListColumns(
-        effectiveListLayout,
-        parseColumnCountValue(rawBaseListCols, 9),
-        override.itemLayout,
-        override.itemColumns,
-        9,
-        isDynamicCardLayoutExpr(widget.props.itemLayout),
-        resolvedDynListCols,
-      );
+      const cols = useMobileCols
+        ? (resolvedDynListCols ?? parseColumnCountValue(rawMobileListCols, 9) ?? 1)
+        : resolveEffectiveListColumns(
+            effectiveListLayout,
+            parseColumnCountValue(rawBaseListCols, 9),
+            override.itemLayout,
+            override.itemColumns,
+            9,
+            isDynamicCardLayoutExpr(widget.props.itemLayout),
+            resolvedDynListCols,
+          );
       const listGapPx = isPhotoBars
         ? 18
         : isPortraitCard || isProfileGrid || isVerticalTypoPoster
@@ -4868,6 +5088,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           })}
         </div>
       );
+      })();
+      return wrapWithSearchAndPager(widget.id, p, listBodyNode, listPageInfo);
     }
 
     // ---- UNIVERSAL DATA TABLE ----
@@ -4880,24 +5102,56 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               return Array.isArray(rawArr) ? [...(rawArr as DataRecord[])] : [];
             })();
 
-      rows = filterDataListItems(rows, p.filterKey, p.filterEqualsExpr, state, project);
+      rows = filterDataListItemsAdvanced(
+        rows,
+        {
+          filterKey: p.filterKey,
+          filterOperator: p.filterOperator,
+          filterEqualsExpr: p.filterEqualsExpr,
+          extraFilters: p.extraFilters,
+          searchExpr: p.searchExpr,
+          inlineSearchQuery: widgetSearchQueries[widget.id] ?? '',
+          searchFields: p.searchFields,
+        },
+        state,
+        project,
+      );
       const effectiveSortByKey = resolveDynamicSortField(p.sortByKey, state, project);
       if (effectiveSortByKey) {
-        rows = sortArrayRecords(rows, effectiveSortByKey, p.sortDirection === 'asc' ? 'asc' : 'desc');
+        rows = sortArrayRecords(
+          rows,
+          effectiveSortByKey,
+          resolveDynamicSortDirection(p.sortDirection, p.sortByKey, widget.type, state, project),
+        );
       }
       if (p.maxItems && p.maxItems > 0) {
         rows = rows.slice(0, p.maxItems);
       }
+      const tablePageInfo = p.paginationEnabled
+        ? paginateItems(rows, widgetPages[widget.id] ?? 1, p.pageSize, p.paginationStyle ?? 'pages')
+        : null;
+      const rankOffset =
+        tablePageInfo && (p.paginationStyle ?? 'pages') === 'pages'
+          ? (tablePageInfo.currentPage - 1) * tablePageInfo.pageSize
+          : 0;
+      const visibleTableRows = tablePageInfo ? tablePageInfo.visibleItems : rows;
 
       const cols = p.tableColumns ?? [];
       const thumbFieldKey = (p.itemImageKey ?? '').trim();
       const thumbDims = getDataTableThumbDimensions(p.imageOrientation);
+      const isCompactTable = liveViewportMode === 'mobile_portrait';
+      const thumbW = isCompactTable ? Math.max(24, Math.round(thumbDims.widthPx * 0.72)) : thumbDims.widthPx;
+      const thumbH = isCompactTable ? Math.max(24, Math.round(thumbDims.heightPx * 0.72)) : thumbDims.heightPx;
       const thumbRadius = getImageRadiusCss(p.rounded, 'md');
       const thumbObjPos = thumbDims.orientation === 'portrait' ? 'center top' : 'center center';
+      const cellPadClass = isCompactTable ? 'py-2 px-2' : 'py-2.5 px-4';
 
-      return (
+      return wrapWithSearchAndPager(
+        widget.id,
+        p,
         <div
           data-testid="runtime-data-table"
+          data-compact-table={isCompactTable ? 'true' : 'false'}
           data-text-wrap={effectiveTextWrap || 'default'}
           className={`w-full min-w-0 max-w-full overflow-x-auto rounded-xl border ${animClass}`}
           style={{
@@ -4908,24 +5162,35 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ...customStyle,
           }}
         >
-          <table className="w-full text-left border-collapse text-sm">
+          <table className={`w-full text-left border-collapse ${isCompactTable ? 'text-xs' : 'text-sm'}`}>
             <thead>
               <tr
-                className="border-b text-xs font-semibold uppercase tracking-wide opacity-75"
+                className={`border-b font-semibold uppercase tracking-wide opacity-75 ${isCompactTable ? 'text-[10px]' : 'text-xs'}`}
                 style={{
                   borderColor: themeBorder,
                   backgroundColor: `color-mix(in srgb, ${theme.backgroundColor} 50%, ${theme.surfaceColor})`,
                 }}
               >
-                {p.showRankColumn && <th className="py-2.5 px-4 w-16">Rank</th>}
+                {p.showRankColumn && (
+                  <th className={`${cellPadClass} ${isCompactTable ? 'w-10' : 'w-16'} whitespace-nowrap`}>
+                    Rank
+                  </th>
+                )}
                 {cols.map((col, colIdx) => {
                   const colLabel = col.label.includes('{{')
                     ? resolveTemplateString(col.label, state, project)
                     : col.label;
+                  const isNumericCol = col.format === 'money' || col.format === 'number' || col.align === 'right';
                   return (
                     <th
                       key={`${col.key}-${colIdx}`}
-                      className={`py-2.5 px-4 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                      className={`${cellPadClass} ${col.align === 'right' ? 'text-right' : 'text-left'} ${
+                        isCompactTable
+                          ? isNumericCol
+                            ? 'whitespace-nowrap'
+                            : 'min-w-[104px] whitespace-normal break-words'
+                          : ''
+                      }`}
                     >
                       {colLabel}
                     </th>
@@ -4934,7 +5199,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 ? (
+              {visibleTableRows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={cols.length + (p.showRankColumn ? 1 : 0)}
@@ -4944,7 +5209,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   </td>
                 </tr>
               ) : (
-                rows.map((row, idx) => {
+                visibleTableRows.map((row, idx) => {
                   const isHighlighted =
                     Boolean(p.highlightRowKey && p.highlightRowValue) &&
                     String(row[p.highlightRowKey!] ?? '') === p.highlightRowValue;
@@ -4963,14 +5228,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       className={isHighlighted ? 'font-semibold' : undefined}
                     >
                       {p.showRankColumn && (
-                        <td className="py-2.5 px-4 font-mono text-xs font-bold tabular-nums opacity-70">
-                          #{idx + 1}
+                        <td className={`${cellPadClass} font-mono text-xs font-bold tabular-nums opacity-70 whitespace-nowrap`}>
+                          #{rankOffset + idx + 1}
                         </td>
                       )}
                       {cols.map((col, colIdx) => {
                         const resolvedColKey = resolveDynamicSortField(col.key, state, project) || col.key;
                         const val = resolveDataTableCellValue(row, resolvedColKey, effectiveSortByKey);
                         const display = formatDataTableCellValue(val, col.format, project);
+                        const isNumericCell =
+                          col.format === 'money' || col.format === 'number' || col.align === 'right';
                         return (
                           <td
                             key={`${col.key}-${colIdx}`}
@@ -4978,24 +5245,28 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                               ...(col.format === 'money' ? { color: theme.accentColor } : {}),
                               ...(wrapCfg.isCustom ? wrapCfg.cssProps : {}),
                             }}
-                            className={`py-2.5 px-4 ${
+                            className={`${cellPadClass} ${
                               wrapCfg.isWrap
-                                ? 'whitespace-normal max-w-[260px] align-top'
+                                ? 'whitespace-normal max-w-[260px] align-top break-words'
                                 : wrapCfg.isNoWrap
                                   ? 'whitespace-nowrap max-w-[220px] truncate'
-                                  : ''
+                                  : isCompactTable
+                                    ? isNumericCell
+                                      ? 'whitespace-nowrap'
+                                      : 'whitespace-normal break-words'
+                                    : ''
                             } ${
                               col.align === 'right' ? 'text-right tabular-nums' : 'text-left'
                             } ${col.format === 'money' ? 'font-mono font-semibold' : ''}`}
                           >
                             {colIdx === 0 && thumbSrc ? (
-                              <div className="inline-flex items-center gap-2.5 min-w-0">
+                              <div className={`inline-flex items-center ${isCompactTable ? 'gap-1.5' : 'gap-2.5'} min-w-0 max-w-full`}>
                                 <div
                                   data-testid="runtime-table-row-thumb"
                                   className="shrink-0 overflow-hidden bg-slate-500/15"
                                   style={{
-                                    width: `${thumbDims.widthPx}px`,
-                                    height: `${thumbDims.heightPx}px`,
+                                    width: `${thumbW}px`,
+                                    height: `${thumbH}px`,
                                     borderRadius: thumbRadius,
                                   }}
                                 >
@@ -5006,7 +5277,9 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                                     style={{ objectPosition: thumbObjPos }}
                                   />
                                 </div>
-                                <span className={resolveTextWrapClass(effectiveTextWrap, '')}>{display}</span>
+                                <span className={`min-w-0 ${resolveTextWrapClass(effectiveTextWrap, isCompactTable ? 'break-words' : '')}`}>
+                                  {display}
+                                </span>
                               </div>
                             ) : (
                               display
@@ -5020,7 +5293,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               )}
             </tbody>
           </table>
-        </div>
+        </div>,
+        tablePageInfo,
       );
     }
 
@@ -5942,7 +6216,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   value={
                     SCREEN_RESOLUTION_OPTIONS.some((o) => o.value === state.settings.resolution)
                       ? state.settings.resolution
-                      : '1280x720'
+                      : resolveBaselineResolutionPreset(project)
                   }
                   onChange={(e) =>
                     setState((prev) => ({
@@ -5960,11 +6234,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   }}
                   className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
                 >
-                  {SCREEN_RESOLUTION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {stageCfg.isPortrait ? opt.portraitLabel : opt.label}
-                    </option>
-                  ))}
+                  <optgroup label="Landscape">
+                    {SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'landscape').map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Portrait">
+                    {SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'portrait').map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               </div>
               <div>
@@ -6312,66 +6595,197 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
 
     // ---- SAVE SLOTS ----
     if (widget.type === 'save_slots') {
-      const count = Math.max(1, Math.min(6, p.slotCount ?? 6));
+      const count = Math.max(1, Math.min(12, p.slotCount ?? 6));
+      const buildBackupPayload = () =>
+        serializeSaveBackupPayload(
+          project.id,
+          project.title,
+          stateRef.current,
+          saveSlots.filter((s): s is SaveSlot => Boolean(s)),
+          loadAutoSaveSlot(project),
+        );
+      const applyImportedBackupText = (rawText: string) => {
+        const parsedBackup = parseAndValidateSaveBackup(rawText, project.id);
+        if (parsedBackup.ok) {
+          const { payload } = parsedBackup;
+          // Persist restored slots
+          for (const sl of payload.saveSlots) {
+            writeSaveSlot(sl.slotId, sl.state, project);
+          }
+          if (payload.autoSave?.state) {
+            writeAutoSaveSlot(payload.autoSave.state, project);
+          }
+          setSaveSlots(loadSaveSlots(project));
+          const restoredState: GameRuntimeState = {
+            ...JSON.parse(JSON.stringify(payload.currentState)),
+            activeTabs: payload.currentState.activeTabs ?? {},
+            openModals: payload.currentState.openModals ?? {},
+            openSidebars: payload.currentState.openSidebars ?? {},
+            openCollapsibles: payload.currentState.openCollapsibles ?? {},
+            viewportMode: liveViewportModeRef.current,
+          };
+          if (p.afterLoadSceneId && project.scenes.some((s) => s.id === p.afterLoadSceneId)) {
+            restoredState.currentSceneId = p.afterLoadSceneId;
+          }
+          lastSceneEnteredRef.current = null;
+          stateRef.current = restoredState;
+          setState(restoredState);
+          setSaveCodeDraft('');
+          setSaveCodeBoxOpen(false);
+          setNotice(
+            `Restored game progress${payload.saveSlots.length > 0 ? ` + ${payload.saveSlots.length} save slot(s)` : ''} from backup.`,
+          );
+          return;
+        }
+        // Fallback to legacy slot-array backup JSON
+        const legacy = importSaveSlotsJson(rawText, project);
+        if (legacy.ok) {
+          setSaveSlots(legacy.slots);
+          setNotice('Restored offline save slots from backup file.');
+          return;
+        }
+        setNotice(parsedBackup.error);
+      };
+
       return (
         <div className={`w-full space-y-3 ${animClass}`} style={customStyle}>
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs ${
-              isDarkTheme
-                ? 'border-slate-700 bg-slate-900/75 text-slate-200'
-                : 'border-slate-200 bg-white/90 text-slate-700'
-            }`}
-          >
-            <span className="font-semibold">Offline Save Backup (Portable across devices)</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const json = exportSaveSlotsJson(saveSlots, project);
-                  const blob = new Blob([json], { type: 'application/json' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-saves.json`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  setNotice('Exported portable save backup file (.json).');
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
-                  isDarkTheme
-                    ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : 'border-slate-300 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <Download className="h-3 w-3" aria-hidden="true" />
-                Export Saves
-              </button>
-              <FileUploadButton
-                accept=".json,application/json"
-                onSelectFile={(file) => {
-                  const reader = new FileReader();
-                  reader.onload = () => {
-                    const res = importSaveSlotsJson(String(reader.result || ''), project);
-                    if (!res.ok) {
-                      setNotice(res.error);
-                      return;
-                    }
-                    setSaveSlots(res.slots);
-                    setNotice('Restored offline save slots from backup file.');
-                  };
-                  reader.readAsText(file);
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
-                  isDarkTheme
-                    ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : 'border-slate-300 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <Upload className="h-3 w-3" aria-hidden="true" />
-                Import Saves
-              </FileUploadButton>
+          {p.showSaveBackup !== false && (
+            <div
+              data-testid="runtime-save-backup-bar"
+              className={`rounded-lg border px-3.5 py-2.5 text-xs space-y-2 ${
+                isDarkTheme
+                  ? 'border-slate-700 bg-slate-900/75 text-slate-200'
+                  : 'border-slate-200 bg-white/90 text-slate-700'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">Save Backup &amp; Transfer (.json / Save Code)</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="runtime-export-save-file"
+                    onClick={() => {
+                      const payload = buildBackupPayload();
+                      const json = JSON.stringify(payload, null, 2);
+                      const blob = new Blob([json], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-save-backup.json`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+                      setNotice('Exported save backup file (.json).');
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                      isDarkTheme
+                        ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                        : 'border-slate-300 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Export File
+                  </button>
+                  <FileUploadButton
+                    accept=".json,application/json,.txt,text/plain"
+                    onSelectFile={(file) => {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        applyImportedBackupText(String(reader.result || ''));
+                      };
+                      reader.readAsText(file);
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                      isDarkTheme
+                        ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                        : 'border-slate-300 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <Upload className="h-3 w-3" aria-hidden="true" />
+                    Import File
+                  </FileUploadButton>
+                  <button
+                    type="button"
+                    data-testid="runtime-copy-save-code"
+                    onClick={() => {
+                      const code = encodeSaveCode(buildBackupPayload());
+                      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                        navigator.clipboard.writeText(code).catch(() => {});
+                      }
+                      setSaveCodeDraft(code);
+                      setSaveCodeBoxOpen(true);
+                      setCopiedSaveCode(true);
+                      window.setTimeout(() => setCopiedSaveCode(false), 1800);
+                      setNotice('Save code generated and copied! Keep it safe to restore on any device.');
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                      isDarkTheme
+                        ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                        : 'border-slate-300 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    {copiedSaveCode ? (
+                      <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {copiedSaveCode ? 'Copied Code!' : 'Copy Save Code'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="runtime-toggle-paste-save-code"
+                    onClick={() => setSaveCodeBoxOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                      isDarkTheme
+                        ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                        : 'border-slate-300 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    {saveCodeBoxOpen ? 'Hide Code Box' : 'Paste Save Code'}
+                  </button>
+                </div>
+              </div>
+              {saveCodeBoxOpen && (
+                <div className="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                  <textarea
+                    rows={3}
+                    data-testid="runtime-save-code-textarea"
+                    aria-label="Save backup code"
+                    placeholder="Paste your OTGSAVE1:... save code or JSON backup here..."
+                    value={saveCodeDraft}
+                    onChange={(e) => setSaveCodeDraft(e.target.value)}
+                    className={`w-full rounded-md border px-2.5 py-1.5 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-blue-500/40 ${
+                      isDarkTheme
+                        ? 'border-slate-700 bg-slate-950 text-slate-100'
+                        : 'border-slate-300 bg-slate-50 text-slate-900'
+                    }`}
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSaveCodeDraft('');
+                        setSaveCodeBoxOpen(false);
+                      }}
+                      className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-600 text-[11px] font-medium cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="runtime-restore-save-code-btn"
+                      onClick={() => applyImportedBackupText(saveCodeDraft)}
+                      style={{ backgroundColor: theme.accentColor, color: accentInk }}
+                      className="px-3 py-1 rounded text-[11px] font-semibold hover:brightness-95 cursor-pointer"
+                    >
+                      Restore Save Code
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full">
             {Array.from({ length: count }, (_, idx) => {
@@ -7277,14 +7691,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 )}
 
                 <div
-                  className="relative z-10 mx-auto w-full"
+                  className="relative z-10 mx-auto w-full min-w-0 max-w-full"
                   style={{ maxWidth: innerMaxWidth }}
                 >
                   <div
                     key={currentScene?.id ?? 'scene'}
                     data-testid="runtime-scene-content"
                     data-desktop-zoom={!isOriginalScale && Math.abs(deskZoom - 1) > 0.001 ? deskZoom.toFixed(2) : '1'}
-                    className={`w-full p-5 sm:p-6 space-y-4 pb-10 ${
+                    className={`w-full min-w-0 max-w-full ${
+                      liveViewportMode === 'mobile_portrait' ? 'p-3.5 space-y-3.5 pb-10' : 'p-5 sm:p-6 space-y-4 pb-10'
+                    } ${
                       state.settings.reducedMotion ? '' : getSceneTransitionClass(currentScene?.transition)
                     }`}
                     style={
@@ -7309,7 +7725,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                               ? (state.widgetOverrides[w.id]?.stickyPosition ?? w.props.stickyPosition)
                               : undefined
                           }
-                          className="w-full"
+                          className="w-full min-w-0 max-w-full"
                           style={rootStickyStyle}
                         >
                           {rendered}
@@ -7681,7 +8097,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     value={
                       SCREEN_RESOLUTION_OPTIONS.some((o) => o.value === state.settings.resolution)
                         ? state.settings.resolution
-                        : '1280x720'
+                        : resolveBaselineResolutionPreset(project)
                     }
                     onChange={(e) =>
                       setState((prev) => ({
@@ -7694,11 +8110,20 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     }
                     className="w-full rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
                   >
-                    {SCREEN_RESOLUTION_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {stageCfg.isPortrait ? opt.portraitLabel : opt.label}
-                      </option>
-                    ))}
+                    <optgroup label="Landscape">
+                      {SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'landscape').map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Portrait">
+                      {SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'portrait').map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
                 <div>

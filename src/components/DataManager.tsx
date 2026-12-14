@@ -28,7 +28,16 @@ import {
   X,
 } from 'lucide-react';
 import { ARTWORK_GALLERY } from '../engine/assets';
-import { arrayToCsv, csvToArrayRecords } from '../engine/csvUtils';
+import {
+  arrayTemplateCsv,
+  arrayToCsv,
+  csvToDictionary,
+  csvToVariables,
+  dictionaryToCsv,
+  mergeArrayRecordsFromCsv,
+  variablesToCsv,
+  type CsvArrayImportMode,
+} from '../engine/csvUtils';
 import {
   assignArrayRowToFolder,
   captureArrayFieldGroupSnapshot,
@@ -151,6 +160,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
   const [newFieldDefault, setNewFieldDefault] = useState('');
   const [arrayRowSearch, setArrayRowSearch] = useState('');
   const [csvNotice, setCsvNotice] = useState('');
+  const [csvImportMode, setCsvImportMode] = useState<CsvArrayImportMode>('merge_by_id');
   const [collapsedRowsByArray, setCollapsedRowsByArray] = useState<
     Record<string, Record<number, boolean>>
   >({});
@@ -1782,6 +1792,7 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
+                          data-testid="array-export-csv-btn"
                           onClick={() => {
                             const csv = arrayToCsv(activeArrayItems);
                             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -1800,40 +1811,84 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           Export CSV
                         </button>
-                        <FileUploadButton
-                          accept=".csv,text/csv"
-                          onSelectFile={(file) => {
-                            if (!activeArrayName) return;
-                            const reader = new FileReader();
-                            reader.onload = () => {
-                              const res = csvToArrayRecords(String(reader.result || ''), activeArrayName);
-                              if (!res.ok) {
-                                setCsvNotice(`CSV import error: ${res.error}`);
-                                return;
-                              }
-                              preserveScrollPosition(() => {
-                                onUpdateProject((prev) => ({
-                                  ...prev,
-                                  data: {
-                                    ...prev.data,
-                                    arrays: {
-                                      ...prev.data.arrays,
-                                      [activeArrayName]: res.records,
-                                    },
-                                  },
-                                }));
-                              });
-                              setCsvNotice(
-                                `Imported ${res.records.length} rows (${res.columns.length} columns) into arrays.${activeArrayName}.`,
-                              );
-                            };
-                            reader.readAsText(file);
+                        <button
+                          type="button"
+                          data-testid="array-template-csv-btn"
+                          title="Download blank CSV with headers ready for Excel or Google Sheets"
+                          onClick={() => {
+                            const csv = arrayTemplateCsv(activeArrayItems);
+                            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `${activeArrayName}_template.csv`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+                            setCsvNotice(`Downloaded blank CSV template ${activeArrayName}_template.csv.`);
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                         >
-                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                          Import CSV
-                        </FileUploadButton>
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          Template
+                        </button>
+                        <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                          <select
+                            aria-label="CSV import mode"
+                            data-testid="array-csv-import-mode"
+                            value={csvImportMode}
+                            onChange={(e) => setCsvImportMode(e.target.value as CsvArrayImportMode)}
+                            className="bg-slate-50 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 px-2 py-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
+                          >
+                            <option value="merge_by_id">Merge by ID</option>
+                            <option value="append">Append Rows</option>
+                            <option value="replace">Replace All</option>
+                          </select>
+                          <FileUploadButton
+                            accept=".csv,text/csv"
+                            onSelectFile={(file) => {
+                              if (!activeArrayName) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const res = mergeArrayRecordsFromCsv(
+                                  activeArrayItems,
+                                  String(reader.result || ''),
+                                  activeArrayName,
+                                  csvImportMode,
+                                );
+                                if (!res.ok) {
+                                  setCsvNotice(`CSV import error: ${res.error}`);
+                                  return;
+                                }
+                                preserveScrollPosition(() => {
+                                  onUpdateProject((prev) => ({
+                                    ...prev,
+                                    data: {
+                                      ...prev.data,
+                                      arrays: {
+                                        ...prev.data.arrays,
+                                        [activeArrayName]: res.records,
+                                      },
+                                    },
+                                  }));
+                                });
+                                setCsvNotice(
+                                  csvImportMode === 'merge_by_id'
+                                    ? `CSV merged into arrays.${activeArrayName}: ${res.updatedCount} updated, ${res.addedCount} added (existing photos preserved).`
+                                    : csvImportMode === 'append'
+                                      ? `Appended ${res.addedCount} rows from CSV into arrays.${activeArrayName}.`
+                                      : `Replaced arrays.${activeArrayName} with ${res.records.length} rows (${res.columns.length} columns) from CSV.`,
+                                );
+                              };
+                              reader.readAsText(file);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                            Import CSV
+                          </FileUploadButton>
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleAddArrayRow()}
@@ -3314,20 +3369,83 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                           )}
                         </div>
                       ) : (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
-                            dictionaries.{activeDictName}
-                          </h2>
-                          <button
-                            type="button"
-                            aria-label={`Edit dictionary title ${activeDictName}`}
-                            data-testid="rename-dict-header-btn"
-                            onClick={() => handleStartRenameDict(activeDictName, 'header')}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer transition-colors"
-                          >
-                            <Pencil className="h-3 w-3" aria-hidden="true" />
-                            Rename
-                          </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
+                              dictionaries.{activeDictName}
+                            </h2>
+                            <button
+                              type="button"
+                              aria-label={`Edit dictionary title ${activeDictName}`}
+                              data-testid="rename-dict-header-btn"
+                              onClick={() => handleStartRenameDict(activeDictName, 'header')}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer transition-colors"
+                            >
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                              Rename
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid="dict-export-csv-btn"
+                              onClick={() => {
+                                const csv = dictionaryToCsv(activeDictObj);
+                                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = `dict_${activeDictName}.csv`;
+                                document.body.appendChild(a);
+                                a.click();
+                                document.body.removeChild(a);
+                                window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+                                setDictNotice(
+                                  `Exported ${dictEntries.length} entries to dict_${activeDictName}.csv.`,
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              Export CSV
+                            </button>
+                            <FileUploadButton
+                              accept=".csv,text/csv"
+                              onSelectFile={(file) => {
+                                if (!activeDictName) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  const res = csvToDictionary(
+                                    String(reader.result || ''),
+                                    activeDictObj,
+                                    'merge',
+                                  );
+                                  if (!res.ok) {
+                                    setDictNotice(`CSV import error: ${res.error}`);
+                                    return;
+                                  }
+                                  onUpdateProject((prev) => ({
+                                    ...prev,
+                                    data: {
+                                      ...prev.data,
+                                      dictionaries: {
+                                        ...prev.data.dictionaries,
+                                        [activeDictName]: res.dictionary,
+                                      },
+                                    },
+                                  }));
+                                  setDictNotice(
+                                    `Imported ${res.importedCount} entries into dictionaries.${activeDictName} from CSV.`,
+                                  );
+                                };
+                                reader.readAsText(file);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                              Import CSV
+                            </FileUploadButton>
+                          </div>
                         </div>
                       )}
                       <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
@@ -3863,32 +3981,85 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                       </span>
                     )}
                   </div>
-                  {varEntries.length > 1 && (
-                    <div className="flex items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-                        Auto-Sort:
-                      </span>
-                      <button
-                        type="button"
-                        data-testid="sort-vars-asc"
-                        onClick={() => handleSortVariables('asc')}
-                        title="Sort Variables A–Z"
-                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
-                      >
-                        A–Z
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="sort-vars-desc"
-                        onClick={() => handleSortVariables('desc')}
-                        title="Sort Variables Z–A"
-                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
-                      >
-                        Z–A
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="vars-export-csv-btn"
+                      onClick={() => {
+                        const csv = variablesToCsv(project.data.variables);
+                        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'variables.csv';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+                        setVarNotice(`Exported ${varEntries.length} variables to variables.csv.`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      Export CSV
+                    </button>
+                    <FileUploadButton
+                      accept=".csv,text/csv"
+                      onSelectFile={(file) => {
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const res = csvToVariables(
+                            String(reader.result || ''),
+                            project.data.variables,
+                            'merge',
+                          );
+                          if (!res.ok) {
+                            setVarNotice(`CSV import error: ${res.error}`);
+                            return;
+                          }
+                          onUpdateProject((prev) => ({
+                            ...prev,
+                            data: {
+                              ...prev.data,
+                              variables: res.variables,
+                            },
+                          }));
+                          setVarNotice(`Imported & merged ${res.importedCount} variables from CSV.`);
+                        };
+                        reader.readAsText(file);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 cursor-pointer"
+                    >
+                      <Upload className="h-3 w-3" aria-hidden="true" />
+                      Import CSV
+                    </FileUploadButton>
+                    {varEntries.length > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                          Auto-Sort:
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="sort-vars-asc"
+                          onClick={() => handleSortVariables('asc')}
+                          title="Sort Variables A–Z"
+                          className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                        >
+                          A–Z
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sort-vars-desc"
+                          onClick={() => handleSortVariables('desc')}
+                          title="Sort Variables Z–A"
+                          className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer"
+                        >
+                          Z–A
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">

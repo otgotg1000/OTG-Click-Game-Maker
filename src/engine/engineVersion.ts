@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.66.0';
-export const ENGINE_SHORT_VERSION = 'v2.66';
-export const ENGINE_RELEASE_SUMMARY = 'Portrait Card Name & Subtitle Font Size Swap';
+export const ENGINE_VERSION = '2.68.0';
+export const ENGINE_SHORT_VERSION = 'v2.68';
+export const ENGINE_RELEASE_SUMMARY = 'No Same-Scene Re-Animation, Portrait Resolutions & Responsive Mobile Data Tables';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,42 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.68.0',
+    shortVersion: 'v2.68',
+    title: 'Smooth Radio/Collapsible Interactions, Portrait Resolutions & Mobile Data Tables',
+    titleId: 'Perbaikan Animasi Radio/Collapsible, Resolusi Portrait & Data Table Responsif Mobile',
+    highlights: [
+      'No Re-Played Scene Animations on Radio & Collapsible Clicks: scene transitions, widget entrance animations, and open sidebar/modal animations now run only when entering a new scene or opening a new overlay—never when clicking Radio options or toggling Collapsible Containers on the same scene.',
+      'Portrait Screen Resolutions in Reading, Auto-Play & Accessibility: added 540p, 720p, 1080p, and 2K Portrait presets alongside Landscape presets across Playtest, Studio Default Settings, and standalone HTML5 / itch.io exports.',
+      'Mobile & Portrait Responsive Data Tables: wrapped Data Tables in bounded scrollable containers with compact mobile cell padding, readable typography, and automatic text wrapping so tables never overflow narrow screens.',
+    ],
+    highlightsId: [
+      'Animasi Scene Tidak Terulang saat Klik Radio & Collapsible: transisi scene, animasi masuk widget, serta animasi sidebar/modal yang sudah terbuka kini hanya berjalan saat benar-benar pindah scene atau membuka overlay baru—tidak lagi terulang saat memilih Radio button atau membuka/tutup Collapsible Container.',
+      'Pilihan Resolusi Portrait di Reading, Auto-Play & Accessibility: menambahkan preset ukuran Portrait (540p, 720p, 1080p, dan 2K) berdampingan dengan Landscape di Playtest, pengaturan default Studio, dan ekspor HTML5 / itch.io.',
+      'Data Table Responsif di Mobile / Portrait: membungkus Data Table dalam wadah responsif dengan padding ringkas, ukuran teks adaptif, dan pemotongan kata otomatis agar tabel selalu pas di dalam layar tanpa melebar melebihi layar.',
+    ],
+  },
+  {
+    version: '2.67.0',
+    shortVersion: 'v2.67',
+    title: 'Live Search, Multi-Filter, Pagination, Mobile Columns, Save Transfer & CSV Suite',
+    titleId: 'Pencarian Live, Multi-Filter, Paginasi, Kolom Mobile, Transfer Save & CSV Lengkap',
+    highlights: [
+      'Live Search & Multi-Filter on Data List, Item Grid & Data Table: enable a built-in Search Bar (or bind to a search variable), choose match operators (Equals, Not Equals, Contains, Not Contains, >=, <=, >, <), and stack unlimited Extra Filters.',
+      'Pagination & Load More: split large rosters or leaderboards cleanly with Page Controls (Prev / Next) or a Load More button and configurable Items Per Page.',
+      'Mobile / Portrait Columns & On Screen/Orientation Change Trigger: set a dedicated Mobile Columns override directly in the Inspector and react automatically to Desktop ↔ Mobile switches in the Event Sheet.',
+      'Variable-Bound Sort Direction & New Condition Operators: bind Sort Direction to a variable (e.g. {{variables.sortDir}}), use Contains / Not Contains in Event Sheet and Widget Conditions, and discover ELSE branches more easily.',
+      'Player Save Backup & Transfer + Complete CSV Suite: players can Export/Import .json save files or Copy/Paste portable OTGSAVE1 save codes; creators get CSV Templates, Merge-by-ID (preserving existing photos), Append/Replace imports for Arrays, and CSV Export/Import for Variables and Dictionaries.',
+    ],
+    highlightsId: [
+      'Live Search & Multi-Filter pada Data List, Item Grid & Data Table: aktifkan Search Bar bawaan (atau tautkan ke variabel pencarian), pilih operator filter (Equals, Not Equals, Contains, Not Contains, >=, <=, >, <), dan tumpuk Extra Filter tanpa batas.',
+      'Paginasi & Load More: tampilkan ratusan item/member dengan rapi menggunakan tombol Prev / Next atau Load More dengan jumlah item per halaman yang bisa diatur.',
+      'Kolom Khusus Mobile / Portrait & Trigger On Screen/Orientation Change: atur jumlah kolom Mobile terpisah di Inspector serta jalankan event otomatis saat layar berubah antara Desktop ↔ Mobile.',
+      'Sort Direction via Variabel & Operator Kondisi Baru: tautkan Sort Direction ke variabel (mis. {{variables.sortDir}}), gunakan operator Contains / Not Contains di Event Sheet dan Visibilitas Widget, serta tampilan cabang ELSE yang lebih jelas.',
+      'Backup & Transfer Save Pemain + CSV Lengkap: pemain dapat Export/Import file .json atau Copy/Paste kode save OTGSAVE1; kreator mendapat Template CSV, impor Merge by ID (menjaga foto yang sudah ada), Append/Replace di Arrays, serta Export/Import CSV di Variables dan Dictionaries.',
+    ],
+  },
   {
     version: '2.66.0',
     shortVersion: 'v2.66',

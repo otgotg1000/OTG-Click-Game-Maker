@@ -74,12 +74,15 @@ const TRIGGER_LABELS: Record<EventTriggerType, string> = {
   on_timer: 'Every X Seconds (Periodic Timer)',
   on_scene_start: 'When Scene Starts',
   on_date_change: 'When Calendar Date Changes',
+  on_viewport_change: 'When Screen / Orientation Changes (Desktop ↔ Mobile)',
   on_custom_event: 'When Linked Custom Event is Triggered',
 };
 
 const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   equals: 'equals',
   not_equals: 'does not equal',
+  contains: 'contains text (case-insensitive)',
+  not_contains: 'does NOT contain text',
   gte: '>= (at least)',
   lte: '<= (at most)',
   gt: '> (greater than)',
@@ -1558,10 +1561,14 @@ export function EventSheetEditor({
                         ) {
                           patch.propValueExpr = 'portrait_card';
                         } else if (
-                          nextProp === 'itemColumns' &&
+                          (nextProp === 'itemColumns' || nextProp === 'itemColumnsMobile') &&
                           !isValidCardColumnsPreset(act.propValueExpr)
                         ) {
-                          patch.propValueExpr = '4';
+                          patch.propValueExpr = nextProp === 'itemColumnsMobile' ? '1' : '4';
+                        } else if (nextProp === 'sortDirection' && !act.propValueExpr) {
+                          patch.propValueExpr = 'desc';
+                        } else if (nextProp === 'sortByKey' && !act.propValueExpr) {
+                          patch.propValueExpr = 'name';
                         } else if (nextProp === 'itemImageKey' && !act.propValueExpr) {
                           const tw = allWidgets.find((w) => w.id === act.targetWidgetId);
                           const keys = tw?.props.dataSource
@@ -1585,7 +1592,10 @@ export function EventSheetEditor({
                       <option value="imageUrl">imageUrl (photo)</option>
                       <option value="itemLayout">Card Layout Style (Data List / Grid)</option>
                       <option value="itemColumns">Card Grid Columns (1–9)</option>
+                      <option value="itemColumnsMobile">Mobile / Portrait Columns (1–9)</option>
                       <option value="itemImageKey">Card Image Field (Image Key)</option>
+                      <option value="sortByKey">Sort By Field (List / Grid / Table)</option>
+                      <option value="sortDirection">Sort Direction (asc / desc)</option>
                       <option value="sidebarWidth">Sidebar Width (200–600px)</option>
                       <option value="visible">visible (true/false)</option>
                       <option value="bgColor">base color (#hex)</option>
@@ -1661,7 +1671,7 @@ export function EventSheetEditor({
                           </div>
                         );
                       })()
-                    ) : act.propName === 'itemColumns' ? (
+                    ) : act.propName === 'itemColumns' || act.propName === 'itemColumnsMobile' ? (
                       (() => {
                         const curColExpr = String(act.propValueExpr ?? '');
                         const isPresetCol = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(curColExpr);
@@ -1752,7 +1762,11 @@ export function EventSheetEditor({
                               ? 'e.g. photo_stage or {{variables.photoField}}'
                               : act.propName === 'sidebarWidth'
                                 ? 'e.g. 360 or {{variables.sidebarWidth}} or {{@inputValue}}'
-                                : 'New value'
+                                : act.propName === 'sortByKey'
+                                  ? 'e.g. name, popularity, or {{variables.sortField}}'
+                                  : act.propName === 'sortDirection'
+                                    ? 'asc, desc, or {{variables.sortDir}}'
+                                    : 'New value'
                           }
                           className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
                         />
@@ -3249,6 +3263,12 @@ export function EventSheetEditor({
                           </div>
                         )}
 
+                        {ev.trigger.type === 'on_viewport_change' && (
+                          <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                            Runs automatically whenever the player switches between <strong className="font-semibold">Desktop / Landscape</strong> and <strong className="font-semibold">Mobile / Portrait</strong> (e.g. rotating a phone, resizing the window, or changing Playtest device frame). Pair with a <code className="font-mono">Desktop / Landscape</code> or <code className="font-mono">Mobile / Portrait</code> condition + an <strong className="font-semibold">ELSE</strong> branch!
+                          </div>
+                        )}
+
                         {ev.trigger.type === 'on_custom_event' && (
                           <input
                             type="text"
@@ -3506,10 +3526,26 @@ export function EventSheetEditor({
                         {renderActionEditor(ev.id, ev.actions, 'actions')}
                       </div>
 
-                      {(ev.conditions.length > 0 || (ev.elseActions && ev.elseActions.length > 0)) && (
-                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                          <div className="text-xs font-bold text-slate-500 dark:text-slate-400">ELSE (If Conditions Fail)</div>
+                      {(ev.conditions.length > 0 || (ev.elseActions && ev.elseActions.length > 0)) ? (
+                        <div
+                          data-testid={`event-else-branch-${ev.id}`}
+                          className="pt-3 border-t border-amber-200/80 dark:border-amber-800/60 space-y-2 rounded-lg bg-amber-50/40 dark:bg-amber-950/20 p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                              ELSE (Run When Conditions Are NOT Met)
+                            </span>
+                            <span className="text-[10px] font-medium text-amber-700/80 dark:text-amber-400/80">
+                              Optional fallback branch
+                            </span>
+                          </div>
                           {renderActionEditor(ev.id, ev.elseActions ?? [], 'elseActions')}
+                        </div>
+                      ) : (
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                            Tip: Add a Condition on the left to unlock the <strong className="font-semibold text-slate-600 dark:text-slate-300">ELSE (Otherwise)</strong> action branch automatically.
+                          </p>
                         </div>
                       )}
                     </div>
