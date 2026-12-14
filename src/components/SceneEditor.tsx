@@ -1430,7 +1430,7 @@ export function SceneEditor({
                       data-testid="canvas-portrait-card"
                       data-text-align={textAlignCfg.align}
                       style={gridCardInlineStyle}
-                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
+                      className={`overflow-hidden rounded-xl border-0 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
                     >
                       <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
                         {imgSrc && (
@@ -1491,7 +1491,7 @@ export function SceneEditor({
                     <div
                       key={String(row.id ?? idx)}
                       style={gridCardInlineStyle}
-                      className={`rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5 flex flex-col items-center gap-1 min-w-[68px] max-w-[96px] ${hoverClass}`}
+                      className={`rounded-md border-0 bg-white dark:bg-slate-900 p-1.5 flex flex-col items-center gap-1 min-w-[68px] max-w-[96px] ${hoverClass}`}
                     >
                       {imgSrc && (
                         <SafeImage
@@ -2156,7 +2156,7 @@ export function SceneEditor({
                       data-testid="canvas-portrait-card"
                       data-text-align={textAlignCfg.align}
                       style={{ ...listCardInlineStyle, ...(listAlignLayout.itemStyle as React.CSSProperties) }}
-                      className={`overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
+                      className={`overflow-hidden rounded-xl border-0 bg-white dark:bg-slate-900 flex flex-col ${textAlignCfg.textClass} ${hoverClass}`}
                     >
                       <div className="aspect-[3/4] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
                         {imgSrc && (
@@ -2231,7 +2231,7 @@ export function SceneEditor({
                       data-testid="canvas-profile-grid-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
                       style={{ borderRadius: cardRadius, ...listCardInlineStyle, ...(listAlignLayout.itemStyle as React.CSSProperties) }}
-                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
+                      className={`border-0 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <div className="h-10 w-10 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold">
@@ -2574,7 +2574,7 @@ export function SceneEditor({
                       data-testid="canvas-card-grid-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
                       style={{ borderRadius: cardRadius, ...listCardInlineStyle, ...(listAlignLayout.itemStyle as React.CSSProperties) }}
-                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
+                      className={`border-0 bg-white dark:bg-slate-900 p-2.5 flex flex-col gap-2 overflow-hidden ${hoverClass}`}
                     >
                       {imgSrc && (
                         <div
@@ -2690,7 +2690,7 @@ export function SceneEditor({
                       data-testid="canvas-row-item"
                       data-row-shape={p.itemRowShape ?? 'default'}
                       style={{ borderRadius: rowRadius, ...listCardInlineStyle }}
-                      className={`border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-2 flex items-center gap-2.5 ${
+                      className={`border-0 bg-white dark:bg-slate-900 py-2 flex items-center gap-2.5 ${
                         isPillRow ? 'px-4' : 'px-2.5'
                       }`}
                     >

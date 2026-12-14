@@ -6259,13 +6259,11 @@ test('v2.61–v2.62: 2 new Data List card designs (split_banner_row & vertical_t
 });
 
 test('v2.63: Permanent Lora font on Vertical Typography Poster, borderless Gradient Fade Banner Row, and permanent removal of Tall Poster & Compact card types', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.63.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.63.0');
-  assert.ok(latestEn[0].title.includes('Lora'));
-  assert.ok((latestId[0].titleId ?? '').includes('Lora'));
+  // 1. Bilingual changelog entry for v2.63
+  const v263Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.63.0');
+  assert.ok(v263Entry);
+  assert.ok(v263Entry.title.includes('Lora'));
+  assert.ok((v263Entry.titleId ?? '').includes('Lora'));
 
   // 2. Permanent Lora font constant for Vertical Typography Poster
   assert.ok(VERTICAL_TYPO_POSTER_FONT_FAMILY.includes('Lora'));
@@ -6296,3 +6294,30 @@ test('v2.63: Permanent Lora font on Vertical Typography Poster, borderless Gradi
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.64: Borderless Horizontal Row, Portrait Card, Square Grid, and Card Grid across standalone HTML5 export & changelog', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.64.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.64.0');
+  assert.ok(latestEn[0].title.includes('Horizontal Row'));
+  assert.ok(latestEn[0].title.includes('Portrait Card'));
+  assert.ok(latestEn[0].title.includes('Square Grid'));
+  assert.ok(latestEn[0].title.includes('Card Grid'));
+  assert.ok((latestId[0].titleId ?? '').includes('Tanpa Border'));
+
+  // 2. Standalone HTML5 export emits border: none on CSS rules and inline styles for row, portrait_card, profile_grid, and card
+  const project = createDefaultProject();
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('.list-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: none;'));
+  assert.ok(html.includes('.item-card { position: relative; border: none;'));
+  assert.ok(html.includes('.portrait-card { position: relative; overflow: hidden; border: none;'));
+  assert.ok(html.includes("border:none;border-radius:'+THEME_RADIUS"));
+  assert.ok(html.includes("border:none;border-radius:'+cardRad+';cursor:pointer;"));
+  assert.ok(html.includes("border:none;border-radius:'+rowRad+';padding:"));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+

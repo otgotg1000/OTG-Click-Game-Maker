@@ -3322,13 +3322,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       backgroundColor: gridCardColors.cardBgColor,
                       color: gridCardColors.cardTextColor,
                       ...itemGlass,
+                      border: 'none',
                       borderRadius: themeRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`group relative overflow-hidden rounded-2xl border ${textAlignCfg.textClass} flex flex-col cursor-pointer ${
-                    isDarkTheme ? 'border-slate-800/90' : 'border-slate-200/90'
-                  } ${hoverClass}`}
+                  className={`group relative overflow-hidden rounded-2xl border-0 ${textAlignCfg.textClass} flex flex-col cursor-pointer ${hoverClass}`}
                 >
                   <div className={`relative w-full overflow-hidden bg-slate-900/40 shrink-0 ${aspectClass}`}>
                     {imgSrc ? (
@@ -3429,11 +3428,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     ...itemAlignLayout.itemStyle,
                     backgroundColor: gridCardColors.cardBgColor,
                     color: gridCardColors.cardTextColor,
+                    border: 'none',
                     borderRadius: themeRadius,
                     '--sc-hover-accent': theme.accentColor,
                   } as React.CSSProperties
                 }
-                className={`relative rounded-xl border border-slate-200/80 p-2.5 flex flex-col items-center gap-1.5 text-center hover:border-blue-500 transition-colors cursor-pointer ${hoverClass}`}
+                className={`relative rounded-xl border-0 p-2.5 flex flex-col items-center gap-1.5 text-center transition-colors cursor-pointer ${hoverClass}`}
               >
                 {qty != null && (
                   <span
@@ -4075,14 +4075,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
-                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
-                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                      border: 'none',
+                      ...(isHighlighted ? { backgroundColor: themeAccentSoft } : {}),
                       borderRadius: themeRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`group relative overflow-hidden rounded-2xl border ${textAlignCfg.textClass} flex flex-col cursor-pointer ${hoverClass}`}
+                  className={`group relative overflow-hidden rounded-2xl border-0 ${textAlignCfg.textClass} flex flex-col cursor-pointer ${hoverClass}`}
                 >
                   <div className={`relative w-full overflow-hidden bg-slate-900/40 shrink-0 ${aspectClass}`}>
                     {imgSrc ? (
@@ -4217,14 +4217,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
-                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
-                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                      border: 'none',
+                      ...(isHighlighted ? { backgroundColor: themeAccentSoft } : {}),
                       borderRadius: cardRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`group border p-4 flex flex-col gap-3 text-left transition-all shadow-xs overflow-hidden cursor-pointer ${hoverClass}`}
+                  className={`group border-0 p-4 flex flex-col gap-3 text-left transition-all shadow-xs overflow-hidden cursor-pointer ${hoverClass}`}
                 >
                   <div className="flex items-center gap-3 min-w-0 w-full">
                     <div
@@ -4548,14 +4548,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
-                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
-                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                      border: 'none',
+                      ...(isHighlighted ? { backgroundColor: themeAccentSoft } : {}),
                       borderRadius: cardRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`border p-4 flex flex-col gap-3 transition-all shadow-xs overflow-hidden ${hoverClass}`}
+                  className={`border-0 p-4 flex flex-col gap-3 transition-all shadow-xs overflow-hidden ${hoverClass}`}
                 >
                   {imgSrc && (
                     <div
@@ -4712,16 +4712,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     ...listAlignLayout.itemStyle,
                     backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                     color: listCardColors.cardTextColor,
-                    borderColor: isHighlighted ? theme.accentColor : themeBorder,
                     ...(glassActive || p.glassmorphism
                       ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
                       : {}),
-                    ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                    border: 'none',
+                    ...(isHighlighted ? { backgroundColor: themeAccentSoft } : {}),
                     borderRadius: rowRadius,
                     '--sc-hover-accent': theme.accentColor,
                   } as React.CSSProperties
                 }
-                className={`border py-3 flex items-center justify-between gap-3 transition-colors ${
+                className={`border-0 py-3 flex items-center justify-between gap-3 transition-colors ${
                   isPillRow ? 'px-5' : 'px-3.5'
                 } ${hoverClass}`}
               >

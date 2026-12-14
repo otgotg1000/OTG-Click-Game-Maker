@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.63.0';
-export const ENGINE_SHORT_VERSION = 'v2.63';
-export const ENGINE_RELEASE_SUMMARY = 'Permanent Lora Font on Vertical Poster, Borderless Gradient Row & Card Type Cleanup';
+export const ENGINE_VERSION = '2.64.0';
+export const ENGINE_SHORT_VERSION = 'v2.64';
+export const ENGINE_RELEASE_SUMMARY = 'Borderless Horizontal Row, Portrait Card, Square Grid & Card Grid';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.64.0',
+    shortVersion: 'v2.64',
+    title: 'Borderless Horizontal Row, Portrait Card, Square Grid & Card Grid',
+    titleId: 'Horizontal Row, Portrait Card, Square Grid & Card Grid Tanpa Border',
+    highlights: [
+      'Borderless Card Layouts: removed outer card borders from Horizontal Row, Portrait Card, Square Grid (Square Profile Grid), and Card Grid across Studio preview, Playtest runtime (including glassmorphism and active-highlight states), and standalone HTML5 / itch.io exports.',
+    ],
+    highlightsId: [
+      'Kartu Tanpa Border: menghilangkan garis border luar pada tipe kartu Horizontal Row, Portrait Card, Square Grid, dan Card Grid di pratinjau Studio, Playtest (termasuk saat glassmorphism atau highlight aktif), serta ekspor HTML5 / itch.io.',
+    ],
+  },
   {
     version: '2.63.0',
     shortVersion: 'v2.63',
