@@ -7708,23 +7708,25 @@ export function filterDataListItemsAdvanced(
   const activeRules: Array<{ key: string; operator: DataFilterOperator; expected: string }> = [];
 
   // 1. Primary filter
+  // Preserve strict matching for primary 'equals' filters (e.g. groupId == {{variables.selectedGroupId}}),
+  // identical to filterDataListItems(): if the bound variable is empty/unset (such as when playing
+  // a member scene directly without picking a group first), match strictly against "" so unrelated
+  // items never leak in—whether Show Built-In Search Bar is enabled or disabled.
+  // For non-equals operators (contains, not_contains, gte, lte, not_equals) and optional extraFilters,
+  // blank dynamic values continue to act as "Show All".
   const primaryKey = (opts.filterKey ?? '').trim();
   const primaryExpr = (opts.filterEqualsExpr ?? '').trim();
   if (primaryKey && primaryExpr) {
     const resolved = resolveFilterExpectedValue(primaryExpr, state, project).trim();
-    // Preserve backward compatibility for exact-match equals when expr is explicit literal,
-    // while allowing dynamic variable filters that resolve to "" to behave as "Show All"
-    // ONLY when an operator or dynamic expression is empty. Wait: keep primary equals matching
-    // filterDataListItems behavior when primaryOperator is 'equals' & expr is non-dynamic,
-    // and treat empty dynamic variable as "Show All" if it's a dynamic expression!
+    const primaryOperator: DataFilterOperator = opts.filterOperator ?? 'equals';
     const isDynamic =
       primaryExpr.includes('{{') ||
       primaryExpr.startsWith('variables.') ||
       primaryExpr.startsWith('dictionaries.');
-    if (!isDynamic || resolved !== '') {
+    if (primaryOperator === 'equals' || !isDynamic || resolved !== '') {
       activeRules.push({
         key: primaryKey,
-        operator: opts.filterOperator ?? 'equals',
+        operator: primaryOperator,
         expected: resolved,
       });
     }

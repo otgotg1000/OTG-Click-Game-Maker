@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.68.0';
-export const ENGINE_SHORT_VERSION = 'v2.68';
-export const ENGINE_RELEASE_SUMMARY = 'No Same-Scene Re-Animation, Portrait Resolutions & Responsive Mobile Data Tables';
+export const ENGINE_VERSION = '2.69.0';
+export const ENGINE_SHORT_VERSION = 'v2.69';
+export const ENGINE_RELEASE_SUMMARY = 'Strict Parent Filter Enforcement with Built-In Search Bar';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.69.0',
+    shortVersion: 'v2.69',
+    title: 'Strict Primary Filter Enforcement with Built-In Search Bar',
+    titleId: 'Perbaikan Filter Utama Data List saat Search Bar Bawaan Aktif',
+    highlights: [
+      'Strict Primary Equals Filter on Data List, Item Grid & Data Table: when a list filters by a parent variable (e.g. groupId == {{variables.selectedGroupId}}) and the variable is empty because a scene was played directly without selecting a group first, the list now strictly displays 0 matching items—whether Show Built-In Search Bar Above List is enabled or disabled.',
+      'Consistent Parity Across Playtest & Standalone HTML5 Export: primary equals filters stay strictly enforced while optional Additional Filters (Multi-Filter) keep their Show All behavior when blank.',
+    ],
+    highlightsId: [
+      'Filter Utama Data List, Item Grid & Data Table Tetap Ketat: saat daftar difilter berdasarkan variabel grup/induk (mis. groupId == {{variables.selectedGroupId}}) dan variabelnya masih kosong karena scene langsung diputar tanpa memilih grup lebih dulu, daftar kini tetap menampilkan 0 item—baik saat Show Built-In Search Bar Above List aktif maupun tidak aktif.',
+      'Konsisten di Playtest & Ekspor HTML5 Mandiri: filter utama tetap ketat sementara Additional Filters (Multi-Filter) opsional tetap mendukung Show All saat kosong.',
+    ],
+  },
   {
     version: '2.68.0',
     shortVersion: 'v2.68',

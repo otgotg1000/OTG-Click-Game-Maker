@@ -3169,7 +3169,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 aria-hidden="true"
               />
               <input
-                type="search"
+                type="text"
                 data-testid={`runtime-list-search-${widgetId}`}
                 aria-label={wp.searchPlaceholder || 'Search items'}
                 placeholder={wp.searchPlaceholder || 'Search...'}
@@ -3309,7 +3309,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           filterEqualsExpr: p.filterEqualsExpr,
           extraFilters: p.extraFilters,
           searchExpr: p.searchExpr,
-          inlineSearchQuery: widgetSearchQueries[widget.id] ?? '',
+          inlineSearchQuery: p.showSearchBar ? (widgetSearchQueries[widget.id] ?? '') : '',
           searchFields: p.searchFields,
         },
         state,
@@ -3724,7 +3724,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           filterEqualsExpr: p.filterEqualsExpr,
           extraFilters: p.extraFilters,
           searchExpr: p.searchExpr,
-          inlineSearchQuery: widgetSearchQueries[widget.id] ?? '',
+          inlineSearchQuery: p.showSearchBar ? (widgetSearchQueries[widget.id] ?? '') : '',
           searchFields: p.searchFields,
         },
         state,
@@ -5110,7 +5110,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           filterEqualsExpr: p.filterEqualsExpr,
           extraFilters: p.extraFilters,
           searchExpr: p.searchExpr,
-          inlineSearchQuery: widgetSearchQueries[widget.id] ?? '',
+          inlineSearchQuery: p.showSearchBar ? (widgetSearchQueries[widget.id] ?? '') : '',
           searchFields: p.searchFields,
         },
         state,

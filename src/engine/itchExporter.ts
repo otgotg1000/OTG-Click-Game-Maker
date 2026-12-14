@@ -2016,14 +2016,16 @@ ${
     }
     return accepted;
   }
-  function applyFilterRule(items, field, op, valueExpr) {
+  function applyFilterRule(items, field, op, valueExpr, isPrimary) {
     const fk = String(field || '').trim();
     if (!fk) return items;
     const rawExpr = String(valueExpr || '').trim();
     if (!rawExpr) return items;
-    const target = resolveFilterVal(rawExpr);
-    if (!target) return items;
     const opNorm = op || 'equals';
+    const target = resolveFilterVal(rawExpr);
+    if (!target) {
+      if (!(isPrimary && opNorm === 'equals')) return items;
+    }
     const targetLower = target.toLowerCase();
     if (opNorm === 'equals' || opNorm === 'not_equals') {
       const accepted = buildAcceptedLookupSet(targetLower);
@@ -2050,31 +2052,36 @@ ${
   function filterListItems(arr, p, widgetId) {
     if (!Array.isArray(arr)) return [];
     let out = arr.slice();
-    out = applyFilterRule(out, p.filterKey, p.filterOperator || 'equals', p.filterEqualsExpr);
+    out = applyFilterRule(out, p.filterKey, p.filterOperator || 'equals', p.filterEqualsExpr, true);
     if (Array.isArray(p.extraFilters)) {
       for (const rule of p.extraFilters) {
         const rf = rule && (rule.key || rule.field);
         if (rf && rule.valueExpr) {
-          out = applyFilterRule(out, rf, rule.operator || 'equals', rule.valueExpr);
+          out = applyFilterRule(out, rf, rule.operator || 'equals', rule.valueExpr, false);
         }
       }
     }
-    const inlineQ = widgetId ? String(widgetSearchQueries[widgetId] || '').trim() : '';
-    const exprQ = p.searchExpr ? resolveFilterVal(p.searchExpr) : '';
-    const activeQ = (inlineQ || exprQ).toLowerCase();
-    if (activeQ) {
+    const inlineQ = (widgetId && p.showSearchBar) ? String(widgetSearchQueries[widgetId] || '').trim().toLowerCase() : '';
+    const exprQ = p.searchExpr ? resolveFilterVal(p.searchExpr).toLowerCase() : '';
+    const searchTerms = [];
+    if (inlineQ) searchTerms.push(inlineQ);
+    if (exprQ && exprQ !== inlineQ) searchTerms.push(exprQ);
+    if (searchTerms.length > 0) {
       const sFields = String(p.searchFields || '').split(/[,\\n]+/).map(s => s.trim()).filter(Boolean);
       out = out.filter(it => {
         if (!it || typeof it !== 'object') return false;
-        const keys = sFields.length > 0 ? sFields : Object.keys(it);
-        for (const k of keys) {
+        const keys = sFields.length > 0 ? sFields : Object.keys(it).filter(k => !/photo|image|avatar|portrait|banner|thumb|cover|icon|url/i.test(k));
+        const haystack = keys.map(k => {
           const v = it[k];
-          if (v == null || typeof v === 'object') continue;
+          if (v == null || typeof v === 'object') return '';
           const s = String(v);
-          if (s.startsWith('data:image/') || s.startsWith('asset:')) continue;
-          if (s.toLowerCase().includes(activeQ)) return true;
+          if (s.startsWith('data:image/') || s.startsWith('asset:') || s.startsWith('http://') || s.startsWith('https://')) return '';
+          return s;
+        }).join(' ').toLowerCase();
+        for (const term of searchTerms) {
+          if (!haystack.includes(term)) return false;
         }
-        return false;
+        return true;
       });
     }
     const sk = resolveSortField(p.sortByKey);

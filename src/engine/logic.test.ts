@@ -6563,13 +6563,11 @@ test('v2.67: Live Search, Multi-Filter, Pagination, Mobile Columns, Dynamic Sort
 });
 
 test('v2.68: No same-scene re-animation on Radio/Collapsible, Portrait screen resolutions in Reading/Accessibility, and responsive Mobile/Portrait Data Tables', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.68.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.68.0');
-  assert.ok(latestEn[0].title.includes('Portrait Resolutions'));
-  assert.ok((latestId[0].titleId ?? '').includes('Resolusi Portrait'));
+  // 1. Historical v2.68 bilingual changelog
+  const entry268 = ENGINE_CHANGELOG.find((e) => e.version === '2.68.0');
+  assert.ok(entry268);
+  assert.ok(entry268.title.includes('Portrait Resolutions'));
+  assert.ok((entry268.titleId ?? '').includes('Resolusi Portrait'));
 
   // 2. Portrait & Landscape resolution presets in SCREEN_RESOLUTION_OPTIONS & resolveGameStageConfig
   const landscapeOpts = SCREEN_RESOLUTION_OPTIONS.filter((o) => o.orientation === 'landscape');
@@ -6647,4 +6645,115 @@ test('v2.68: No same-scene re-animation on Radio/Collapsible, Portrait screen re
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.69: Primary equals filter stays strict (0 items) when dynamic variable is unset even with Built-In Search Bar enabled', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.69.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.69.0');
+  assert.ok(latestEn[0].title.includes('Strict Primary Filter'));
+  assert.ok((latestId[0].titleId ?? '').includes('Filter Utama Data List'));
+
+  // 2. Direct playback of child member scene (selectedGroupId empty/unset) returns 0 items,
+  //    both with empty search query AND with an inline search query typed
+  const project = createDefaultProject();
+  project.data.variables.selectedGroupId = '';
+  project.data.variables.roleFilter = '';
+  const state = createInitialRuntimeState(project);
+  const members = [
+    { id: 'm1', name: 'Karina', groupId: 'grp_aespa', role: 'Vocal' },
+    { id: 'm2', name: 'Winter', groupId: 'grp_aespa', role: 'Vocal' },
+    { id: 'm3', name: 'Wonyoung', groupId: 'grp_ive', role: 'Center' },
+  ];
+
+  // Unset variable via {{variables.selectedGroupId}} -> 0 items (matches filterDataListItems)
+  const unsetTpl = filterDataListItemsAdvanced(
+    members,
+    {
+      filterKey: 'groupId',
+      filterOperator: 'equals',
+      filterEqualsExpr: '{{variables.selectedGroupId}}',
+      inlineSearchQuery: '',
+    },
+    state,
+    project,
+  );
+  assert.equal(unsetTpl.length, 0);
+
+  // Even if someone types a member name into the search bar while no group is selected -> still 0 items
+  const unsetWithSearch = filterDataListItemsAdvanced(
+    members,
+    {
+      filterKey: 'groupId',
+      filterOperator: 'equals',
+      filterEqualsExpr: '{{variables.selectedGroupId}}',
+      inlineSearchQuery: 'Karina',
+    },
+    state,
+    project,
+  );
+  assert.equal(unsetWithSearch.length, 0);
+
+  // Bare variable path (variables.selectedGroupId) unset -> also 0 items
+  const unsetBare = filterDataListItemsAdvanced(
+    members,
+    {
+      filterKey: 'groupId',
+      filterEqualsExpr: 'variables.selectedGroupId',
+    },
+    state,
+    project,
+  );
+  assert.equal(unsetBare.length, 0);
+
+  // Once a group IS selected, shows only that group's members; blank extraFilter still acts as Show All
+  const selectedState = {
+    ...state,
+    data: { ...state.data, variables: { ...state.data.variables, selectedGroupId: 'grp_aespa' } },
+  };
+  const selectedOnly = filterDataListItemsAdvanced(
+    members,
+    {
+      filterKey: 'groupId',
+      filterOperator: 'equals',
+      filterEqualsExpr: '{{variables.selectedGroupId}}',
+      extraFilters: [{ id: 'ef1', key: 'role', operator: 'equals', valueExpr: '{{variables.roleFilter}}' }],
+      inlineSearchQuery: '',
+    },
+    selectedState,
+    project,
+  );
+  assert.deepEqual(
+    selectedOnly.map((m) => m.name),
+    ['Karina', 'Winter'],
+  );
+
+  // Live search within the selected group narrows only that group's members
+  const selectedSearched = filterDataListItemsAdvanced(
+    members,
+    {
+      filterKey: 'groupId',
+      filterOperator: 'equals',
+      filterEqualsExpr: '{{variables.selectedGroupId}}',
+      inlineSearchQuery: 'win',
+    },
+    selectedState,
+    project,
+  );
+  assert.deepEqual(
+    selectedSearched.map((m) => m.name),
+    ['Winter'],
+  );
+
+  // 3. Standalone HTML5 export parity
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function applyFilterRule(items, field, op, valueExpr, isPrimary)'));
+  assert.ok(html.includes("if (!(isPrimary && opNorm === 'equals')) return items;"));
+  assert.ok(html.includes("applyFilterRule(out, p.filterKey, p.filterOperator || 'equals', p.filterEqualsExpr, true)"));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 
