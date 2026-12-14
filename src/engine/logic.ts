@@ -1387,11 +1387,53 @@ export function getStateViewportMode(
   return 'desktop_landscape';
 }
 
-export function resolvePathValue(
+const MAX_LINKED_VAR_DEPTH = 6;
+const PURE_VAR_TOKEN_RE = /^\{\{\s*([^{}]+?)\s*\}\}$/;
+
+function canonicalVarVisitKeys(path: string): string[] {
+  const clean = path.trim();
+  if (!clean) return [];
+  if (clean.startsWith('variables.')) {
+    const shortName = clean.slice('variables.'.length).trim();
+    return shortName ? [clean, shortName] : [clean];
+  }
+  if (!clean.includes('.') && !clean.includes(':') && !clean.includes('(')) {
+    return [clean, `variables.${clean}`];
+  }
+  return [clean];
+}
+
+function expandLinkedRuntimeValue(
+  val: unknown,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx: EventContext | undefined,
+  depth: number,
+  visited: Set<string>,
+): unknown {
+  if (typeof val !== 'string' || !val.includes('{{') || depth >= MAX_LINKED_VAR_DEPTH) {
+    return val;
+  }
+  const trimmed = val.trim();
+  const pureMatch = PURE_VAR_TOKEN_RE.exec(trimmed);
+  if (pureMatch) {
+    const innerExpr = pureMatch[1].trim();
+    const innerKeys = canonicalVarVisitKeys(innerExpr);
+    if (innerKeys.some((k) => visited.has(k))) return '';
+    const nextVisited = new Set(visited);
+    innerKeys.forEach((k) => nextVisited.add(k));
+    return resolvePathValueInternal(innerExpr, state, project, ctx, depth + 1, nextVisited);
+  }
+  return resolveTemplateStringInternal(val, state, project, ctx, depth + 1, visited);
+}
+
+function resolvePathValueInternal(
   path: string,
   state: GameRuntimeState,
   project: GameProject,
-  ctx?: EventContext,
+  ctx: EventContext | undefined,
+  depth: number,
+  visited: Set<string>,
 ): unknown {
   const clean = path.trim();
   if (!clean) return '';
@@ -1410,8 +1452,9 @@ export function resolvePathValue(
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   }
   if (clean === 'money' || clean === 'formattedMoney') {
-    const raw = Number(state.data.variables.money ?? 0);
-    return formatMoney(raw, project.monetaryConfig);
+    const rawVal = resolvePathValueInternal('variables.money', state, project, ctx, depth + 1, visited);
+    const raw = Number(rawVal ?? 0);
+    return formatMoney(Number.isFinite(raw) ? raw : 0, project.monetaryConfig);
   }
   if (clean === 'playerAge') {
     const dob = String(state.data.dictionaries.playerProfile?.dob ?? state.data.variables.playerDob ?? '');
@@ -1461,17 +1504,19 @@ export function resolvePathValue(
   if (clean.startsWith('lookup:')) {
     const rest = clean.slice('lookup:'.length);
     const [dictName, keyVarPath, ...fieldParts] = rest.split(':');
-    const keyVal = String(resolvePathValue(keyVarPath, state, project, ctx) ?? '');
+    const keyVal = String(resolvePathValueInternal(keyVarPath, state, project, ctx, depth + 1, visited) ?? '');
     const entry = state.data.dictionaries[dictName]?.[keyVal];
-    if (fieldParts.length === 0) return entry;
-    return getNestedProperty(entry, fieldParts.join('.').split('.'));
+    const rawLookup = fieldParts.length === 0 ? entry : getNestedProperty(entry, fieldParts.join('.').split('.'));
+    const nextVisited = new Set(visited);
+    nextVisited.add(clean);
+    return expandLinkedRuntimeValue(rawLookup, state, project, ctx, depth, nextVisited);
   }
 
   // Formatted money wrapper: money(variables.money)
   if (clean.startsWith('money(') && clean.endsWith(')')) {
     const inner = clean.slice(6, -1);
-    const val = Number(resolvePathValue(inner, state, project, ctx) ?? 0);
-    return formatMoney(val, project.monetaryConfig);
+    const val = Number(resolvePathValueInternal(inner, state, project, ctx, depth + 1, visited) ?? 0);
+    return formatMoney(Number.isFinite(val) ? val : 0, project.monetaryConfig);
   }
 
   // Array length helper: count(playerGroup)
@@ -1483,7 +1528,7 @@ export function resolvePathValue(
   // Age helper for any DOB path: age(dictionaries.playerProfile.dob) or age(@item.dob)
   if (clean.startsWith('age(') && clean.endsWith(')')) {
     const inner = clean.slice(4, -1).trim();
-    const rawDob = String(resolvePathValue(inner, state, project, ctx) ?? '');
+    const rawDob = String(resolvePathValueInternal(inner, state, project, ctx, depth + 1, visited) ?? '');
     const age = calculateAgeFromDob(rawDob, state.currentDateIso);
     return age !== null ? `${age}` : '—';
   }
@@ -1510,27 +1555,33 @@ export function resolvePathValue(
     return findBirthdayItemsInArray(state.data.arrays[arrName] ?? [], state.currentDateIso, dobField).length;
   }
 
+  const nextVisited = new Set(visited);
+  canonicalVarVisitKeys(clean).forEach((k) => nextVisited.add(k));
+
   const parts = clean.split('.');
   const root = parts[0];
 
   if (root === 'variables') {
-    return getNestedProperty(state.data.variables, parts.slice(1));
+    const rawVal = getNestedProperty(state.data.variables, parts.slice(1));
+    return expandLinkedRuntimeValue(rawVal, state, project, ctx, depth, nextVisited);
   }
   if (root === 'arrays') {
     return getNestedProperty(state.data.arrays, parts.slice(1));
   }
   if (root === 'dictionaries') {
-    return getNestedProperty(state.data.dictionaries, parts.slice(1));
+    const rawVal = getNestedProperty(state.data.dictionaries, parts.slice(1));
+    return expandLinkedRuntimeValue(rawVal, state, project, ctx, depth, nextVisited);
   }
   if (root === 'settings') {
     return getNestedProperty(state.settings, parts.slice(1));
   }
 
   if (root in state.data.variables && parts.length === 1) {
-    return state.data.variables[root];
+    return expandLinkedRuntimeValue(state.data.variables[root], state, project, ctx, depth, nextVisited);
   }
   if (root in state.data.dictionaries) {
-    return getNestedProperty(state.data.dictionaries, parts);
+    const rawVal = getNestedProperty(state.data.dictionaries, parts);
+    return expandLinkedRuntimeValue(rawVal, state, project, ctx, depth, nextVisited);
   }
   if (root in state.data.arrays) {
     return getNestedProperty(state.data.arrays, parts);
@@ -1539,27 +1590,53 @@ export function resolvePathValue(
   return undefined;
 }
 
+export function resolvePathValue(
+  path: string,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx?: EventContext,
+): unknown {
+  return resolvePathValueInternal(path, state, project, ctx, 0, new Set());
+}
+
+function resolveTemplateStringInternal(
+  template: string | undefined,
+  state: GameRuntimeState,
+  project: GameProject,
+  ctx: EventContext | undefined,
+  depth: number,
+  visited: Set<string>,
+): string {
+  if (!template) return '';
+  if ((template.startsWith('@') || template.startsWith('asset:')) && !template.includes('{{')) {
+    const val = resolvePathValueInternal(template, state, project, ctx, depth, visited);
+    return val == null ? '' : String(val);
+  }
+  if (depth >= MAX_LINKED_VAR_DEPTH) return template;
+  const replaced = template.replace(/\{\{([^}]+)\}\}/g, (_match, expr: string) => {
+    const trimmedExpr = expr.trim();
+    const keys = canonicalVarVisitKeys(trimmedExpr);
+    if (keys.some((k) => visited.has(k))) return '';
+    const nextVisited = new Set(visited);
+    keys.forEach((k) => nextVisited.add(k));
+    const val = resolvePathValueInternal(trimmedExpr, state, project, ctx, depth + 1, nextVisited);
+    return val == null ? '' : String(val);
+  });
+  const trimmedReplaced = replaced.trim();
+  if (trimmedReplaced.startsWith('asset:') && !trimmedReplaced.includes(' ')) {
+    const assetVal = resolvePathValueInternal(trimmedReplaced, state, project, ctx, depth + 1, visited);
+    return assetVal == null ? replaced : String(assetVal);
+  }
+  return replaced;
+}
+
 export function resolveTemplateString(
   template: string | undefined,
   state: GameRuntimeState,
   project: GameProject,
   ctx?: EventContext,
 ): string {
-  if (!template) return '';
-  if ((template.startsWith('@') || template.startsWith('asset:')) && !template.includes('{{')) {
-    const val = resolvePathValue(template, state, project, ctx);
-    return val == null ? '' : String(val);
-  }
-  const replaced = template.replace(/\{\{([^}]+)\}\}/g, (_match, expr: string) => {
-    const val = resolvePathValue(expr.trim(), state, project, ctx);
-    return val == null ? '' : String(val);
-  });
-  const trimmedReplaced = replaced.trim();
-  if (trimmedReplaced.startsWith('asset:') && !trimmedReplaced.includes(' ')) {
-    const assetVal = resolvePathValue(trimmedReplaced, state, project, ctx);
-    return assetVal == null ? replaced : String(assetVal);
-  }
-  return replaced;
+  return resolveTemplateStringInternal(template, state, project, ctx, 0, new Set());
 }
 
 export function setPathValue(
@@ -6994,48 +7071,101 @@ export function resolveDynamicSortField(
 /**
  * Lightweight editor-preview variant of `resolveDynamicSortField` that resolves
  * `{{variables.*}}`, `variables.*`, `{{dictionaries.*.*}}`, and `dictionaries.*.*`
+ * (including nested/chained variable references like `cardlisttypeColumn = "{{variables.columnNumber}}"`)
  * directly against `project.data` without spinning up a full runtime state.
  */
+export function resolveLinkedVariablePreviewFromData(
+  rawValue: PrimitiveValue | undefined,
+  data: GameProject['data'] | undefined,
+  selfVarKey?: string,
+): { isLinked: boolean; isCircular: boolean; resolved: PrimitiveValue } {
+  if (typeof rawValue !== 'string' || !rawValue.includes('{{')) {
+    return { isLinked: false, isCircular: false, resolved: rawValue ?? '' };
+  }
+  let circular = false;
+  const resolveSingle = (
+    pathExpr: string,
+    depth: number,
+    visited: Set<string>,
+  ): PrimitiveValue => {
+    if (!data || depth >= MAX_LINKED_VAR_DEPTH) return '';
+    const clean = pathExpr.trim();
+    if (!clean) return '';
+    const keys = canonicalVarVisitKeys(clean);
+    if (keys.some((k) => visited.has(k))) {
+      circular = true;
+      return '';
+    }
+    const nextVisited = new Set(visited);
+    keys.forEach((k) => nextVisited.add(k));
+
+    let found: unknown;
+    if (clean.startsWith('variables.')) {
+      const k = clean.slice('variables.'.length).trim();
+      found = data.variables?.[k];
+    } else if (clean.startsWith('dictionaries.')) {
+      const parts = clean.slice('dictionaries.'.length).split('.');
+      if (parts.length >= 2) {
+        const dict = data.dictionaries?.[parts[0]];
+        const entry = dict?.[parts[1]];
+        if (parts.length === 2) {
+          found = typeof entry === 'object' ? undefined : entry;
+        } else if (entry && typeof entry === 'object') {
+          found = (entry as DataRecord)[parts[2]];
+        }
+      }
+    } else if (!clean.includes('.') && data.variables && clean in data.variables) {
+      found = data.variables[clean];
+    }
+
+    if (found === undefined || found === null) return '';
+    if (typeof found === 'string' && found.includes('{{')) {
+      return expandStr(found, depth + 1, nextVisited);
+    }
+    if (typeof found === 'number' || typeof found === 'boolean' || typeof found === 'string') {
+      return found;
+    }
+    return '';
+  };
+
+  const expandStr = (
+    str: string,
+    depth: number,
+    visited: Set<string>,
+  ): PrimitiveValue => {
+    if (depth >= MAX_LINKED_VAR_DEPTH) return str;
+    const trimmed = str.trim();
+    const pure = PURE_VAR_TOKEN_RE.exec(trimmed);
+    if (pure) {
+      return resolveSingle(pure[1], depth, visited);
+    }
+    return str.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, expr: string) => {
+      const r = resolveSingle(expr, depth, visited);
+      return r === undefined || r === null ? '' : String(r);
+    });
+  };
+
+  const initialVisited = new Set<string>();
+  if (selfVarKey) {
+    canonicalVarVisitKeys(`variables.${selfVarKey}`).forEach((k) => initialVisited.add(k));
+  }
+  const resolved = expandStr(rawValue, 0, initialVisited);
+  return { isLinked: true, isCircular: circular, resolved };
+}
+
 export function resolveDynamicSortFieldFromData(
   rawSortByKey: string | undefined,
   data: GameProject['data'] | undefined,
 ): string {
   const raw = String(rawSortByKey ?? '').trim();
   if (!raw) return '';
-  const resolveSinglePath = (pathExpr: string): string => {
-    const clean = pathExpr.trim();
-    if (!data) return '';
-    if (clean.startsWith('variables.')) {
-      const key = clean.slice('variables.'.length).trim();
-      const val = data.variables?.[key];
-      return val === undefined || val === null ? '' : String(val).trim();
-    }
-    if (clean.startsWith('dictionaries.')) {
-      const parts = clean.slice('dictionaries.'.length).split('.');
-      if (parts.length >= 2) {
-        const dict = data.dictionaries?.[parts[0]];
-        const entry = dict?.[parts[1]];
-        if (parts.length === 2) {
-          return entry === undefined || entry === null || typeof entry === 'object'
-            ? ''
-            : String(entry).trim();
-        }
-        if (entry && typeof entry === 'object') {
-          const nested = (entry as DataRecord)[parts[2]];
-          return nested === undefined || nested === null ? '' : String(nested).trim();
-        }
-      }
-      return '';
-    }
-    return '';
-  };
   if (raw.includes('{{')) {
-    return raw
-      .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, expr: string) => resolveSinglePath(expr))
-      .trim();
+    const res = resolveLinkedVariablePreviewFromData(raw, data);
+    return String(res.resolved ?? '').trim();
   }
   if (raw.startsWith('variables.') || raw.startsWith('dictionaries.')) {
-    return resolveSinglePath(raw);
+    const res = resolveLinkedVariablePreviewFromData(`{{${raw}}}`, data);
+    return String(res.resolved ?? '').trim();
   }
   return raw;
 }

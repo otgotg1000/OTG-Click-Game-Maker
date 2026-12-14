@@ -52,6 +52,7 @@ import {
   reorderArrayRecordFields,
   reorderObjectKeys,
   resolveImagePickerSelection,
+  resolveLinkedVariablePreviewFromData,
   sanitizeDataIdentifier,
   sortArrayRecordFields,
   sortObjectKeys,
@@ -64,6 +65,7 @@ import type {
   GameProject,
   PrimitiveValue,
 } from '../engine/types';
+import { InsertVariableButton } from './InsertVariableButton';
 import { SafeImage } from './SafeImage';
 import { FileUploadButton } from './FileUploadButton';
 
@@ -3791,13 +3793,33 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                       </FileUploadButton>
                     </div>
                   ) : (
-                    <input
-                      id="new-var-val"
-                      type={newVarType === 'number' ? 'number' : 'text'}
-                      value={newVarValue}
-                      onChange={(e) => setNewVarValue(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm tabular-nums"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="new-var-val"
+                        type={newVarType === 'number' ? 'number' : 'text'}
+                        value={newVarValue}
+                        placeholder={
+                          newVarType === 'number'
+                            ? '0'
+                            : 'Text or {{variables.otherVar}}'
+                        }
+                        onChange={(e) => setNewVarValue(e.target.value)}
+                        className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm tabular-nums"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        mode="template"
+                        ariaLabel="Link another variable as initial value"
+                        testId="new-var-insert-var-btn"
+                        onInsert={(tok) => {
+                          setNewVarType('string');
+                          setNewVarValue((cur) =>
+                            newVarType === 'number' || !cur ? tok : `${cur}${tok}`,
+                          );
+                        }}
+                      />
+                    </div>
                   )}
                 </div>
                 <div className="sm:col-span-2">
@@ -3871,8 +3893,15 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
 
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {varEntries.map(([key, val], varIdx) => {
+                    const linkedPreview = resolveLinkedVariablePreviewFromData(
+                      val,
+                      project.data,
+                      key,
+                    );
                     const showAsImage =
-                      typeof val === 'string' && (isImageField(key) || isImageValue(val));
+                      typeof val === 'string' &&
+                      !linkedPreview.isLinked &&
+                      (isImageField(key) || isImageValue(val));
                     const previewUrl = resolveAssetPreviewUrl(val, imageAssets);
                     const isRenaming = editingVarKey === key;
                     const sanitizedPreview = sanitizeIdentifier(varRenameDraft);
@@ -4026,6 +4055,20 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 {'{{money}}'}
                               </button>
                             )}
+                            {linkedPreview.isLinked && (
+                              <span
+                                data-testid={`var-linked-preview-${key}`}
+                                className={`inline-flex items-center gap-1 font-mono text-[11px] px-1.5 py-0.5 rounded border ${
+                                  linkedPreview.isCircular
+                                    ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                                    : 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
+                                }`}
+                              >
+                                {linkedPreview.isCircular
+                                  ? 'Circular link'
+                                  : `→ ${linkedPreview.resolved === '' ? '(empty)' : String(linkedPreview.resolved)}`}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div
@@ -4049,13 +4092,23 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                                 {val ? 'true' : 'false'}
                               </label>
                             ) : typeof val === 'number' ? (
-                              <input
-                                type="number"
-                                aria-label={`Variable ${key}`}
-                                value={val}
-                                onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
-                                className="w-full sm:w-56 md:w-64 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
-                              />
+                              <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                                <input
+                                  type="number"
+                                  aria-label={`Variable ${key}`}
+                                  value={val}
+                                  onChange={(e) => handleUpdateVariable(key, Number(e.target.value))}
+                                  className="flex-1 sm:w-48 md:w-56 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm tabular-nums"
+                                />
+                                <InsertVariableButton
+                                  project={project}
+                                  compact
+                                  mode="template"
+                                  ariaLabel={`Link another variable into ${key}`}
+                                  testId={`var-link-btn-${key}`}
+                                  onInsert={(tok) => handleUpdateVariable(key, tok)}
+                                />
+                              </div>
                             ) : showAsImage ? (() => {
                               const varImgSel = resolveImagePickerSelection(val, imageAssets, GALLERY_URLS);
                               return (
@@ -4133,13 +4186,23 @@ export function DataManager({ project, onUpdateProject }: DataManagerProps) {
                               </div>
                               );
                             })() : (
-                              <div className="flex items-center gap-2 w-full sm:w-auto">
+                              <div className="flex items-center gap-1.5 w-full sm:w-auto">
                                 <input
                                   type="text"
                                   aria-label={`Variable ${key}`}
                                   value={String(val)}
                                   onChange={(e) => handleUpdateVariable(key, e.target.value)}
-                                  className="flex-1 sm:w-56 md:w-64 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm"
+                                  className="flex-1 sm:w-48 md:w-56 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm font-mono"
+                                />
+                                <InsertVariableButton
+                                  project={project}
+                                  compact
+                                  mode="template"
+                                  ariaLabel={`Insert linked variable into ${key}`}
+                                  testId={`var-link-btn-${key}`}
+                                  onInsert={(tok) =>
+                                    handleUpdateVariable(key, String(val) ? `${val}${tok}` : tok)
+                                  }
                                 />
                                 <FileUploadButton
                                   accept="image/*"

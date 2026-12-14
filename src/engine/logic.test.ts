@@ -151,6 +151,7 @@ import {
   resolveCollapsibleOpenState,
   resolveDynamicSidebarWidth,
   resolveDynamicSidebarWidthFromData,
+  resolveLinkedVariablePreviewFromData,
   resolvePathValue,
   resolveRuntimeViewportMode,
   resolveSidebarLayoutConfig,
@@ -5993,13 +5994,11 @@ test('v2.58: Desktop/Landscape and Mobile/Portrait Event Sheet conditions, viewp
 });
 
 test('v2.59: Foldable / Collapsible Container, dynamic variable-backed Sidebar Width, and HTML5 export parity', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.59.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.59.0');
-  assert.ok(latestEn[0].title.includes('Collapsible') && latestEn[0].title.includes('Sidebar Width'));
-  assert.ok((latestId[0].titleId ?? '').includes('Collapsible') && (latestId[0].titleId ?? '').includes('Sidebar'));
+  // 1. Changelog entry exists in EN & ID
+  const entry259 = ENGINE_CHANGELOG.find((e) => e.version === '2.59.0');
+  assert.ok(entry259, 'v2.59 changelog entry should exist');
+  assert.ok(entry259.title.includes('Collapsible') && entry259.title.includes('Sidebar Width'));
+  assert.ok((entry259.titleId ?? '').includes('Collapsible') && (entry259.titleId ?? '').includes('Sidebar'));
 
   // 2. Collapsible container registration & config helpers
   assert.equal(isContainerWidget('collapsible'), true);
@@ -6125,6 +6124,90 @@ test('v2.59: Foldable / Collapsible Container, dynamic variable-backed Sidebar W
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.60: Linked / Nested Variable References ({{variables.otherVar}}) with cycle safety across logic, preview & HTML5 export', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.60.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.60.0');
+  assert.ok(latestEn[0].title.includes('Linked / Nested Variable'));
+  assert.ok((latestId[0].titleId ?? '').includes('Variabel'));
+
+  // 2. Project with linked variables, multi-hop chain, mixed template, dictionary link, and circular link
+  const project = createDefaultProject();
+  project.data.variables.columnNumber = 4;
+  project.data.variables.cardlisttypeColumn = '{{variables.columnNumber}}';
+  project.data.variables.chainHop2 = '{{variables.cardlisttypeColumn}}';
+  project.data.variables.headerSummary = 'Grid: {{variables.cardlisttypeColumn}} cols';
+  project.data.variables.baseSidebarW = 360;
+  project.data.variables.linkedSidebarW = '{{variables.baseSidebarW}}';
+  project.data.variables.loopA = '{{variables.loopB}}';
+  project.data.variables.loopB = '{{variables.loopA}}';
+  project.data.variables.selfLoop = '{{variables.selfLoop}}';
+  project.data.dictionaries.uiCfg = { cols: '{{variables.columnNumber}}' };
+
+  // 3. Studio data preview helpers
+  assert.deepEqual(
+    resolveLinkedVariablePreviewFromData('{{variables.columnNumber}}', project.data, 'cardlisttypeColumn'),
+    { isLinked: true, isCircular: false, resolved: 4 },
+  );
+  assert.deepEqual(
+    resolveLinkedVariablePreviewFromData('{{variables.cardlisttypeColumn}}', project.data, 'chainHop2'),
+    { isLinked: true, isCircular: false, resolved: 4 },
+  );
+  assert.deepEqual(
+    resolveLinkedVariablePreviewFromData('Grid: {{variables.cardlisttypeColumn}} cols', project.data, 'headerSummary'),
+    { isLinked: true, isCircular: false, resolved: 'Grid: 4 cols' },
+  );
+  assert.equal(
+    resolveLinkedVariablePreviewFromData('{{variables.loopB}}', project.data, 'loopA').isCircular,
+    true,
+  );
+  assert.equal(
+    resolveLinkedVariablePreviewFromData('{{variables.selfLoop}}', project.data, 'selfLoop').isCircular,
+    true,
+  );
+  assert.equal(resolveDynamicCardColumnsFromData('{{variables.cardlisttypeColumn}}', project.data), 4);
+  assert.equal(resolveDynamicSidebarWidthFromData('{{variables.linkedSidebarW}}', project.data, 300), 360);
+
+  // 4. Runtime resolution (type-preserving + live updates + cycle-safe + conditions + template expansion)
+  const state = createInitialRuntimeState(project);
+  assert.equal(resolvePathValue('variables.cardlisttypeColumn', state, project), 4);
+  assert.equal(resolvePathValue('variables.chainHop2', state, project), 4);
+  assert.equal(resolvePathValue('dictionaries.uiCfg.cols', state, project), 4);
+  assert.equal(resolveTemplateString('{{variables.headerSummary}}', state, project), 'Grid: 4 cols');
+  assert.equal(resolveDynamicCardColumns('{{variables.cardlisttypeColumn}}', state, project), 4);
+  assert.equal(resolveDynamicSidebarWidth('{{variables.linkedSidebarW}}', state, project, 300), 360);
+  assert.equal(
+    evaluateSingleCondition({ leftPath: 'variables.cardlisttypeColumn', operator: 'gte', rightValue: '4' }, state, project),
+    true,
+  );
+
+  // Cycle safety: never throws or infinite-loops
+  assert.equal(resolvePathValue('variables.loopA', state, project), '');
+  assert.equal(resolvePathValue('variables.selfLoop', state, project), '');
+  assert.equal(resolveTemplateString('Loop={{variables.loopA}}', state, project), 'Loop=');
+
+  // Live update: changing source variable immediately updates linked variable everywhere
+  state.data.variables.columnNumber = 7;
+  state.data.variables.baseSidebarW = 480;
+  assert.equal(resolvePathValue('variables.cardlisttypeColumn', state, project), 7);
+  assert.equal(resolvePathValue('variables.chainHop2', state, project), 7);
+  assert.equal(resolveTemplateString('{{variables.headerSummary}}', state, project), 'Grid: 7 cols');
+  assert.equal(resolveDynamicCardColumns('{{variables.cardlisttypeColumn}}', state, project), 7);
+  assert.equal(resolveDynamicSidebarWidth('{{variables.linkedSidebarW}}', state, project, 300), 480);
+
+  // 5. Standalone HTML5 export parity & valid emitted JS
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('MAX_LINKED_VAR_DEPTH'));
+  assert.ok(html.includes('function expandLinkedVal(val, ctx, depth, visited)'));
+  assert.ok(html.includes('function varVisitKeys(p)'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 
 
 

@@ -1052,7 +1052,33 @@ ${
       return PROJECT.screenOrientation === 'portrait' ? 'mobile_portrait' : 'desktop_landscape';
     }
   }
-  function resolvePath(path, ctx) {
+  const MAX_LINKED_VAR_DEPTH = 6;
+  const PURE_VAR_TOKEN_RE = /^\\{\\{\\s*([^{}]+?)\\s*\\}\\}$/;
+  function varVisitKeys(p) {
+    const clean = String(p || '').trim();
+    if (!clean) return [];
+    if (clean.startsWith('variables.')) {
+      const sh = clean.slice(10).trim();
+      return sh ? [clean, sh] : [clean];
+    }
+    if (!clean.includes('.') && !clean.includes(':') && !clean.includes('(')) return [clean, 'variables.' + clean];
+    return [clean];
+  }
+  function expandLinkedVal(val, ctx, depth, visited) {
+    if (typeof val !== 'string' || !val.includes('{{') || depth >= MAX_LINKED_VAR_DEPTH) return val;
+    const pure = PURE_VAR_TOKEN_RE.exec(val.trim());
+    if (pure) {
+      const inner = pure[1].trim();
+      const keys = varVisitKeys(inner);
+      if (keys.some(k => visited.has(k))) return '';
+      const nv = new Set(visited); keys.forEach(k => nv.add(k));
+      return resolvePath(inner, ctx, depth + 1, nv);
+    }
+    return tpl(val, ctx, depth + 1, visited);
+  }
+  function resolvePath(path, ctx, depth, visited) {
+    const d = depth || 0;
+    const vis = visited || new Set();
     const c = String(path || '').trim();
     if (!c) return '';
     if (c === 'system.viewport') return getRuntimeViewportMode();
@@ -1067,7 +1093,7 @@ ${
       const age = calcAge(dob, state.currentDateIso);
       return age !== null ? String(age) : '—';
     }
-    if (c === 'money' || c === 'formattedMoney') return formatMoney(state.data.variables.money || 0);
+    if (c === 'money' || c === 'formattedMoney') return formatMoney(resolvePath('variables.money', ctx, d + 1, vis) || 0);
     if (c === '@clickedItem') return ctx && ctx.clickedItem;
     if (c.startsWith('@clickedItem.')) return getNested(ctx && ctx.clickedItem, c.slice(13).split('.'));
     if (c === '@item') return ctx && ctx.loopItem;
@@ -1099,14 +1125,16 @@ ${
     }
     if (c.startsWith('lookup:')) {
       const segs = c.slice(7).split(':');
-      const key = String(resolvePath(segs[1], ctx) || '');
+      const key = String(resolvePath(segs[1], ctx, d + 1, vis) || '');
       const entry = (state.data.dictionaries[segs[0]] || {})[key];
-      return segs.length > 2 ? getNested(entry, segs.slice(2).join('.').split('.')) : entry;
+      const rawLookup = segs.length > 2 ? getNested(entry, segs.slice(2).join('.').split('.')) : entry;
+      const nv = new Set(vis); nv.add(c);
+      return expandLinkedVal(rawLookup, ctx, d, nv);
     }
     if (c.startsWith('count(') && c.endsWith(')')) return (state.data.arrays[c.slice(6,-1).trim()] || []).length;
-    if (c.startsWith('money(') && c.endsWith(')')) return formatMoney(resolvePath(c.slice(6,-1).trim(), ctx) || 0);
+    if (c.startsWith('money(') && c.endsWith(')')) return formatMoney(resolvePath(c.slice(6,-1).trim(), ctx, d + 1, vis) || 0);
     if (c.startsWith('age(') && c.endsWith(')')) {
-      const rawDob = String(resolvePath(c.slice(4,-1).trim(), ctx) || '');
+      const rawDob = String(resolvePath(c.slice(4,-1).trim(), ctx, d + 1, vis) || '');
       const age = calcAge(rawDob, state.currentDateIso);
       return age !== null ? String(age) : '—';
     }
@@ -1123,21 +1151,33 @@ ${
       const dobField = (segs[1] || 'dob').trim() || 'dob';
       return findBirthdayItems(state.data.arrays[arrName] || [], state.currentDateIso, dobField).length;
     }
+    const nv = new Set(vis);
+    varVisitKeys(c).forEach(k => nv.add(k));
     const parts = c.split('.');
-    if (parts[0] === 'variables') return getNested(state.data.variables, parts.slice(1));
+    if (parts[0] === 'variables') return expandLinkedVal(getNested(state.data.variables, parts.slice(1)), ctx, d, nv);
     if (parts[0] === 'arrays') return getNested(state.data.arrays, parts.slice(1));
-    if (parts[0] === 'dictionaries') return getNested(state.data.dictionaries, parts.slice(1));
+    if (parts[0] === 'dictionaries') return expandLinkedVal(getNested(state.data.dictionaries, parts.slice(1)), ctx, d, nv);
     if (parts[0] === 'settings') return getNested(state.settings, parts.slice(1));
-    return state.data.variables[c];
+    return expandLinkedVal(state.data.variables[c], ctx, d, nv);
   }
-  function tpl(str, ctx) {
+  function tpl(str, ctx, depth, visited) {
     if (!str) return '';
+    const d = depth || 0;
+    const vis = visited || new Set();
     const trimmed = String(str).trim();
-    if (trimmed.startsWith('asset:') && !trimmed.includes('{{')) { const v = resolvePath(trimmed, ctx); return v == null ? '' : String(v); }
-    if (trimmed.startsWith('@') && !trimmed.includes('{{')) { const v = resolvePath(trimmed, ctx); return v == null ? '' : String(v); }
-    const replaced = String(str).replace(/\\{\\{([^}]+)\\}\\}/g, (_, e) => { const v = resolvePath(e.trim(), ctx); return v == null ? '' : String(v); });
+    if (trimmed.startsWith('asset:') && !trimmed.includes('{{')) { const v = resolvePath(trimmed, ctx, d, vis); return v == null ? '' : String(v); }
+    if (trimmed.startsWith('@') && !trimmed.includes('{{')) { const v = resolvePath(trimmed, ctx, d, vis); return v == null ? '' : String(v); }
+    if (d >= MAX_LINKED_VAR_DEPTH) return String(str);
+    const replaced = String(str).replace(/\\{\\{([^}]+)\\}\\}/g, (_, e) => {
+      const te = e.trim();
+      const keys = varVisitKeys(te);
+      if (keys.some(k => vis.has(k))) return '';
+      const nv = new Set(vis); keys.forEach(k => nv.add(k));
+      const v = resolvePath(te, ctx, d + 1, nv);
+      return v == null ? '' : String(v);
+    });
     const tr = replaced.trim();
-    if (tr.startsWith('asset:') && !tr.includes(' ')) { const av = resolvePath(tr, ctx); return av == null ? replaced : String(av); }
+    if (tr.startsWith('asset:') && !tr.includes(' ')) { const av = resolvePath(tr, ctx, d + 1, vis); return av == null ? replaced : String(av); }
     return replaced;
   }
   function setPath(path, val) {

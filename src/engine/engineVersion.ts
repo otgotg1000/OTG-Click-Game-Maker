@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.59.0';
-export const ENGINE_SHORT_VERSION = 'v2.59';
-export const ENGINE_RELEASE_SUMMARY = 'Foldable / Collapsible Container & Dynamic Sidebar Width';
+export const ENGINE_VERSION = '2.60.0';
+export const ENGINE_SHORT_VERSION = 'v2.60';
+export const ENGINE_RELEASE_SUMMARY = 'Linked / Nested Variable References ({{variables.otherVar}})';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.60.0',
+    shortVersion: 'v2.60',
+    title: 'Linked / Nested Variable References ({{variables.otherVar}})',
+    titleId: 'Referensi Variabel Bertingkat / Tertaut ({{variables.otherVar}})',
+    highlights: [
+      'Live Linked Variable Values: you can now set any variable or dictionary value in Data & Arrays to reference another variable (for example, variables.cardlisttypeColumn = {{variables.columnNumber}})—with automatic recursive resolution (up to 6 hops, cycle-safe), numeric type preservation, and live sync across Data List Columns, Sidebar Width, Text widgets, Event Sheet conditions, Studio Playtest, and standalone HTML5 / itch.io exports.',
+      'Data Manager Link Picker & Live Preview: added a quick {} Insert Variable button next to new and existing variables in Data & Arrays plus an inline resolved preview badge (→ value) and circular-reference warning.',
+    ],
+    highlightsId: [
+      'Nilai Variabel Bisa Diisi Variabel Lain Secara Live: kini Anda dapat mengisi value variabel atau dictionary di tab Data & Arrays dengan variabel lain (misalnya variables.cardlisttypeColumn = {{variables.columnNumber}}). Nilai akan otomatis mengikuti perubahan variabel sumber secara langsung di Data List Columns, Sidebar Width, teks, kondisi Event Sheet, Playtest Studio, hingga ekspor HTML5 / itch.io (aman dari loop melingkar).',
+      'Tombol Pilih Variabel {} & Pratinjau Nilai Live di Data & Arrays: menambahkan tombol {} di samping kolom nilai variabel baru maupun yang sudah ada beserta badge pratinjau hasil nilai (→ hasil) dan peringatan jika terjadi tautan melingkar.',
+    ],
+  },
   {
     version: '2.59.0',
     shortVersion: 'v2.59',
