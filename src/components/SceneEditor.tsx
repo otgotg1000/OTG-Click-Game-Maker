@@ -1446,9 +1446,14 @@ export function SceneEditor({
                         {(label || meta) && (
                           <div className={`w-full flex flex-wrap items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
                             {label && (
-                              <span className={`px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
-                                {label}
-                              </span>
+                              <AutoFitCardText
+                                as="span"
+                                text={label}
+                                maxPx={11}
+                                minPx={7.5}
+                                textWrap={effectiveTextWrap}
+                                className="inline-block max-w-full px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase leading-snug"
+                              />
                             )}
                             {meta && <span className={`opacity-60 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{meta}</span>}
                           </div>
@@ -1456,7 +1461,7 @@ export function SceneEditor({
                         {subtitle && (
                           <AutoFitCardText
                             text={subtitle}
-                            maxPx={11}
+                            maxPx={9}
                             minPx={7.5}
                             textWrap={effectiveTextWrap}
                             className="w-full font-bold"
@@ -2175,9 +2180,14 @@ export function SceneEditor({
                         {(title || meta) && (
                           <div className={`w-full flex flex-wrap items-center gap-1 text-[9px] ${textAlignCfg.justifyClass}`}>
                             {title && (
-                              <span className={`px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>
-                                {title}
-                              </span>
+                              <AutoFitCardText
+                                as="span"
+                                text={title}
+                                maxPx={11}
+                                minPx={7.5}
+                                textWrap={effectiveTextWrap}
+                                className="inline-block max-w-full px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono font-bold uppercase leading-snug"
+                              />
                             )}
                             {meta && <span className={`opacity-60 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{meta}</span>}
                           </div>
@@ -2185,7 +2195,7 @@ export function SceneEditor({
                         {subtitle && (
                           <AutoFitCardText
                             text={subtitle}
-                            maxPx={11}
+                            maxPx={9}
                             minPx={7.5}
                             textWrap={effectiveTextWrap}
                             className="w-full font-bold"

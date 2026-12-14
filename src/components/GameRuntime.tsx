@@ -3355,25 +3355,29 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     {(title || metaText) && (
                       <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
                         {title && (
-                          <span
+                          <AutoFitCardText
+                            as="span"
                             data-testid="portrait-card-badge-slot"
-                            className={`px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}
+                            text={title}
+                            maxPx={16}
+                            minPx={9.5}
+                            textWrap={effectiveTextWrap}
+                            className="inline-block max-w-full px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider leading-snug"
                             style={{
                               backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
                               color: theme.accentColor,
                             }}
-                          >
-                            {title}
-                          </span>
+                          />
                         )}
                         {metaText && <span className={`opacity-65 tabular-nums max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{metaText}</span>}
                       </div>
                     )}
                     {subtitle && (
                       <AutoFitCardText
+                        data-testid="portrait-card-subtitle-slot"
                         text={subtitle}
-                        maxPx={16}
-                        minPx={9.5}
+                        maxPx={10}
+                        minPx={8}
                         textWrap={effectiveTextWrap}
                         className="w-full font-bold leading-snug"
                       />
@@ -4106,25 +4110,29 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     {(title || metaText) && (
                       <div className={`w-full flex flex-wrap items-center ${textAlignCfg.justifyClass} gap-x-2 gap-y-1 text-[11px] min-w-0`}>
                         {title && (
-                          <span
+                          <AutoFitCardText
+                            as="span"
                             data-testid="portrait-card-badge-slot"
-                            className={`px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[10px] max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}
+                            text={title}
+                            maxPx={16}
+                            minPx={9.5}
+                            textWrap={effectiveTextWrap}
+                            className="inline-block max-w-full px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider leading-snug"
                             style={{
                               backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)`,
                               color: theme.accentColor,
                             }}
-                          >
-                            {title}
-                          </span>
+                          />
                         )}
                         {metaText && <span className={`opacity-65 tabular-nums max-w-full ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{metaText}</span>}
                       </div>
                     )}
                     {subtitle && (
                       <AutoFitCardText
+                        data-testid="portrait-card-subtitle-slot"
                         text={subtitle}
-                        maxPx={16}
-                        minPx={9.5}
+                        maxPx={10}
+                        minPx={8}
                         textWrap={effectiveTextWrap}
                         className="w-full font-bold leading-snug"
                       />

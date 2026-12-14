@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.65.0';
-export const ENGINE_SHORT_VERSION = 'v2.65';
-export const ENGINE_RELEASE_SUMMARY = 'Borderless Card Thumbnails & Portrait Card Slot Swap';
+export const ENGINE_VERSION = '2.66.0';
+export const ENGINE_SHORT_VERSION = 'v2.66';
+export const ENGINE_RELEASE_SUMMARY = 'Portrait Card Name & Subtitle Font Size Swap';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.66.0',
+    shortVersion: 'v2.66',
+    title: 'Portrait Card Name & Subtitle Font Size Swap',
+    titleId: 'Tukar Ukuran Font Nama & Subtitle pada Portrait Card',
+    highlights: [
+      'Portrait Card Font Size Swap: swapped font sizes between the Name (top Badge pill, now larger at 16px in Playtest / 15px in HTML5 export / 11px in Studio) and the Subtitle (now compact at 10px in Playtest & HTML5 export / 9px in Studio).',
+    ],
+    highlightsId: [
+      'Tukar Ukuran Font Portrait Card: menukar ukuran font antara Nama (di Badge atas kini lebih besar) dan Subtitle (kini lebih ringkas) pada pratinjau Studio, Playtest, dan ekspor HTML5 / itch.io.',
+    ],
+  },
   {
     version: '2.65.0',
     shortVersion: 'v2.65',
