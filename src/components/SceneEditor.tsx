@@ -2508,7 +2508,7 @@ export function SceneEditor({
                         }}
                       />
                       <div
-                        className="absolute right-[4%] bottom-[3.5%] top-[4%] z-10 flex flex-row-reverse items-end gap-[3%] pointer-events-none max-w-[48%]"
+                        className="absolute right-[4%] bottom-[3.5%] top-[4%] z-10 flex items-end justify-end pointer-events-none max-w-[24%]"
                       >
                         <span
                           style={{
@@ -2523,32 +2523,37 @@ export function SceneEditor({
                         >
                           {title}
                         </span>
-                        {subtitle && (
-                          <span
-                            style={{
-                              writingMode: 'vertical-rl',
-                              textOrientation: 'upright',
-                              fontSize: typo.subtitleFontCss,
-                              letterSpacing: '0.08em',
-                              lineHeight: 1.05,
-                              textShadow: '0 1px 6px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.38)',
-                            }}
-                            className="uppercase text-white/90 font-normal whitespace-nowrap max-h-[88%] overflow-hidden"
-                          >
-                            {subtitle}
-                          </span>
-                        )}
                       </div>
-                      {positionText && (
+                      {(subtitle || positionText) && (
                         <div
-                          style={{
-                            fontSize: typo.positionFontCss,
-                            letterSpacing: '0.05em',
-                            textShadow: '0 1px 6px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.4)',
-                          }}
-                          className="absolute left-[5%] bottom-[3.5%] right-[34%] z-10 pointer-events-none uppercase text-white font-normal truncate"
+                          className="absolute left-[5%] bottom-[3.5%] right-[22%] z-10 pointer-events-none flex flex-col items-start gap-0.5 min-w-0"
                         >
-                          {positionText}
+                          {subtitle && (
+                            <div
+                              style={{
+                                fontSize: typo.positionFontCss,
+                                letterSpacing: '0.05em',
+                                lineHeight: 1.22,
+                                textShadow: '0 1px 6px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.4)',
+                              }}
+                              className="w-full uppercase text-white font-normal truncate"
+                            >
+                              {subtitle}
+                            </div>
+                          )}
+                          {positionText && (
+                            <div
+                              style={{
+                                fontSize: typo.positionFontCss,
+                                letterSpacing: '0.05em',
+                                lineHeight: 1.22,
+                                textShadow: '0 1px 6px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.4)',
+                              }}
+                              className="w-full uppercase text-white font-normal truncate"
+                            >
+                              {positionText}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

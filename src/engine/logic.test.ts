@@ -6210,15 +6210,18 @@ test('v2.60: Linked / Nested Variable References ({{variables.otherVar}}) with c
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
 
-test('v2.61: 2 new Data List card designs (split_banner_row & vertical_typo_poster) across helpers, dynamic variables, HTML5 export & changelog', () => {
+test('v2.61–v2.62: 2 new Data List card designs (split_banner_row & vertical_typo_poster with horizontal subtitle above badge) across helpers, dynamic variables, HTML5 export & changelog', () => {
   // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.61.0');
+  assert.equal(ENGINE_VERSION, '2.62.0');
   const latestEn = getLatestEngineChangelog(3, 'en');
   const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.61.0');
-  assert.ok(latestEn[0].title.includes('Split Photo Banner Row'));
+  assert.equal(latestEn[0].version, '2.62.0');
   assert.ok(latestEn[0].title.includes('Vertical Typography Poster'));
-  assert.ok((latestId[0].titleId ?? '').includes('Split Photo Banner Row'));
+  assert.ok((latestId[0].titleId ?? '').includes('Subtitle Horizontal'));
+  const v261Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.61.0');
+  assert.ok(v261Entry);
+  assert.ok(v261Entry.title.includes('Split Photo Banner Row'));
+  assert.ok((v261Entry.titleId ?? '').includes('Split Photo Banner Row'));
 
   // 2. Preset registration, dynamic layout resolution, and smart column defaults
   assert.equal(isValidCardLayoutPreset('split_banner_row'), true);
@@ -6237,13 +6240,14 @@ test('v2.61: 2 new Data List card designs (split_banner_row & vertical_typo_post
   assert.equal(buildSplitBannerEyebrow('', 'MAIN DANCER', ''), 'MAIN DANCER');
   assert.equal(buildSplitBannerEyebrow('', '', ''), '');
 
-  // 4. Vertical Typography Poster adaptive sizing
+  // 4. Vertical Typography Poster adaptive sizing (only Title vertical; Subtitle matches Badge/Position font size)
   const shortTypo = computeVerticalPosterTypography('MINA', 'AESPA');
   const longTypo = computeVerticalPosterTypography('NOCTURNE COLLECTIVE STAR', 'STARLIGHT ENTERTAINMENT');
   assert.ok(shortTypo.titleCqw > longTypo.titleCqw);
   assert.ok(shortTypo.titleFontCss.includes('cqw'));
-  assert.ok(longTypo.subtitleFontCss.includes('cqw'));
-  assert.ok(shortTypo.positionFontCss.includes('cqw'));
+  assert.equal(shortTypo.subtitleFontCss, shortTypo.positionFontCss);
+  assert.equal(longTypo.subtitleFontCss, longTypo.positionFontCss);
+  assert.equal(shortTypo.subtitleCqw, shortTypo.positionCqw);
 
   // 5. Split Banner charcoal surface default + custom override contrast
   const defaultSplitColors = resolveCardSurfaceColors({}, '#ffffff', '#0f172a', '#333333');

@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.61.0';
-export const ENGINE_SHORT_VERSION = 'v2.61';
-export const ENGINE_RELEASE_SUMMARY = '2 New Data List Card Designs: Split Photo Banner Row & Vertical Typography Poster';
+export const ENGINE_VERSION = '2.62.0';
+export const ENGINE_SHORT_VERSION = 'v2.62';
+export const ENGINE_RELEASE_SUMMARY = 'Vertical Typography Poster: Horizontal Subtitle above Badge / Tag';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,18 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.62.0',
+    shortVersion: 'v2.62',
+    title: 'Vertical Typography Poster: Horizontal Subtitle above Badge / Tag',
+    titleId: 'Vertical Typography Poster: Subtitle Horizontal di Atas Badge / Tag',
+    highlights: [
+      'Cleaner Vertical Typography Poster Layout: only the Member Name (Title) stays upright vertical along the right edge, while Subtitle now sits horizontally directly above Badge / Tag at the bottom-left corner with matching font size and crisp legibility across Studio preview, Playtest, and standalone HTML5 / itch.io exports.',
+    ],
+    highlightsId: [
+      'Penyempurnaan Layout Vertical Typography Poster: kini hanya Nama Member (Title) yang ditampilkan vertikal tegak di sisi kanan, sedangkan Subtitle dipindahkan menjadi horizontal tepat di atas Badge / Tag pada pojok kiri bawah dengan ukuran font yang sama di pratinjau Studio, Playtest, dan ekspor HTML5 / itch.io.',
+    ],
+  },
   {
     version: '2.61.0',
     shortVersion: 'v2.61',

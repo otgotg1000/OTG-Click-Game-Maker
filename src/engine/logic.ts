@@ -5477,29 +5477,27 @@ function measureUprightVerticalUnits(text: string): number {
  */
 export function computeVerticalPosterTypography(
   title: string,
-  subtitle?: string | null,
+  _subtitle?: string | null,
   compactPreview = false,
 ): VerticalPosterTypography {
   const titleUnits = measureUprightVerticalUnits(title);
-  const subUnits = measureUprightVerticalUnits(subtitle ?? '');
   const titleCqw = Number(Math.max(4.4, Math.min(10.6, 114 / titleUnits)).toFixed(2));
-  const subtitleCqw = Number(Math.max(3.0, Math.min(5.4, 78 / subUnits)).toFixed(2));
   const positionCqw = 5.2;
+  const subtitleCqw = positionCqw;
 
   const titleMin = compactPreview ? 6.5 : 8.5;
   const titleMax = compactPreview ? 15 : 28;
-  const subMin = compactPreview ? 5.5 : 6.5;
-  const subMax = compactPreview ? 10 : 15;
   const posMin = compactPreview ? 6 : 8.5;
   const posMax = compactPreview ? 11 : 15;
+  const labelFontCss = `clamp(${posMin}px, ${positionCqw}cqw, ${posMax}px)`;
 
   return {
     titleCqw,
     subtitleCqw,
     positionCqw,
     titleFontCss: `clamp(${titleMin}px, ${titleCqw}cqw, ${titleMax}px)`,
-    subtitleFontCss: `clamp(${subMin}px, ${subtitleCqw}cqw, ${subMax}px)`,
-    positionFontCss: `clamp(${posMin}px, ${positionCqw}cqw, ${posMax}px)`,
+    subtitleFontCss: labelFontCss,
+    positionFontCss: labelFontCss,
   };
 }
 

@@ -3957,7 +3957,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                   />
                   <div
                     data-testid="runtime-vertical-typo-columns"
-                    className="absolute right-[4%] bottom-[3.5%] top-[4%] z-10 flex flex-row-reverse items-end gap-[3%] pointer-events-none max-w-[48%]"
+                    className="absolute right-[4%] bottom-[3.5%] top-[4%] z-10 flex items-end justify-end pointer-events-none max-w-[24%]"
                   >
                     <span
                       data-testid="runtime-vertical-typo-title"
@@ -3973,34 +3973,40 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     >
                       {title}
                     </span>
-                    {subtitle && (
-                      <span
-                        data-testid="runtime-vertical-typo-subtitle"
-                        style={{
-                          writingMode: 'vertical-rl',
-                          textOrientation: 'upright',
-                          fontSize: typo.subtitleFontCss,
-                          letterSpacing: '0.08em',
-                          lineHeight: 1.05,
-                          textShadow: '0 1px 8px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.38)',
-                        }}
-                        className="uppercase text-white/92 font-normal whitespace-nowrap max-h-[88%] overflow-hidden"
-                      >
-                        {subtitle}
-                      </span>
-                    )}
                   </div>
-                  {positionText && (
+                  {(subtitle || positionText) && (
                     <div
-                      data-testid="runtime-vertical-typo-position"
-                      style={{
-                        fontSize: typo.positionFontCss,
-                        letterSpacing: '0.05em',
-                        textShadow: '0 1px 8px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)',
-                      }}
-                      className="absolute left-[5%] bottom-[3.5%] right-[34%] z-10 pointer-events-none uppercase text-white font-normal truncate"
+                      data-testid="runtime-vertical-typo-bottom-meta"
+                      className="absolute left-[5%] bottom-[3.5%] right-[22%] z-10 pointer-events-none flex flex-col items-start gap-0.5 min-w-0"
                     >
-                      {positionText}
+                      {subtitle && (
+                        <div
+                          data-testid="runtime-vertical-typo-subtitle"
+                          style={{
+                            fontSize: typo.positionFontCss,
+                            letterSpacing: '0.05em',
+                            lineHeight: 1.22,
+                            textShadow: '0 1px 8px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)',
+                          }}
+                          className="w-full uppercase text-white font-normal truncate"
+                        >
+                          {subtitle}
+                        </div>
+                      )}
+                      {positionText && (
+                        <div
+                          data-testid="runtime-vertical-typo-position"
+                          style={{
+                            fontSize: typo.positionFontCss,
+                            letterSpacing: '0.05em',
+                            lineHeight: 1.22,
+                            textShadow: '0 1px 8px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)',
+                          }}
+                          className="w-full uppercase text-white font-normal truncate"
+                        >
+                          {positionText}
+                        </div>
+                      )}
                     </div>
                   )}
                 </button>
