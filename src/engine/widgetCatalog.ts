@@ -217,6 +217,40 @@ export const WIDGET_CATALOG: WidgetTemplate[] = [
       children: [],
     }),
   },
+  {
+    type: 'collapsible',
+    label: 'Collapsible / Foldable Box',
+    category: 'Containers',
+    description: 'Expandable accordion container that folds or unfolds its child widgets when clicked.',
+    isContainer: true,
+    create: () => ({
+      id: uid('fold'),
+      type: 'collapsible',
+      name: 'Foldable Section',
+      props: {
+        collapsibleTitle: 'Details & Options',
+        collapsibleSubtitle: '',
+        collapsibleDefaultOpen: true,
+        gap: 10,
+        padding: 14,
+        surface: 'white',
+        opacity: 100,
+        visible: true,
+      },
+      children: [
+        {
+          id: uid('txt'),
+          type: 'text',
+          name: 'Foldable Content',
+          props: {
+            text: 'Place stats, filters, inventory items, or controls inside this foldable container.',
+            textVariant: 'body',
+            visible: true,
+          },
+        },
+      ],
+    }),
+  },
 
   // ===================== BASIC WIDGETS =====================
   {

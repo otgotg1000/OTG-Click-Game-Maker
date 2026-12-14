@@ -81,6 +81,7 @@ import {
   isDarkGameTheme,
   isDynamicCardColumnsExpr,
   isDynamicCardLayoutExpr,
+  isDynamicSidebarWidthExpr,
   isDynamicSortExpression,
   isGlassTheme,
   isValidCardColumnsPreset,
@@ -90,6 +91,7 @@ import {
   normalizeScrollBoxMaxWidth,
   normalizeStickyOffsetPx,
   parseColumnCountValue,
+  resolveCollapsibleConfig,
   resolveDataTableCellValue,
   resolveMultiArrayRecords,
   parseItemDetailFields,
@@ -97,6 +99,7 @@ import {
   resolveDynamicCardColumnsFromData,
   resolveDynamicCardLayoutFromData,
   resolveDynamicSelectOptions,
+  resolveDynamicSidebarWidthFromData,
   resolveDynamicSortFieldFromData,
   resolveEffectiveListColumns,
   resolveHboxChildAlign,
@@ -224,6 +227,7 @@ export function SceneEditor({
   const [confirmDeleteSceneId, setConfirmDeleteSceneId] = useState<string | null>(null);
   const [devicePreview, setDevicePreview] = useState<DevicePreviewMode>('desktop');
   const [cleanPreview, setCleanPreview] = useState(false);
+  const [previewCollapsibleOpen, setPreviewCollapsibleOpen] = useState<Record<string, boolean>>({});
   const [autoLinkParentKey, setAutoLinkParentKey] = useState('');
 
   useEffect(() => {
@@ -821,7 +825,9 @@ export function SceneEditor({
       }
 
       if (w.type === 'sidebar') {
-        const sbCfg = resolveSidebarLayoutConfig(p);
+        const isVarWidth = isDynamicSidebarWidthExpr(p.sidebarWidth);
+        const resolvedSbWidth = resolveDynamicSidebarWidthFromData(p.sidebarWidth, project.data, 300);
+        const sbCfg = resolveSidebarLayoutConfig(p, resolvedSbWidth);
         const sideLabel = sbCfg.side === 'right' ? 'Right' : 'Left';
         if (cleanPreview) {
           if (sbCfg.showTrigger) {
@@ -845,7 +851,7 @@ export function SceneEditor({
               data-sidebar-preview-side={sbCfg.side}
               className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-indigo-400/60 px-2.5 py-1 text-[11px] opacity-75"
             >
-              Sidebar ({sideLabel} · {sbCfg.widthPx}px)
+              Sidebar ({sideLabel} · {sbCfg.widthPx}px{isVarWidth ? ' var' : ''})
             </div>
           );
         }
@@ -859,7 +865,7 @@ export function SceneEditor({
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="truncate">Sidebar: {p.sidebarTitle || w.name}</span>
                 <span className="rounded bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide shrink-0">
-                  {sideLabel} · {sbCfg.widthPx}px
+                  {sideLabel} · {sbCfg.widthPx}px{isVarWidth ? ' (Var)' : ''}
                 </span>
               </div>
               <span className="text-[10px] font-normal opacity-75">
@@ -878,6 +884,111 @@ export function SceneEditor({
               (w.children ?? []).map((child) =>
                 renderEditableWidget(child, depth + 1, false, childInheritedWrap),
               )
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'collapsible') {
+        const foldCfg = resolveCollapsibleConfig(p, w.name || 'Foldable Section');
+        const isDarkTheme = isDarkGameTheme(project.theme);
+        const surf = p.surface ?? 'white';
+        const isOpenPreview =
+          previewCollapsibleOpen[w.id] !== undefined
+            ? previewCollapsibleOpen[w.id]
+            : cleanPreview
+              ? foldCfg.defaultOpen
+              : true;
+        const surfBg =
+          p.bgColor
+            ? p.bgColor
+            : surf === 'transparent'
+              ? 'transparent'
+              : surf === 'dark'
+                ? '#0f172a'
+                : surf === 'subtle'
+                  ? isDarkTheme
+                    ? 'rgba(148,163,184,0.12)'
+                    : 'rgba(15,23,42,0.04)'
+                  : project.theme?.surfaceColor || '#ffffff';
+        const appliedBg =
+          surfBg === 'transparent'
+            ? 'transparent'
+            : applyBackgroundOpacity(surfBg, p.bgOpacity);
+        const borderCol =
+          p.borderColor ||
+          (isDarkTheme ? 'rgba(148,163,184,0.28)' : 'rgba(15,23,42,0.14)');
+        const txtCol =
+          p.textColor ||
+          (surf === 'dark' ? '#f8fafc' : project.theme?.textColor || '#0f172a');
+        return (
+          <div
+            data-collapsible-widget={w.id}
+            data-collapsible-open={isOpenPreview ? 'true' : 'false'}
+            className="rounded-lg border overflow-hidden transition-colors"
+            style={{
+              backgroundColor: appliedBg,
+              borderColor: borderCol,
+              color: txtCol,
+              ...customStyle,
+              padding: 0,
+            }}
+          >
+            <div
+              className="flex items-center justify-between gap-2 px-3 py-2.5 select-none"
+              style={{
+                borderBottom: isOpenPreview ? `1px solid ${borderCol}` : 'none',
+                backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.03)' : 'rgba(15,23,42,0.025)',
+              }}
+            >
+              <button
+                type="button"
+                data-testid={`editor-collapsible-toggle-${w.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewCollapsibleOpen((prev) => ({
+                    ...prev,
+                    [w.id]: !isOpenPreview,
+                  }));
+                }}
+                className="flex flex-1 items-center gap-2 min-w-0 text-left cursor-pointer"
+              >
+                {isOpenPreview ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 opacity-75" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 opacity-75" aria-hidden="true" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold truncate">{foldCfg.title}</div>
+                  {foldCfg.subtitle && (
+                    <div className="text-[11px] opacity-70 truncate">{foldCfg.subtitle}</div>
+                  )}
+                </div>
+              </button>
+              {!cleanPreview && (
+                <span className="rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                  {foldCfg.defaultOpen ? 'Expanded by default' : 'Folded by default'}
+                </span>
+              )}
+            </div>
+            {isOpenPreview && (
+              <div
+                className="flex flex-col"
+                style={{
+                  gap: p.gap ?? 8,
+                  padding: p.padding ?? 12,
+                }}
+              >
+                {(w.children ?? []).length === 0 ? (
+                  <div className="text-[11px] text-slate-400 text-center py-2">
+                    Select this Foldable Container and add child Text, Images, Buttons, or Lists inside.
+                  </div>
+                ) : (
+                  (w.children ?? []).map((child) =>
+                    renderEditableWidget(child, depth + 1, false, childInheritedWrap),
+                  )
+                )}
+              </div>
             )}
           </div>
         );
@@ -5035,6 +5146,7 @@ export function SceneEditor({
                       selectedWidget.type === 'panel' ||
                       selectedWidget.type === 'grid' ||
                       selectedWidget.type === 'sidebar' ||
+                      selectedWidget.type === 'collapsible' ||
                       selectedWidget.type === 'scroll_box') && (
                       <div className="space-y-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5">
                         <div>
@@ -5047,7 +5159,7 @@ export function SceneEditor({
                           <select
                             id="insp-container-surface"
                             data-testid="insp-container-surface"
-                            value={selectedWidget.props.surface ?? (selectedWidget.type === 'panel' || selectedWidget.type === 'scroll_box' || selectedWidget.type === 'sidebar' ? 'white' : 'transparent')}
+                            value={selectedWidget.props.surface ?? (selectedWidget.type === 'panel' || selectedWidget.type === 'scroll_box' || selectedWidget.type === 'sidebar' || selectedWidget.type === 'collapsible' ? 'white' : 'transparent')}
                             onChange={(e) =>
                               updateSelectedWidget((w) => ({
                                 ...w,
@@ -5291,38 +5403,127 @@ export function SceneEditor({
                           />
                         </div>
 
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label
-                              htmlFor="insp-sidebar-width"
-                              className="font-semibold text-slate-700 dark:text-slate-300"
-                            >
-                              Sidebar Width
-                            </label>
-                            <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
-                              {normalizeSidebarWidth(selectedWidget.props.sidebarWidth, 300)}px
-                            </span>
-                          </div>
-                          <input
-                            id="insp-sidebar-width"
-                            data-testid="insp-sidebar-width"
-                            type="range"
-                            min={200}
-                            max={600}
-                            step={10}
-                            value={normalizeSidebarWidth(selectedWidget.props.sidebarWidth, 300)}
-                            onChange={(e) =>
-                              updateSelectedWidget((w) => ({
-                                ...w,
-                                props: {
-                                  ...w.props,
-                                  sidebarWidth: normalizeSidebarWidth(Number(e.target.value), 300),
-                                },
-                              }))
-                            }
-                            className="w-full accent-blue-600"
-                          />
-                        </div>
+                        {(() => {
+                          const rawWidth = selectedWidget.props.sidebarWidth;
+                          const isVarMode = isDynamicSidebarWidthExpr(rawWidth);
+                          const resolvedPx = resolveDynamicSidebarWidthFromData(
+                            rawWidth,
+                            project.data,
+                            300,
+                          );
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label
+                                  htmlFor={isVarMode ? 'insp-sidebar-width-var' : 'insp-sidebar-width-number'}
+                                  className="font-semibold text-slate-700 dark:text-slate-300"
+                                >
+                                  Sidebar Width (200–600px)
+                                </label>
+                                <button
+                                  type="button"
+                                  data-testid="insp-sidebar-width-mode-toggle"
+                                  onClick={() =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: {
+                                        ...w.props,
+                                        sidebarWidth: isVarMode
+                                          ? resolvedPx
+                                          : '{{variables.sidebarWidth}}',
+                                      },
+                                    }))
+                                  }
+                                  className="rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                >
+                                  {isVarMode ? 'Fixed px' : 'Use Variable'}
+                                </button>
+                              </div>
+                              {isVarMode ? (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      id="insp-sidebar-width-var"
+                                      data-testid="insp-sidebar-width-var"
+                                      type="text"
+                                      value={String(rawWidth ?? '')}
+                                      placeholder="{{variables.sidebarWidth}}"
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, sidebarWidth: e.target.value },
+                                        }))
+                                      }
+                                      className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                                    />
+                                    <InsertVariableButton
+                                      project={project}
+                                      compact
+                                      mode="template"
+                                      ariaLabel="Insert variable for Sidebar Width"
+                                      testId="insp-sidebar-width-var-btn"
+                                      onInsert={(tok) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, sidebarWidth: tok },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                                    Current preview: <strong className="font-mono">{resolvedPx}px</strong>. Players can also change this variable via a Text Input, Slider, or Event Sheet.
+                                  </p>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    id="insp-sidebar-width"
+                                    data-testid="insp-sidebar-width"
+                                    type="range"
+                                    min={200}
+                                    max={600}
+                                    step={10}
+                                    value={resolvedPx}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          sidebarWidth: normalizeSidebarWidth(Number(e.target.value), 300),
+                                        },
+                                      }))
+                                    }
+                                    className="flex-1 accent-blue-600"
+                                  />
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <input
+                                      id="insp-sidebar-width-number"
+                                      data-testid="insp-sidebar-width-number"
+                                      type="number"
+                                      min={200}
+                                      max={600}
+                                      step={10}
+                                      value={resolvedPx}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (val === '') return;
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            sidebarWidth: normalizeSidebarWidth(Number(val), 300),
+                                          },
+                                        }));
+                                      }}
+                                      className="w-20 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono tabular-nums text-right"
+                                    />
+                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">px</span>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                           <input
@@ -5398,7 +5599,111 @@ export function SceneEditor({
                         </label>
 
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                          Tip: You can also open, close, or toggle this Sidebar from any custom Button using the Event Sheet (Open / Close / Toggle Sidebar).
+                          Tip: You can also open, close, toggle, or resize this Sidebar from any Button or Input using the Event Sheet (Open / Close / Toggle Sidebar, or Change Widget Property → Sidebar Width).
+                        </p>
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'collapsible' && (
+                      <div className="space-y-2.5">
+                        <div>
+                          <label
+                            htmlFor="insp-collapsible-title"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                          >
+                            Header Title
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              id="insp-collapsible-title"
+                              data-testid="insp-collapsible-title"
+                              type="text"
+                              value={selectedWidget.props.collapsibleTitle ?? ''}
+                              placeholder="Foldable Section"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, collapsibleTitle: e.target.value },
+                                }))
+                              }
+                              className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                            />
+                            <InsertVariableButton
+                              project={project}
+                              compact
+                              mode="template"
+                              ariaLabel="Insert variable into Collapsible Header Title"
+                              onInsert={(tok) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    collapsibleTitle: `${w.props.collapsibleTitle ?? ''}${tok}`,
+                                  },
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="insp-collapsible-subtitle"
+                            className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                          >
+                            Subtitle / Hint (optional)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              id="insp-collapsible-subtitle"
+                              data-testid="insp-collapsible-subtitle"
+                              type="text"
+                              value={selectedWidget.props.collapsibleSubtitle ?? ''}
+                              placeholder="Click to expand or collapse"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, collapsibleSubtitle: e.target.value },
+                                }))
+                              }
+                              className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                            />
+                            <InsertVariableButton
+                              project={project}
+                              compact
+                              mode="template"
+                              ariaLabel="Insert variable into Collapsible Subtitle"
+                              onInsert={(tok) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    collapsibleSubtitle: `${w.props.collapsibleSubtitle ?? ''}${tok}`,
+                                  },
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+
+                        <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="insp-collapsible-default-open"
+                            checked={selectedWidget.props.collapsibleDefaultOpen !== false}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, collapsibleDefaultOpen: e.target.checked },
+                              }))
+                            }
+                            className="accent-blue-600"
+                          />
+                          Expanded by default (open on scene load)
+                        </label>
+
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                          Players can click the header bar to fold/unfold child widgets, or you can control it via Event Sheet (Expand / Collapse / Toggle Collapsible Box).
                         </p>
                       </div>
                     )}

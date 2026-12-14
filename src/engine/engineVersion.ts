@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.58.0';
-export const ENGINE_SHORT_VERSION = 'v2.58';
-export const ENGINE_RELEASE_SUMMARY = 'Desktop/Landscape & Mobile/Portrait Event Conditions';
+export const ENGINE_VERSION = '2.59.0';
+export const ENGINE_SHORT_VERSION = 'v2.59';
+export const ENGINE_RELEASE_SUMMARY = 'Foldable / Collapsible Container & Dynamic Sidebar Width';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,20 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.59.0',
+    shortVersion: 'v2.59',
+    title: 'Foldable / Collapsible Container & Dynamic Sidebar Width',
+    titleId: 'Container Foldable / Collapsible & Lebar Sidebar Dinamis (Input / Variabel)',
+    highlights: [
+      'New Collapsible / Foldable Box Container: add nestable accordion/foldable sections to any scene or sidebar with customizable header title, optional subtitle, Expanded/Folded default state, and Event Sheet actions (Expand / Collapse / Toggle Collapsible Box) across Studio, Playtest, and standalone HTML5 / itch.io exports.',
+      'Direct Input & Variable-Driven Sidebar Width: Sidebar Width (200–600px) now includes a numeric input box alongside the slider, a "Use Variable" binding mode (e.g. {{variables.sidebarWidth}}), and a new Event Sheet "Change Widget Property → Sidebar Width" action so players or events can resize sidebars live.',
+    ],
+    highlightsId: [
+      'Widget Baru Collapsible / Foldable Box: tambahkan container yang bisa dilipat/dibuka (accordion) lengkap dengan judul header, subjudul opsional, status awal terbuka/terlipat, serta aksi Event Sheet (Expand / Collapse / Toggle Collapsible Box) di Studio, Playtest, dan ekspor HTML5 / itch.io.',
+      'Ubah Ukuran Sidebar Lewat Input Angka & Variabel: Sidebar Width (200–600px) kini dilengkapi kolom input angka di samping slider, mode "Use Variable" (misal {{variables.sidebarWidth}}), serta opsi Event Sheet "Change Widget Property → Sidebar Width" agar lebar sidebar bisa diubah langsung dari kolom input pemain atau variabel.',
+    ],
+  },
   {
     version: '2.58.0',
     shortVersion: 'v2.58',

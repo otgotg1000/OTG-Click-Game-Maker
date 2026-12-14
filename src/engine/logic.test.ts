@@ -145,7 +145,12 @@ import {
   normalizeSidebarWidth,
   evaluateSingleCondition,
   getStateViewportMode,
+  isDynamicSidebarWidthExpr,
   isViewportConditionOperator,
+  resolveCollapsibleConfig,
+  resolveCollapsibleOpenState,
+  resolveDynamicSidebarWidth,
+  resolveDynamicSidebarWidthFromData,
   resolvePathValue,
   resolveRuntimeViewportMode,
   resolveSidebarLayoutConfig,
@@ -5864,13 +5869,11 @@ test('v2.54–v2.57: Slide-Out Sidebar Drawer, topmost Dropdown popup z-index, a
 });
 
 test('v2.58: Desktop/Landscape and Mobile/Portrait Event Sheet conditions, viewport detection, and HTML5 export parity', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.58.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.58.0');
-  assert.ok(latestEn[0].title.includes('Desktop / Landscape') && latestEn[0].title.includes('Mobile / Portrait'));
-  assert.ok((latestId[0].titleId ?? '').includes('Desktop / Landscape') && (latestId[0].titleId ?? '').includes('Mobile / Portrait'));
+  // 1. Changelog entry exists in EN & ID
+  const entry258 = ENGINE_CHANGELOG.find((e) => e.version === '2.58.0');
+  assert.ok(entry258, 'v2.58 changelog entry should exist');
+  assert.ok(entry258.title.includes('Desktop / Landscape') && entry258.title.includes('Mobile / Portrait'));
+  assert.ok((entry258.titleId ?? '').includes('Desktop / Landscape') && (entry258.titleId ?? '').includes('Mobile / Portrait'));
 
   // 2. Pure viewport operator and mode detection helpers
   assert.equal(isViewportConditionOperator('is_desktop_landscape'), true);
@@ -5988,6 +5991,141 @@ test('v2.58: Desktop/Landscape and Mobile/Portrait Event Sheet conditions, viewp
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.59: Foldable / Collapsible Container, dynamic variable-backed Sidebar Width, and HTML5 export parity', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.59.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.59.0');
+  assert.ok(latestEn[0].title.includes('Collapsible') && latestEn[0].title.includes('Sidebar Width'));
+  assert.ok((latestId[0].titleId ?? '').includes('Collapsible') && (latestId[0].titleId ?? '').includes('Sidebar'));
+
+  // 2. Collapsible container registration & config helpers
+  assert.equal(isContainerWidget('collapsible'), true);
+  const foldTemplate = WIDGET_CATALOG.find((t) => t.type === 'collapsible');
+  assert.ok(foldTemplate, 'WIDGET_CATALOG should include collapsible');
+  assert.equal(foldTemplate.category, 'Containers');
+  assert.deepEqual(
+    resolveCollapsibleConfig({ collapsibleTitle: 'Inventory', collapsibleSubtitle: 'Items', collapsibleDefaultOpen: false }),
+    { title: 'Inventory', subtitle: 'Items', defaultOpen: false, gap: 10, padding: 14 },
+  );
+  assert.deepEqual(resolveCollapsibleConfig({}, 'Fallback Title'), {
+    title: 'Fallback Title',
+    subtitle: '',
+    defaultOpen: true,
+    gap: 10,
+    padding: 14,
+  });
+  assert.equal(resolveCollapsibleOpenState('fold_1', undefined, true), true);
+  assert.equal(resolveCollapsibleOpenState('fold_1', undefined, false), false);
+  assert.equal(resolveCollapsibleOpenState('fold_1', { fold_1: false }, true), false);
+  assert.equal(resolveCollapsibleOpenState('fold_1', { fold_1: true }, false), true);
+
+  // 3. Dynamic Sidebar Width helpers (px strings, variables, templates, clamp 200..600)
+  assert.equal(normalizeSidebarWidth('420px', 300), 420);
+  assert.equal(normalizeSidebarWidth('120px', 300), 200);
+  assert.equal(normalizeSidebarWidth('999px', 300), 600);
+  assert.equal(isDynamicSidebarWidthExpr(320), false);
+  assert.equal(isDynamicSidebarWidthExpr('320'), false);
+  assert.equal(isDynamicSidebarWidthExpr('320px'), false);
+  assert.equal(isDynamicSidebarWidthExpr('{{variables.sidebarWidth}}'), true);
+  assert.equal(isDynamicSidebarWidthExpr('variables.sidebarWidth'), true);
+
+  const project = createDefaultProject();
+  project.data.variables.sidebarWidth = 440;
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_sidebar_dyn',
+      type: 'sidebar',
+      name: 'Dynamic Sidebar',
+      props: {
+        sidebarSide: 'right',
+        sidebarWidth: '{{variables.sidebarWidth}}',
+        sidebarTitle: 'Settings',
+      },
+      children: [
+        {
+          id: 'w_fold_nested',
+          type: 'collapsible',
+          name: 'Nested Foldable',
+          props: {
+            collapsibleTitle: 'Advanced Options',
+            collapsibleSubtitle: 'Click to toggle',
+            collapsibleDefaultOpen: false,
+          },
+          children: [
+            { id: 'w_fold_txt', type: 'text', name: 'Fold Text', props: { text: 'Inside folded box' } },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'w_fold_root',
+      type: 'collapsible',
+      name: 'Root Foldable',
+      props: {
+        collapsibleTitle: 'Quest Notes',
+        collapsibleDefaultOpen: true,
+      },
+      children: [],
+    },
+  );
+
+  assert.equal(resolveDynamicSidebarWidthFromData('{{variables.sidebarWidth}}', project.data, 300), 440);
+  assert.equal(resolveDynamicSidebarWidthFromData('variables.sidebarWidth', project.data, 300), 440);
+  assert.equal(resolveDynamicSidebarWidthFromData('{{variables.missingWidth}}', project.data, 300), 300);
+
+  const state = createInitialRuntimeState(project);
+  assert.deepEqual(state.openCollapsibles, {});
+  assert.equal(resolveDynamicSidebarWidth('{{variables.sidebarWidth}}', state, project, 300), 440);
+  assert.equal(resolveSidebarLayoutConfig({ sidebarWidth: '{{variables.sidebarWidth}}' }, 440).widthPx, 440);
+  assert.equal(coerceWidgetPropOverride('sidebarWidth', '520px'), 520);
+  assert.equal(coerceWidgetPropOverride('sidebarWidth', '150'), 200);
+  assert.equal(coerceWidgetPropOverride('sidebarWidth', '900'), 600);
+
+  // 4. Event Sheet execution: expand/collapse/toggle collapsible (root & deeply nested) + set_widget_prop sidebarWidth
+  const foldActionsRes = executeEventActions(
+    [
+      { id: 'a1', type: 'toggle_collapsible', targetWidgetId: 'w_fold_nested' },
+      { id: 'a2', type: 'collapse_collapsible', targetWidgetId: 'w_fold_root' },
+      { id: 'a3', type: 'set_widget_prop', targetWidgetId: 'w_sidebar_dyn', propName: 'sidebarWidth', propValueExpr: '510' },
+    ],
+    state,
+    project,
+    [],
+  );
+  assert.equal(foldActionsRes.nextState.openCollapsibles?.w_fold_nested, true);
+  assert.equal(foldActionsRes.nextState.openCollapsibles?.w_fold_root, false);
+  assert.equal(foldActionsRes.nextState.widgetOverrides.w_sidebar_dyn?.sidebarWidth, 510);
+
+  const foldActionsRes2 = executeEventActions(
+    [
+      { id: 'a4', type: 'expand_collapsible', targetWidgetId: 'w_fold_root' },
+      { id: 'a5', type: 'toggle_collapsible', targetWidgetId: 'w_fold_nested' },
+    ],
+    foldActionsRes.nextState,
+    project,
+    [],
+  );
+  assert.equal(foldActionsRes2.nextState.openCollapsibles?.w_fold_root, true);
+  assert.equal(foldActionsRes2.nextState.openCollapsibles?.w_fold_nested, false);
+
+  // 5. Standalone HTML5 export parity & valid emitted JS
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('.collapsible-box'));
+  assert.ok(html.includes('data-toggle-collapsible='));
+  assert.ok(html.includes('function resolveSidebarWidth(raw, fallback)'));
+  assert.ok(html.includes("a.type === 'expand_collapsible'"));
+  assert.ok(html.includes("a.type === 'collapse_collapsible'"));
+  assert.ok(html.includes("a.type === 'toggle_collapsible'"));
+  assert.ok(html.includes("a.propName === 'sidebarWidth'"));
+
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 
 
 

@@ -1925,6 +1925,9 @@ export function coerceWidgetPropOverride(
   if (propName === 'itemImageKey') {
     return rawValue.trim();
   }
+  if (propName === 'sidebarWidth') {
+    return normalizeSidebarWidth(rawValue, 300);
+  }
   return rawValue;
 }
 
@@ -2141,6 +2144,12 @@ function summarizeAction(action: EventAction): string {
       return `Close Sidebar ${action.targetWidgetId ?? ''}`;
     case 'toggle_sidebar':
       return `Toggle Sidebar ${action.targetWidgetId ?? ''}`;
+    case 'expand_collapsible':
+      return `Expand Foldable ${action.targetWidgetId ?? ''}`;
+    case 'collapse_collapsible':
+      return `Collapse Foldable ${action.targetWidgetId ?? ''}`;
+    case 'toggle_collapsible':
+      return `Toggle Foldable ${action.targetWidgetId ?? ''}`;
     case 'set_active_tab':
       return `Switch Tab #${(action.tabIndex ?? 0) + 1}`;
     case 'wait':
@@ -2170,6 +2179,9 @@ function summarizeAction(action: EventAction): string {
       }
       if (action.propName === 'itemImageKey') {
         return `Card Image Field → ${action.propValueExpr || 'photo'}`;
+      }
+      if (action.propName === 'sidebarWidth') {
+        return `Sidebar Width → ${action.propValueExpr || '300'}px`;
       }
       return `Update widget.${action.propName ?? 'prop'}`;
     }
@@ -2858,6 +2870,63 @@ export function executeEventActions(
         break;
       }
 
+      case 'expand_collapsible': {
+        if (action.targetWidgetId) {
+          nextState = {
+            ...nextState,
+            openCollapsibles: {
+              ...(nextState.openCollapsibles ?? {}),
+              [action.targetWidgetId]: true,
+            },
+          };
+        }
+        break;
+      }
+
+      case 'collapse_collapsible': {
+        if (action.targetWidgetId) {
+          nextState = {
+            ...nextState,
+            openCollapsibles: {
+              ...(nextState.openCollapsibles ?? {}),
+              [action.targetWidgetId]: false,
+            },
+          };
+        }
+        break;
+      }
+
+      case 'toggle_collapsible': {
+        if (action.targetWidgetId) {
+          const curMap = nextState.openCollapsibles ?? {};
+          const findFoldDefault = (list: SceneWidget[]): boolean | undefined => {
+            for (const item of list) {
+              if (item.id === action.targetWidgetId) {
+                const ov = nextState.widgetOverrides[item.id] ?? {};
+                const rawDef = ov.collapsibleDefaultOpen ?? item.props.collapsibleDefaultOpen;
+                return rawDef !== false;
+              }
+              if (item.children?.length) {
+                const found = findFoldDefault(item.children);
+                if (found !== undefined) return found;
+              }
+            }
+            return undefined;
+          };
+          const activeScene = project.scenes.find((s) => s.id === nextState.currentSceneId);
+          const defaultOpen = (activeScene ? findFoldDefault(activeScene.widgets) : undefined) ?? true;
+          const currentlyOpen = resolveCollapsibleOpenState(action.targetWidgetId, curMap, defaultOpen);
+          nextState = {
+            ...nextState,
+            openCollapsibles: {
+              ...curMap,
+              [action.targetWidgetId]: !currentlyOpen,
+            },
+          };
+        }
+        break;
+      }
+
       case 'set_active_tab': {
         if (action.targetWidgetId) {
           nextState = {
@@ -3411,6 +3480,7 @@ export function createInitialRuntimeState(project: GameProject): GameRuntimeStat
     activeTabs: {},
     openModals: {},
     openSidebars: {},
+    openCollapsibles: {},
     activeTrackId: null,
     unlockedAchievements: {},
     stageStates: {},
@@ -7081,9 +7151,64 @@ export function resolveSidebarSide(side?: string | null): SidebarSide {
 }
 
 export function normalizeSidebarWidth(width?: number | string | null, fallback = 300): number {
-  const n = Number(width);
+  if (width === undefined || width === null || width === '') return fallback;
+  const cleaned = typeof width === 'string' ? width.trim().replace(/px$/i, '').trim() : width;
+  const n = Number(cleaned);
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return Math.max(200, Math.min(600, Math.round(n)));
+}
+
+export function isDynamicSidebarWidthExpr(rawWidth: number | string | undefined | null): boolean {
+  if (rawWidth === undefined || rawWidth === null || typeof rawWidth === 'number') {
+    return false;
+  }
+  const raw = String(rawWidth).trim();
+  if (!raw || /^\d+(?:\.\d+)?(?:px)?$/i.test(raw)) return false;
+  return (
+    raw.includes('{{') ||
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:') ||
+    raw.startsWith('@')
+  );
+}
+
+export function resolveDynamicSidebarWidth(
+  rawWidth: number | string | undefined | null,
+  state: GameRuntimeState,
+  project: GameProject,
+  fallback = 300,
+): number {
+  if (rawWidth === undefined || rawWidth === null || rawWidth === '') return fallback;
+  if (typeof rawWidth === 'number') return normalizeSidebarWidth(rawWidth, fallback);
+  const raw = String(rawWidth).trim();
+  if (!raw) return fallback;
+  let resolved: unknown = raw;
+  if (raw.includes('{{')) {
+    resolved = resolveTemplateString(raw, state, project).trim();
+  } else if (
+    raw.startsWith('variables.') ||
+    raw.startsWith('dictionaries.') ||
+    raw.startsWith('settings.') ||
+    raw.startsWith('lookup:')
+  ) {
+    resolved = resolvePathValue(raw, state, project);
+  }
+  return normalizeSidebarWidth(resolved as number | string | null | undefined, fallback);
+}
+
+export function resolveDynamicSidebarWidthFromData(
+  rawWidth: number | string | undefined | null,
+  data: GameProject['data'] | undefined,
+  fallback = 300,
+): number {
+  if (rawWidth === undefined || rawWidth === null || rawWidth === '') return fallback;
+  if (typeof rawWidth === 'number') return normalizeSidebarWidth(rawWidth, fallback);
+  const raw = String(rawWidth).trim();
+  if (!raw) return fallback;
+  const resolved = isDynamicSidebarWidthExpr(raw) ? resolveDynamicSortFieldFromData(raw, data) : raw;
+  return normalizeSidebarWidth(resolved, fallback);
 }
 
 export function resolveSidebarOpenState(
@@ -7097,10 +7222,16 @@ export function resolveSidebarOpenState(
   return Boolean(openByDefault);
 }
 
-export function resolveSidebarLayoutConfig(props?: Partial<WidgetProps> | null): ResolvedSidebarLayoutConfig {
+export function resolveSidebarLayoutConfig(
+  props?: Partial<WidgetProps> | null,
+  resolvedWidthOverride?: number,
+): ResolvedSidebarLayoutConfig {
   const p = props ?? {};
   const side = resolveSidebarSide(p.sidebarSide);
-  const widthPx = normalizeSidebarWidth(p.sidebarWidth, 300);
+  const widthPx =
+    resolvedWidthOverride !== undefined
+      ? normalizeSidebarWidth(resolvedWidthOverride, 300)
+      : normalizeSidebarWidth(p.sidebarWidth, 300);
   const showTrigger = p.sidebarShowTrigger !== false;
   const triggerLabel =
     typeof p.sidebarTriggerLabel === 'string' && p.sidebarTriggerLabel.trim().length > 0
@@ -7119,6 +7250,42 @@ export function resolveSidebarLayoutConfig(props?: Partial<WidgetProps> | null):
     borderEdge: side === 'right' ? 'left' : 'right',
   };
 }
+
+export interface ResolvedCollapsibleConfig {
+  title: string;
+  subtitle: string;
+  defaultOpen: boolean;
+  gap: number;
+  padding: number;
+}
+
+export function resolveCollapsibleOpenState(
+  widgetId: string,
+  openCollapsibles: Record<string, boolean> | undefined,
+  defaultOpen = true,
+): boolean {
+  if (openCollapsibles && widgetId in openCollapsibles) {
+    return Boolean(openCollapsibles[widgetId]);
+  }
+  return defaultOpen !== false;
+}
+
+export function resolveCollapsibleConfig(
+  props?: Partial<WidgetProps> | null,
+  fallbackTitle = 'Foldable Section',
+): ResolvedCollapsibleConfig {
+  const p = props ?? {};
+  const title =
+    typeof p.collapsibleTitle === 'string' && p.collapsibleTitle.trim().length > 0
+      ? p.collapsibleTitle
+      : fallbackTitle;
+  const subtitle = typeof p.collapsibleSubtitle === 'string' ? p.collapsibleSubtitle : '';
+  const defaultOpen = p.collapsibleDefaultOpen !== false;
+  const gap = Math.max(0, Number(p.gap ?? 10) || 0);
+  const padding = Math.max(0, Number(p.padding ?? 14) || 0);
+  return { title, subtitle, defaultOpen, gap, padding };
+}
+
 
 
 

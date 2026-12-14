@@ -287,6 +287,12 @@ export function generateStandaloneHtml(project: GameProject): string {
   .sidebar-panel.side-right { border-left: 1px solid var(--sc-border, #e2e8f0); }
   .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--sc-border, #e2e8f0); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 700; font-size: calc(14px * var(--sc-font-scale, 1)); flex-shrink: 0; }
   .sidebar-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  .collapsible-box { width: 100%; border: 1px solid var(--sc-border, #e2e8f0); border-radius: var(--sc-radius, 12px); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); overflow: hidden; }
+  .collapsible-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border: none; background: rgba(148,163,184,0.08); color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+  .collapsible-head:hover { filter: brightness(0.96); }
+  .collapsible-chevron { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex-shrink: 0; opacity: 0.8; font-size: 12px; transition: transform 160ms ease; }
+  .collapsible-chevron.open { transform: rotate(90deg); }
+  .collapsible-body { display: flex; flex-direction: column; min-width: 0; }
   .dialogue-box { border: 1px solid var(--sc-border, #e2e8f0); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: var(--sc-radius, 12px); padding: 16px; cursor: pointer; }
   .dialogue-speaker { font-size: calc(12px * var(--sc-font-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sc-accent, #1d4ed8); margin-bottom: 6px; }
   .stat-counter { border: 1px solid var(--sc-border, #e2e8f0); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); border-radius: var(--sc-radius, 12px); padding: 14px 16px; min-width: 0; max-width: 100%; }
@@ -751,6 +757,7 @@ ${
       activeTabs: {},
       openModals: {},
       openSidebars: {},
+      openCollapsibles: {},
       unlockedAchievements: {},
       stageStates: {},
       dialogueStates: {},
@@ -1144,6 +1151,24 @@ ${
       state.data.dictionaries[parts[1]][parts[2]] = val;
     }
   }
+  function resolveSidebarWidth(raw, fallback) {
+    const fb = Math.max(200, Math.min(600, Math.round(Number(fallback) || 300)));
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return Math.max(200, Math.min(600, Math.round(raw)));
+    }
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) return fb;
+    let resolved = trimmed;
+    if (trimmed.includes('{{')) {
+      resolved = tpl(trimmed, {});
+    } else if (/^(variables|dictionaries|settings|arrays)\\./.test(trimmed)) {
+      const pv = resolvePath(trimmed, {});
+      resolved = pv == null ? '' : String(pv);
+    }
+    const stripped = String(resolved || '').trim().replace(/px$/i, '').trim();
+    const n = Number(stripped);
+    return Number.isFinite(n) ? Math.max(200, Math.min(600, Math.round(n))) : fb;
+  }
 
   function evalSingleCond(c, ctx) {
     const l = resolvePath(c.leftPath, ctx);
@@ -1441,6 +1466,8 @@ ${
           state.widgetOverrides[a.targetWidgetId][a.propName] = resolveCardLayout(rawVal, 'row');
         } else if (a.propName === 'itemImageKey') {
           state.widgetOverrides[a.targetWidgetId][a.propName] = String(rawVal || '').trim();
+        } else if (a.propName === 'sidebarWidth') {
+          state.widgetOverrides[a.targetWidgetId][a.propName] = resolveSidebarWidth(rawVal, 300);
         } else {
           state.widgetOverrides[a.targetWidgetId][a.propName] = rawVal;
         }
@@ -1463,6 +1490,28 @@ ${
         };
         const curOpen = (a.targetWidgetId in state.openSidebars) ? !!state.openSidebars[a.targetWidgetId] : findSbDef(scene && scene.widgets);
         state.openSidebars[a.targetWidgetId] = !curOpen;
+      }
+      if (a.type === 'expand_collapsible' && a.targetWidgetId) { state.openCollapsibles = state.openCollapsibles || {}; state.openCollapsibles[a.targetWidgetId] = true; }
+      if (a.type === 'collapse_collapsible' && a.targetWidgetId) { state.openCollapsibles = state.openCollapsibles || {}; state.openCollapsibles[a.targetWidgetId] = false; }
+      if (a.type === 'toggle_collapsible' && a.targetWidgetId) {
+        state.openCollapsibles = state.openCollapsibles || {};
+        const findFoldDef = (ws) => {
+          for (const it of (ws || [])) {
+            if (it.id === a.targetWidgetId) {
+              const ov = state.widgetOverrides[it.id] || {};
+              const rawDef = ov.collapsibleDefaultOpen !== undefined ? ov.collapsibleDefaultOpen : (it.props && it.props.collapsibleDefaultOpen);
+              return rawDef !== false;
+            }
+            if (it.children && it.children.length) {
+              const nested = findFoldDef(it.children);
+              if (nested !== undefined) return nested;
+            }
+          }
+          return undefined;
+        };
+        const foundDef = findFoldDef(scene && scene.widgets);
+        const curFoldOpen = (a.targetWidgetId in state.openCollapsibles) ? !!state.openCollapsibles[a.targetWidgetId] : (foundDef !== undefined ? foundDef : true);
+        state.openCollapsibles[a.targetWidgetId] = !curFoldOpen;
       }
       if (a.type === 'set_active_tab' && a.targetWidgetId) state.activeTabs[a.targetWidgetId] = Math.max(0, Number(a.tabIndex || 0));
       if (a.type === 'trigger_event' && a.eventName) {
@@ -1494,7 +1543,7 @@ ${
         const sid = Math.max(1, Math.min(6, Number(a.slotId || 1) || 1));
         const s = loadSlots()[sid - 1];
         if (s && s.state) {
-          state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {} }, JSON.parse(JSON.stringify(s.state)));
+          state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {}, openCollapsibles: {} }, JSON.parse(JSON.stringify(s.state)));
           if (a.targetSceneId && (PROJECT.scenes || []).some(sc => sc.id === a.targetSceneId)) state.currentSceneId = a.targetSceneId;
           lastSceneId = null;
           notice = 'Loaded Save Slot ' + sid + '.';
@@ -1506,7 +1555,7 @@ ${
         let s = null;
         try { const raw = localStorage.getItem(SAVE_KEY + '_auto'); if (raw) s = JSON.parse(raw); } catch(e){}
         if (s && s.state) {
-          state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {} }, JSON.parse(JSON.stringify(s.state)));
+          state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {}, openCollapsibles: {} }, JSON.parse(JSON.stringify(s.state)));
           if (a.targetSceneId && (PROJECT.scenes || []).some(sc => sc.id === a.targetSceneId)) state.currentSceneId = a.targetSceneId;
           lastSceneId = null;
           notice = 'Loaded Auto-Save.';
@@ -1884,7 +1933,7 @@ ${
     return '';
   }
   function isContainerType(t) {
-    return t === 'vbox' || t === 'hbox' || t === 'grid' || t === 'panel' || t === 'scroll_box' || t === 'tabs' || t === 'modal' || t === 'sidebar' || t === 'banner';
+    return t === 'vbox' || t === 'hbox' || t === 'grid' || t === 'panel' || t === 'scroll_box' || t === 'tabs' || t === 'modal' || t === 'sidebar' || t === 'collapsible' || t === 'banner';
   }
   function textWrapCss(tw, isContainer) {
     if (tw === 'wrap') return 'white-space:normal;overflow-wrap:break-word;word-break:normal;';
@@ -2031,6 +2080,22 @@ ${
       const sbJust = p.textAlign === 'right' ? 'flex-end' : p.textAlign === 'center' ? 'center' : (sbSide === 'right' && !p.textAlign ? 'flex-end' : 'flex-start');
       const wrapStyle = inHbox ? 'display:inline-flex;align-items:center;flex-shrink:0;' : ('display:flex;align-items:center;width:100%;justify-content:' + sbJust + ';');
       return '<div style="' + wrapStyle + '"><button type="button" class="btn btn-secondary" data-toggle-sidebar="' + esc(w.id) + '" data-sidebar-side="' + sbSide + '" aria-expanded="' + (sbOpen ? 'true' : 'false') + '" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;font-size:calc(13px * var(--sc-font-scale, 1));font-weight:600;">' + esc(sbLabel) + '</button></div>';
+    }
+    if (w.type === 'collapsible') {
+      const defOpen = p.collapsibleDefaultOpen !== false;
+      const foldMap = state.openCollapsibles || {};
+      const isFoldOpen = (w.id in foldMap) ? !!foldMap[w.id] : defOpen;
+      const foldTitle = tpl((typeof p.collapsibleTitle === 'string' && p.collapsibleTitle.trim()) ? p.collapsibleTitle : (w.name || 'Foldable Section'));
+      const foldSub = typeof p.collapsibleSubtitle === 'string' && p.collapsibleSubtitle.trim() ? tpl(p.collapsibleSubtitle) : '';
+      return '<div class="collapsible-box' + anim + '"' + twAttr + ' data-collapsible-id="' + esc(w.id) + '" data-collapsible-open="' + (isFoldOpen ? 'true' : 'false') + '" style="' + containerUnderlayCss(p, 'white') + cs + '">' +
+        '<button type="button" class="collapsible-head" data-toggle-collapsible="' + esc(w.id) + '" aria-expanded="' + (isFoldOpen ? 'true' : 'false') + '" style="border-bottom:' + (isFoldOpen ? '1px solid var(--sc-border, #e2e8f0)' : 'none') + ';">' +
+        '<span class="collapsible-chevron' + (isFoldOpen ? ' open' : '') + '" aria-hidden="true">&#9656;</span>' +
+        '<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">' +
+        '<span style="font-size:calc(14px * var(--sc-font-scale, 1));font-weight:600;line-height:1.3;">' + esc(foldTitle) + '</span>' +
+        (foldSub ? '<span style="font-size:calc(12px * var(--sc-font-scale, 1));opacity:0.7;line-height:1.3;">' + esc(foldSub) + '</span>' : '') +
+        '</span></button>' +
+        (isFoldOpen ? '<div class="collapsible-body" data-collapsible-body="' + esc(w.id) + '" style="gap:' + (p.gap ?? 10) + 'px;padding:' + (p.padding ?? 14) + 'px;">' + childrenHtml + '</div>' : '') +
+        '</div>';
     }
     if (w.type === 'banner') {
       const img = tpl(p.imageUrl);
@@ -3436,7 +3501,7 @@ ${
 
     const sceneSidebarsHtml = openSidebarList.map(({ w, p, effTw }) => {
       const sbSide = p.sidebarSide === 'right' ? 'right' : 'left';
-      const sbWidth = Math.max(200, Math.min(600, Math.round(Number(p.sidebarWidth) || 300)));
+      const sbWidth = resolveSidebarWidth(p.sidebarWidth, 300);
       const sbDim = p.sidebarBackdrop !== false;
       const sbJustCss = sbSide === 'right' ? 'justify-content:flex-end;' : 'justify-content:flex-start;';
       const sbAnim = sbSide === 'right' ? 'sc-anim-sidebar-right' : 'sc-anim-sidebar-left';
@@ -3445,7 +3510,7 @@ ${
       const sbCs = customCss(p, true, effTw);
       const backdropCloseAttr = sbDim ? (' data-close-sidebar="' + esc(w.id) + '"') : '';
       return '<div class="sidebar-backdrop' + (sbDim ? '' : ' no-dim') + '" data-sidebar-id="' + esc(w.id) + '" data-sidebar-side="' + sbSide + '" data-text-wrap="' + esc(effTw || 'default') + '" style="' + sbJustCss + '"' + backdropCloseAttr + '>' +
-        '<aside class="sidebar-panel side-' + sbSide + ' ' + sbAnim + '" role="dialog" aria-modal="' + (sbDim ? 'true' : 'false') + '" aria-label="' + esc(sbTitle || w.name) + '" data-sidebar-panel="' + esc(w.id) + '" data-sidebar-side="' + sbSide + '" onclick="event.stopPropagation()" style="width:' + sbWidth + 'px;' + sbCs + '">' +
+        '<aside class="sidebar-panel side-' + sbSide + ' ' + sbAnim + '" role="dialog" aria-modal="' + (sbDim ? 'true' : 'false') + '" aria-label="' + esc(sbTitle || w.name) + '" data-sidebar-panel="' + esc(w.id) + '" data-sidebar-side="' + sbSide + '" data-sidebar-width="' + sbWidth + '" onclick="event.stopPropagation()" style="width:' + sbWidth + 'px;' + sbCs + '">' +
         '<div class="sidebar-head"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(sbTitle) + '</span><button type="button" class="btn btn-ghost" style="padding:4px 10px;flex-shrink:0;" data-close-sidebar="' + esc(w.id) + '" aria-label="Close sidebar">Close</button></div>' +
         '<div class="sidebar-body" style="gap:' + (p.gap || 12) + 'px;padding:' + (p.padding || 16) + 'px;">' + sbKids + '</div>' +
         '</aside></div>';
@@ -3596,6 +3661,33 @@ ${
         render();
       });
     });
+    qAll('[data-toggle-collapsible]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const wid = el.getAttribute('data-toggle-collapsible');
+        if (!wid) return;
+        state.openCollapsibles = state.openCollapsibles || {};
+        const findFoldDef = (ws) => {
+          for (const it of (ws || [])) {
+            if (it.id === wid) {
+              const ov = state.widgetOverrides[it.id] || {};
+              const rawDef = ov.collapsibleDefaultOpen !== undefined ? ov.collapsibleDefaultOpen : (it.props && it.props.collapsibleDefaultOpen);
+              return rawDef !== false;
+            }
+            if (it.children && it.children.length) {
+              const nested = findFoldDef(it.children);
+              if (nested !== undefined) return nested;
+            }
+          }
+          return undefined;
+        };
+        const foundDef = findFoldDef(widgets);
+        const curOpen = (wid in state.openCollapsibles) ? !!state.openCollapsibles[wid] : (foundDef !== undefined ? foundDef : true);
+        state.openCollapsibles[wid] = !curOpen;
+        render();
+      });
+    });
     qAll('[data-sc-select-trigger]').forEach(el => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -3703,7 +3795,7 @@ ${
     qAll('[data-save-slot]').forEach(el => el.addEventListener('click', () => { saveSlot(Number(el.getAttribute('data-save-slot'))); render(); }));
     qAll('[data-load-slot]').forEach(el => el.addEventListener('click', () => {
       const s = loadSlots()[Number(el.getAttribute('data-load-slot')) - 1];
-      if (s && s.state) { state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {} }, s.state); state.currentSceneId = el.getAttribute('data-after') || 'scene_home'; lastSceneId = null; render(); }
+      if (s && s.state) { state = Object.assign({ activeTabs: {}, openModals: {}, openSidebars: {}, openCollapsibles: {} }, s.state); state.currentSceneId = el.getAttribute('data-after') || 'scene_home'; lastSceneId = null; render(); }
     }));
     qAll('[data-lang-switch]').forEach(el => el.addEventListener('change', () => {
       state.settings.language = el.value;

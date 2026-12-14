@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Clock,
   Coins,
   Download,
@@ -95,10 +96,13 @@ import {
   parseColumnCountValue,
   resolveActiveGameTheme,
   resolveCardSurfaceColors,
+  resolveCollapsibleConfig,
+  resolveCollapsibleOpenState,
   resolveDataTableCellValue,
   resolveDynamicCardColumns,
   resolveDynamicCardLayout,
   resolveDynamicSelectOptions,
+  resolveDynamicSidebarWidth,
   resolveDynamicSortField,
   resolveEffectiveDesktopUiZoom,
   resolveEffectiveListColumns,
@@ -1036,6 +1040,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           loadedState.activeTabs = loadedState.activeTabs ?? {};
           loadedState.openModals = loadedState.openModals ?? {};
           loadedState.openSidebars = loadedState.openSidebars ?? {};
+          loadedState.openCollapsibles = loadedState.openCollapsibles ?? {};
           loadedState.viewportMode = liveViewportModeRef.current;
           if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
             loadedState.currentSceneId = res.loadAfterSceneId;
@@ -1055,6 +1060,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           loadedState.activeTabs = loadedState.activeTabs ?? {};
           loadedState.openModals = loadedState.openModals ?? {};
           loadedState.openSidebars = loadedState.openSidebars ?? {};
+          loadedState.openCollapsibles = loadedState.openCollapsibles ?? {};
           loadedState.viewportMode = liveViewportModeRef.current;
           if (res.loadAfterSceneId && project.scenes.some((s) => s.id === res.loadAfterSceneId)) {
             loadedState.currentSceneId = res.loadAfterSceneId;
@@ -1893,6 +1899,113 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           >
             {triggerText}
           </button>
+        </div>
+      );
+    }
+
+    if (widget.type === 'collapsible') {
+      const foldCfg = resolveCollapsibleConfig(p, widget.name || 'Foldable Section');
+      const isOpen = resolveCollapsibleOpenState(
+        widget.id,
+        state.openCollapsibles,
+        foldCfg.defaultOpen,
+      );
+      const resolvedTitle = resolveTemplateString(foldCfg.title, state, project) || widget.name;
+      const resolvedSubtitle = foldCfg.subtitle
+        ? resolveTemplateString(foldCfg.subtitle, state, project)
+        : '';
+      const surf = p.surface ?? 'white';
+      const baseBg =
+        p.bgColor
+          ? p.bgColor
+          : surf === 'transparent'
+            ? 'transparent'
+            : surf === 'dark'
+              ? '#0f172a'
+              : surf === 'subtle'
+                ? isDarkTheme
+                  ? 'rgba(148,163,184,0.12)'
+                  : 'rgba(15,23,42,0.04)'
+                : theme.surfaceColor;
+      const appliedBg =
+        baseBg === 'transparent' ? 'transparent' : applyBackgroundOpacity(baseBg, p.bgOpacity);
+      const txtCol = p.textColor || (surf === 'dark' ? '#f8fafc' : theme.textColor);
+      return (
+        <div
+          key={widget.id}
+          data-testid={`runtime-collapsible-${widget.id}`}
+          data-collapsible-open={isOpen ? 'true' : 'false'}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          className={`w-full border overflow-hidden transition-colors ${animClass}`}
+          style={{
+            backgroundColor: appliedBg,
+            color: txtCol,
+            borderColor: themeBorder,
+            borderRadius: themeRadius,
+            ...customStyle,
+            padding: 0,
+          }}
+        >
+          <button
+            type="button"
+            data-testid={`runtime-collapsible-toggle-${widget.id}`}
+            aria-expanded={isOpen}
+            onClick={() => {
+              audioEngine.playSfx('click');
+              setState((prev) => ({
+                ...prev,
+                openCollapsibles: {
+                  ...(prev.openCollapsibles ?? {}),
+                  [widget.id]: !resolveCollapsibleOpenState(
+                    widget.id,
+                    prev.openCollapsibles,
+                    foldCfg.defaultOpen,
+                  ),
+                },
+              }));
+            }}
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:brightness-95 cursor-pointer"
+            style={{
+              backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.025)',
+              borderBottom: isOpen ? `1px solid ${themeBorder}` : 'none',
+            }}
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              {isOpen ? (
+                <ChevronDown className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div
+                  className="font-semibold leading-snug"
+                  style={{ fontSize: 'calc(14px * var(--sc-font-scale, 1))' }}
+                >
+                  {resolvedTitle}
+                </div>
+                {resolvedSubtitle && (
+                  <div
+                    className="opacity-70 leading-snug mt-0.5"
+                    style={{ fontSize: 'calc(12px * var(--sc-font-scale, 1))' }}
+                  >
+                    {resolvedSubtitle}
+                  </div>
+                )}
+              </div>
+            </div>
+          </button>
+          {isOpen && (
+            <div
+              data-testid={`runtime-collapsible-body-${widget.id}`}
+              className="flex flex-col min-w-0"
+              style={{
+                gap: p.gap ?? 10,
+                padding: p.padding ?? 14,
+              }}
+            >
+              {(widget.children ?? []).map((child) => renderWidget(child, false, effectiveTextWrap))}
+            </div>
+          )}
         </div>
       );
     }
@@ -6203,6 +6316,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                           loadedState.activeTabs = loadedState.activeTabs ?? {};
                           loadedState.openModals = loadedState.openModals ?? {};
                           loadedState.openSidebars = loadedState.openSidebars ?? {};
+                          loadedState.openCollapsibles = loadedState.openCollapsibles ?? {};
                           if (p.afterLoadSceneId && project.scenes.some((s) => s.id === p.afterLoadSceneId)) {
                             loadedState.currentSceneId = p.afterLoadSceneId;
                           }
@@ -6895,7 +7009,13 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     >
                       {openSidebarWidgets.map(({ widget: sw, effectiveWrap }) => {
                         const sp = sw.props;
-                        const sbCfg = resolveSidebarLayoutConfig(sp);
+                        const resolvedSbWidth = resolveDynamicSidebarWidth(
+                          sp.sidebarWidth,
+                          state,
+                          project,
+                          300,
+                        );
+                        const sbCfg = resolveSidebarLayoutConfig(sp, resolvedSbWidth);
                         const sidebarTitle =
                           sp.sidebarTitle !== undefined
                             ? resolveTemplateString(sp.sidebarTitle, state, project)
@@ -6933,6 +7053,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                               data-testid="runtime-sidebar-panel"
                               data-sidebar-id={sw.id}
                               data-sidebar-side={sbCfg.side}
+                              data-sidebar-width={sbCfg.widthPx}
                               onClick={(e) => e.stopPropagation()}
                               className={`${sbCfg.animClass} pointer-events-auto h-full flex flex-col shadow-2xl overflow-hidden ${
                                 sbCfg.borderEdge === 'left' ? 'border-l' : 'border-r'
@@ -8205,6 +8326,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     activeTabs: state.activeTabs,
                     openModals: state.openModals,
                     openSidebars: state.openSidebars ?? {},
+                    openCollapsibles: state.openCollapsibles ?? {},
                   },
                   null,
                   2,

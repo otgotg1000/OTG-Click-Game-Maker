@@ -231,6 +231,7 @@ export type UniversalWidgetType =
   | 'modal'
   | 'sidebar'
   | 'scroll_box'
+  | 'collapsible'
   // Basic UI & Interactive Elements
   | 'text'
   | 'button'
@@ -274,6 +275,7 @@ export const CONTAINER_WIDGET_TYPES: UniversalWidgetType[] = [
   'modal',
   'sidebar',
   'scroll_box',
+  'collapsible',
 ];
 
 export type SidebarSide = 'left' | 'right';
@@ -404,10 +406,13 @@ export interface WidgetProps {
   openByDefault?: boolean;
   sidebarSide?: SidebarSide;
   sidebarTitle?: string;
-  sidebarWidth?: number;
+  sidebarWidth?: number | string;
   sidebarShowTrigger?: boolean;
   sidebarTriggerLabel?: string;
   sidebarBackdrop?: boolean;
+  collapsibleTitle?: string;
+  collapsibleSubtitle?: string;
+  collapsibleDefaultOpen?: boolean;
   spacerDirection?: 'horizontal' | 'vertical';
   spacerHeight?: number;
   spacerWidth?: number;
@@ -705,6 +710,9 @@ export type EventActionType =
   | 'open_sidebar'
   | 'close_sidebar'
   | 'toggle_sidebar'
+  | 'expand_collapsible'
+  | 'collapse_collapsible'
+  | 'toggle_collapsible'
   | 'set_active_tab'
   | 'wait'
   | 'trigger_event'
@@ -773,7 +781,8 @@ export interface EventAction {
     | 'textColor'
     | 'itemLayout'
     | 'itemColumns'
-    | 'itemImageKey';
+    | 'itemImageKey'
+    | 'sidebarWidth';
   propValueExpr?: string;
   tabIndex?: number;
   // Wait delay (seconds)
@@ -917,6 +926,7 @@ export interface GameRuntimeState {
   activeTabs: Record<string, number>;
   openModals: Record<string, boolean>;
   openSidebars?: Record<string, boolean>;
+  openCollapsibles?: Record<string, boolean>;
   activeTrackId: string | null;
   unlockedAchievements?: Record<string, string>;
   stageStates?: Record<string, { activeSpeakerSlotId?: string; expressions: Record<string, string> }>;

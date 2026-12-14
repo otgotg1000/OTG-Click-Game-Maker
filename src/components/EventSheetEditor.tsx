@@ -118,6 +118,9 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   open_sidebar: 'Open Sidebar Drawer',
   close_sidebar: 'Close Sidebar Drawer',
   toggle_sidebar: 'Toggle Sidebar Drawer',
+  expand_collapsible: 'Expand Collapsible / Foldable Box',
+  collapse_collapsible: 'Collapse / Fold Collapsible Box',
+  toggle_collapsible: 'Toggle Collapsible / Foldable Box',
   set_active_tab: 'Switch Tab Container Tab',
   wait: 'Wait X Seconds (Delay Next Actions)',
   trigger_event: 'Link → Trigger Another Event',
@@ -270,6 +273,7 @@ export function EventSheetEditor({
 
   const modalWidgets = allWidgets.filter((w) => w.type === 'modal');
   const sidebarWidgets = allWidgets.filter((w) => w.type === 'sidebar');
+  const collapsibleWidgets = allWidgets.filter((w) => w.type === 'collapsible');
   const tabWidgets = allWidgets.filter((w) => w.type === 'tabs');
   const mapWidgets = allWidgets.filter((w) => w.type === 'image_map');
   const choiceWidgets = allWidgets.filter((w) => w.type === 'choice_menu');
@@ -448,6 +452,13 @@ export function EventSheetEditor({
                       nextType === 'toggle_sidebar'
                     ) {
                       defaults.targetWidgetId = act.targetWidgetId || sidebarWidgets[0]?.id || '';
+                    } else if (
+                      nextType === 'expand_collapsible' ||
+                      nextType === 'collapse_collapsible' ||
+                      nextType === 'toggle_collapsible'
+                    ) {
+                      defaults.targetWidgetId =
+                        act.targetWidgetId || collapsibleWidgets[0]?.id || '';
                     } else if (nextType === 'set_active_tab') {
                       defaults.targetWidgetId = act.targetWidgetId || tabWidgets[0]?.id || '';
                       defaults.tabIndex = act.tabIndex ?? 0;
@@ -1562,6 +1573,8 @@ export function EventSheetEditor({
                             /photo|image|avatar|poster|portrait|banner|thumb|cover|img|pic/i.test(k),
                           );
                           patch.propValueExpr = imgCandidate || tw?.props.itemImageKey || 'photo';
+                        } else if (nextProp === 'sidebarWidth' && !act.propValueExpr) {
+                          patch.propValueExpr = '320';
                         }
                         updateAction(act.id, patch);
                       }}
@@ -1573,6 +1586,7 @@ export function EventSheetEditor({
                       <option value="itemLayout">Card Layout Style (Data List / Grid)</option>
                       <option value="itemColumns">Card Grid Columns (1–9)</option>
                       <option value="itemImageKey">Card Image Field (Image Key)</option>
+                      <option value="sidebarWidth">Sidebar Width (200–600px)</option>
                       <option value="visible">visible (true/false)</option>
                       <option value="bgColor">base color (#hex)</option>
                       <option value="textColor">text color (#hex)</option>
@@ -1736,7 +1750,9 @@ export function EventSheetEditor({
                           placeholder={
                             act.propName === 'itemImageKey'
                               ? 'e.g. photo_stage or {{variables.photoField}}'
-                              : 'New value'
+                              : act.propName === 'sidebarWidth'
+                                ? 'e.g. 360 or {{variables.sidebarWidth}} or {{@inputValue}}'
+                                : 'New value'
                           }
                           className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
                         />
@@ -1796,6 +1812,13 @@ export function EventSheetEditor({
                       (e.g. photo_casual, photo_stage, or a variable like {'{{variables.photoField}}'}).
                     </p>
                   )}
+                  {act.propName === 'sidebarWidth' && (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Resize a Sidebar Drawer live (200–600px) using a number, a variable like{' '}
+                      <code className="font-mono">{'{{variables.sidebarWidth}}'}</code>, or an input&apos;s{' '}
+                      <code className="font-mono">{'{{@inputValue}}'}</code>.
+                    </p>
+                  )}
                 </div>
               );
             })()}
@@ -1827,6 +1850,25 @@ export function EventSheetEditor({
                 {(sidebarWidgets.length > 0 ? sidebarWidgets : allWidgets).map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name} ({w.props.sidebarSide === 'right' ? 'Right' : 'Left'})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(act.type === 'expand_collapsible' ||
+              act.type === 'collapse_collapsible' ||
+              act.type === 'toggle_collapsible') && (
+              <select
+                aria-label="Target collapsible container"
+                data-testid="action-collapsible-target"
+                value={act.targetWidgetId ?? ''}
+                onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+              >
+                <option value="">Choose Collapsible / Foldable Box...</option>
+                {(collapsibleWidgets.length > 0 ? collapsibleWidgets : allWidgets).map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.props.collapsibleTitle || w.type})
                   </option>
                 ))}
               </select>
