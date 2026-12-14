@@ -540,12 +540,10 @@ export interface WidgetProps {
   itemLayout?:
     | 'card'
     | 'row'
-    | 'compact'
     | 'portrait_card'
     | 'profile_grid'
     | 'gradient_row'
     | 'wide_photo_bars'
-    | 'tall_poster_bars'
     | 'split_banner_row'
     | 'vertical_typo_poster'
     | (string & {});

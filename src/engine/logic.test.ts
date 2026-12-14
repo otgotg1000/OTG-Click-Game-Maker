@@ -171,6 +171,7 @@ import {
   resolveTextWrapConfig,
   triggerAllEvents,
   triggerSceneEvents,
+  VERTICAL_TYPO_POSTER_FONT_FAMILY,
 } from './logic';
 import { isContainerWidget } from './types';
 import { WIDGET_CATALOG } from './widgetCatalog';
@@ -1997,43 +1998,25 @@ test('42. Card background color resolver + Photo Banner & Tall Poster bar cards 
   assert.equal(customBars.cardTextColor, '#0f172a');
   assert.equal(customBars.hasCustomCardBg, true);
 
-  // Exported standalone HTML includes both new photo bar layouts and custom card bg color resolver
+  // Exported standalone HTML includes wide photo bar layout and custom card bg color resolver
   const project = createDefaultProject();
-  project.scenes[0].widgets.push(
-    {
-      id: 'w_wide_bars',
-      type: 'data_list',
-      name: 'Wide Banner Bars',
-      props: {
-        dataSource: 'arrays.scoutMembers',
-        itemLayout: 'wide_photo_bars',
-        itemCardBgColor: '#312e81',
-        itemTitleKey: 'name',
-        itemSubtitleKey: 'role',
-        itemImageKey: 'photo',
-        columns: 4,
-      },
+  project.scenes[0].widgets.push({
+    id: 'w_wide_bars',
+    type: 'data_list',
+    name: 'Wide Banner Bars',
+    props: {
+      dataSource: 'arrays.scoutMembers',
+      itemLayout: 'wide_photo_bars',
+      itemCardBgColor: '#312e81',
+      itemTitleKey: 'name',
+      itemSubtitleKey: 'role',
+      itemImageKey: 'photo',
+      columns: 4,
     },
-    {
-      id: 'w_tall_bars',
-      type: 'data_list',
-      name: 'Tall Poster Bars',
-      props: {
-        dataSource: 'arrays.scoutMembers',
-        itemLayout: 'tall_poster_bars',
-        itemCardBgColor: '#24262b',
-        itemTitleKey: 'name',
-        itemSubtitleKey: 'role',
-        itemImageKey: 'photo',
-        columns: 4,
-      },
-    },
-  );
+  });
   const html = generateStandaloneHtml(project);
   assert.ok(html.includes('const resolveCardColors ='));
   assert.ok(html.includes("dataListLayout === 'wide_photo_bars'"));
-  assert.ok(html.includes("dataListLayout === 'tall_poster_bars'"));
-  assert.ok(html.includes("isTallBars ? '5/9' : '16/9'"));
   assert.ok(html.includes('#312e81'));
 });
 
@@ -2379,16 +2362,16 @@ test('46. Sort Array action and sortArrayRecords handle A-Z / Z-A text, numeric 
 });
 
 test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card Grid Columns (itemColumns) switching with smart column fallback and HTML export parity', () => {
-  // All 10 Card Layout Style options are exposed
-  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.length, 10);
+  // All 8 Card Layout Style options are exposed (tall_poster_bars & compact permanently removed)
+  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.length, 8);
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'portrait_card'));
-  assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'tall_poster_bars'));
+  assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'wide_photo_bars'));
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'split_banner_row'));
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'vertical_typo_poster'));
   assert.ok(CARD_LAYOUT_STYLE_OPTIONS.some((o) => o.value === 'profile_grid'));
 
   // Coercion handles itemLayout, itemColumns (clamped 1..9), and visible
-  assert.equal(coerceWidgetPropOverride('itemLayout', '  tall_poster_bars  '), 'tall_poster_bars');
+  assert.equal(coerceWidgetPropOverride('itemLayout', '  wide_photo_bars  '), 'wide_photo_bars');
   assert.equal(coerceWidgetPropOverride('itemColumns', '3'), 3);
   assert.equal(coerceWidgetPropOverride('itemColumns', '99'), 9);
   assert.equal(coerceWidgetPropOverride('itemColumns', '0'), 2);
@@ -2407,7 +2390,7 @@ test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card G
   project.scenes[0].events.push(
     {
       id: 'ev_layout_poster',
-      name: 'Switch to Tall Poster',
+      name: 'Switch to Vertical Typo Poster',
       enabled: true,
       trigger: { type: 'on_widget_click', widgetId: 'btn_poster_view' },
       conditions: [],
@@ -2417,7 +2400,7 @@ test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card G
           type: 'set_widget_prop',
           targetWidgetId: 'w_members_list',
           propName: 'itemLayout',
-          propValueExpr: 'tall_poster_bars',
+          propValueExpr: 'vertical_typo_poster',
         },
         {
           id: 'a_lp2',
@@ -2456,7 +2439,7 @@ test('set_widget_prop supports dynamic Card Layout Style (itemLayout) and Card G
     project,
   );
   state = res1.nextState;
-  assert.equal(state.widgetOverrides.w_members_list?.itemLayout, 'tall_poster_bars');
+  assert.equal(state.widgetOverrides.w_members_list?.itemLayout, 'vertical_typo_poster');
   assert.equal(state.widgetOverrides.w_members_list?.itemColumns, 3);
 
   const res2 = triggerAllEvents(
@@ -4682,7 +4665,7 @@ test('v2.36: Mobile UI & Font Zoom slider, variable-driven Card Layout Style acr
   ).nextState;
   assert.equal(state.widgetOverrides['list_roster']?.itemLayout, 'portrait_card');
 
-  state.data.variables.cardStyle = 'tall_poster_bars';
+  state.data.variables.cardStyle = 'wide_photo_bars';
   state = executeEventActions(
     [
       {
@@ -4697,7 +4680,7 @@ test('v2.36: Mobile UI & Font Zoom slider, variable-driven Card Layout Style acr
     project,
     [],
   ).nextState;
-  assert.equal(state.widgetOverrides['list_roster']?.itemLayout, 'tall_poster_bars');
+  assert.equal(state.widgetOverrides['list_roster']?.itemLayout, 'wide_photo_bars');
 
   // 4. Standalone HTML5 export emits range slider for Mobile UI Zoom & resolveCardLayout for Data List / Item Grid
   project.scenes[0].widgets.push({
@@ -6211,13 +6194,11 @@ test('v2.60: Linked / Nested Variable References ({{variables.otherVar}}) with c
 });
 
 test('v2.61–v2.62: 2 new Data List card designs (split_banner_row & vertical_typo_poster with horizontal subtitle above badge) across helpers, dynamic variables, HTML5 export & changelog', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.62.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.62.0');
-  assert.ok(latestEn[0].title.includes('Vertical Typography Poster'));
-  assert.ok((latestId[0].titleId ?? '').includes('Subtitle Horizontal'));
+  // 1. Bilingual changelog entries for v2.61 & v2.62
+  const v262Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.62.0');
+  assert.ok(v262Entry);
+  assert.ok(v262Entry.title.includes('Vertical Typography Poster'));
+  assert.ok((v262Entry.titleId ?? '').includes('Subtitle Horizontal'));
   const v261Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.61.0');
   assert.ok(v261Entry);
   assert.ok(v261Entry.title.includes('Split Photo Banner Row'));
@@ -6277,11 +6258,41 @@ test('v2.61–v2.62: 2 new Data List card designs (split_banner_row & vertical_t
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
 
+test('v2.63: Permanent Lora font on Vertical Typography Poster, borderless Gradient Fade Banner Row, and permanent removal of Tall Poster & Compact card types', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.63.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.63.0');
+  assert.ok(latestEn[0].title.includes('Lora'));
+  assert.ok((latestId[0].titleId ?? '').includes('Lora'));
 
+  // 2. Permanent Lora font constant for Vertical Typography Poster
+  assert.ok(VERTICAL_TYPO_POSTER_FONT_FAMILY.includes('Lora'));
 
+  // 3. Tall Poster & Compact permanently removed from presets, validation, coercion, and default project
+  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.length, 8);
+  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.some((o) => (o.value as string) === 'tall_poster_bars'), false);
+  assert.equal(CARD_LAYOUT_STYLE_OPTIONS.some((o) => (o.value as string) === 'compact'), false);
+  assert.equal(isValidCardLayoutPreset('tall_poster_bars'), false);
+  assert.equal(isValidCardLayoutPreset('compact'), false);
+  assert.equal(resolveDynamicCardLayoutFromData('tall_poster_bars', createDefaultProject().data, 'row'), 'row');
+  assert.equal(resolveDynamicCardLayoutFromData('compact', createDefaultProject().data, 'row'), 'row');
 
+  // Default starter project contains no compact or tall_poster_bars widgets
+  const project = createDefaultProject();
+  const allWidgetsJson = JSON.stringify(project.scenes);
+  assert.equal(allWidgetsJson.includes('"tall_poster_bars"'), false);
+  assert.equal(allWidgetsJson.includes('"itemLayout":"compact"'), false);
 
-
-
-
-
+  // 4. Standalone HTML5 export emits permanent Lora font, border:none on gradient_row, and excludes tall_poster_bars/compact
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('font-family:Lora,Georgia,serif;'));
+  assert.ok(html.includes('border:none;border-radius:\'+banRad'));
+  assert.equal(html.includes("tall_poster_bars: 'tall_poster_bars'"), false);
+  assert.equal(html.includes("compact: 'compact'"), false);
+  assert.equal(html.includes('data-item-layout="compact"'), false);
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});

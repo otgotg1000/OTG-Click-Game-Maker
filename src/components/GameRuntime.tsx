@@ -132,6 +132,7 @@ import {
   setPathValue,
   toHtmlDateInputValue,
   triggerAllEvents,
+  VERTICAL_TYPO_POSTER_FONT_FAMILY,
 } from '../engine/logic';
 import type {
   EventContext,
@@ -3150,8 +3151,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         4;
       const isPortraitCard = effectiveGridLayout === 'portrait_card';
       const isWidePhotoBars = effectiveGridLayout === 'wide_photo_bars';
-      const isTallPosterBars = effectiveGridLayout === 'tall_poster_bars';
-      const isPhotoBars = isWidePhotoBars || isTallPosterBars;
+      const isPhotoBars = isWidePhotoBars;
       const itemGapPx = isPhotoBars ? 18 : isPortraitCard ? 16 : 10;
       const itemAlignLayout = getDataListAlignLayout(cols, itemGapPx, p.dataListAlign);
       const itemGridStyle: React.CSSProperties = {
@@ -3200,7 +3200,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 <button
                   key={String(item.id ?? idx)}
                   type="button"
-                  data-testid={isWidePhotoBars ? 'runtime-wide-photo-bars-item' : 'runtime-tall-poster-bars-item'}
+                  data-testid="runtime-wide-photo-bars-item"
                   data-hover-effect={effectiveHover}
                   data-card-bg={gridCardColors.cardBgColor}
                   onClick={() => handleItemClick(widget, item, idx)}
@@ -3209,9 +3209,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 >
                   <div
                     style={{ borderRadius: photoRadius }}
-                    className={`relative w-full overflow-hidden shadow-md bg-slate-900/20 shrink-0 ${
-                      isTallPosterBars ? 'aspect-[5/9]' : 'aspect-[16/9]'
-                    }`}
+                    className="relative w-full overflow-hidden shadow-md bg-slate-900/20 shrink-0 aspect-[16/9]"
                   >
                     {imgSrc ? (
                       <SafeImage
@@ -3550,14 +3548,12 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       const effectiveListLayout = resolveDynamicCardLayout(p.itemLayout, state, project, 'row');
       const isPortraitCard = effectiveListLayout === 'portrait_card';
       const isWidePhotoBars = effectiveListLayout === 'wide_photo_bars';
-      const isTallPosterBars = effectiveListLayout === 'tall_poster_bars';
-      const isPhotoBars = isWidePhotoBars || isTallPosterBars;
+      const isPhotoBars = isWidePhotoBars;
       const isSplitBannerRow = effectiveListLayout === 'split_banner_row';
       const isVerticalTypoPoster = effectiveListLayout === 'vertical_typo_poster';
       const isProfileGrid = effectiveListLayout === 'profile_grid';
       const isGradientRow = effectiveListLayout === 'gradient_row';
       const isCardGrid = effectiveListLayout === 'card';
-      const isCompact = effectiveListLayout === 'compact';
       const rawBaseListCols = widget.props.itemColumns ?? widget.props.columns;
       const resolvedDynListCols = isDynamicCardColumnsExpr(rawBaseListCols)
         ? resolveDynamicCardColumns(rawBaseListCols, state, project, 9)
@@ -3579,9 +3575,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             ? 14
             : isGradientRow || isSplitBannerRow
               ? 12
-              : isCompact
-                ? 6
-                : 10;
+              : 10;
       const listAlignLayout = getDataListAlignLayout(cols, listGapPx, p.dataListAlign);
       const listGridStyle: React.CSSProperties = {
         ...listAlignLayout.containerStyle,
@@ -3651,7 +3645,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 <button
                   key={String(item.id ?? idx)}
                   type="button"
-                  data-testid={isWidePhotoBars ? 'runtime-wide-photo-bars-item' : 'runtime-tall-poster-bars-item'}
+                  data-testid="runtime-wide-photo-bars-item"
                   data-hover-effect={effectiveHover}
                   data-card-bg={activeBarBg}
                   onClick={() => handleItemClick(widget, item, idx)}
@@ -3665,9 +3659,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         ? `0 0 0 2px ${theme.accentColor}, 0 8px 20px rgba(0,0,0,0.22)`
                         : '0 6px 18px rgba(0,0,0,0.18)',
                     }}
-                    className={`relative w-full overflow-hidden bg-slate-900/20 shrink-0 ${
-                      isTallPosterBars ? 'aspect-[5/9]' : 'aspect-[16/9]'
-                    }`}
+                    className="relative w-full overflow-hidden bg-slate-900/20 shrink-0 aspect-[16/9]"
                   >
                     {imgSrc ? (
                       <SafeImage
@@ -3927,6 +3919,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       ...listAlignLayout.itemStyle,
                       borderRadius: posterRadius,
                       containerType: 'inline-size',
+                      fontFamily: VERTICAL_TYPO_POSTER_FONT_FAMILY,
                       backgroundColor: listCardColors.hasCustomCardBg ? listCardColors.cardBgColor : '#262930',
                       boxShadow: isHighlighted
                         ? `0 0 0 2.5px ${theme.accentColor}, 0 10px 24px rgba(0,0,0,0.32)`
@@ -3964,6 +3957,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       style={{
                         writingMode: 'vertical-rl',
                         textOrientation: 'upright',
+                        fontFamily: VERTICAL_TYPO_POSTER_FONT_FAMILY,
                         fontSize: typo.titleFontCss,
                         letterSpacing: '0.06em',
                         lineHeight: 1.05,
@@ -3983,6 +3977,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         <div
                           data-testid="runtime-vertical-typo-subtitle"
                           style={{
+                            fontFamily: VERTICAL_TYPO_POSTER_FONT_FAMILY,
                             fontSize: typo.positionFontCss,
                             letterSpacing: '0.05em',
                             lineHeight: 1.22,
@@ -3997,6 +3992,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                         <div
                           data-testid="runtime-vertical-typo-position"
                           style={{
+                            fontFamily: VERTICAL_TYPO_POSTER_FONT_FAMILY,
                             fontSize: typo.positionFontCss,
                             letterSpacing: '0.05em',
                             lineHeight: 1.22,
@@ -4390,14 +4386,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       ...listAlignLayout.itemStyle,
                       backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
                       color: listCardColors.cardTextColor,
-                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
                       ...itemGlass,
-                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
+                      border: 'none',
+                      ...(isHighlighted ? { backgroundColor: themeAccentSoft } : {}),
                       borderRadius: bannerRadius,
                       '--sc-hover-accent': theme.accentColor,
                     } as React.CSSProperties
                   }
-                  className={`group relative overflow-hidden border flex items-stretch min-h-[100px] ${
+                  className={`group relative overflow-hidden border-0 flex items-stretch min-h-[100px] ${
                     listAlignLayout.isFlexAligned ? '' : 'w-full'
                   } text-left transition-all shadow-xs cursor-pointer ${hoverClass}`}
                 >
@@ -4659,183 +4655,6 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       {p.itemActionLabel || 'Select'}
                     </button>
                   )}
-                </div>
-              );
-            })}
-          </div>
-        );
-      }
-
-      if (isCompact) {
-        const cmpFit = getImageObjectFitCss(p.imageFit, 'cover');
-        const cmpPos = getImageObjectPositionCss(p.imagePosition, 'center');
-        const cmpRadius = getImageRadiusCss(p.rounded, 'md');
-        const itemGlass =
-          glassActive || p.glassmorphism
-            ? getGlassSurfaceCssProps(isDarkTheme, listCardColors.cardBgColor, glassBlurPx)
-            : {};
-        return (
-          <div
-            data-testid="runtime-data-list"
-            data-item-layout="compact"
-            data-card-align={listAlignLayout.align}
-            data-text-wrap={effectiveTextWrap || 'default'}
-            className={`w-full min-w-0 max-w-full ${animClass}`}
-            style={listGridStyle}
-          >
-            {items.map((item, idx) => {
-              const titleKey = p.itemTitleKey?.trim();
-              const subtitleKey = p.itemSubtitleKey?.trim();
-              const badgeKey = p.itemBadgeKey?.trim();
-              const metaKey = p.itemMetaKey?.trim();
-              const imageKey = p.itemImageKey?.trim();
-              const title = titleKey ? String(item[titleKey] ?? '') : String(item.name ?? `Item ${idx + 1}`);
-              const subtitle = subtitleKey ? String(item[subtitleKey] ?? '') : '';
-              const badgeText = badgeKey ? String(item[badgeKey] ?? '') : '';
-              const rawMeta = metaKey ? item[metaKey] : undefined;
-              const metaText =
-                rawMeta == null
-                  ? ''
-                  : typeof rawMeta === 'number' && /fee|cost|salary|revenue|price|budget/i.test(metaKey ?? '')
-                    ? formatMoney(rawMeta, project.monetaryConfig)
-                    : String(rawMeta);
-              const detailItems = extractRowDetailItems(
-                item,
-                p.itemDetailFields,
-                project.monetaryConfig,
-              );
-              const rawImg = resolveListItemRawImage(item, imageKey, false);
-              const imgSrc = rawImg ? resolveTemplateString(rawImg, state, project) : '';
-              const isHighlighted =
-                highlightExpected !== null &&
-                p.highlightKey &&
-                String(item[p.highlightKey] ?? '') === highlightExpected;
-
-              const compactRowRadius = getRowCornerRadiusCss(p.itemRowShape, p.borderRadiusPx, '8px');
-              const isPillCompact = p.itemRowShape === 'pill';
-              return (
-                <div
-                  key={String(item.id ?? idx)}
-                  data-testid="runtime-compact-item"
-                  data-row-shape={p.itemRowShape ?? 'default'}
-                  data-card-bg={listCardColors.cardBgColor}
-                  style={
-                    {
-                      ...listAlignLayout.itemStyle,
-                      backgroundColor: isHighlighted ? themeAccentSoft : listCardColors.cardBgColor,
-                      color: listCardColors.cardTextColor,
-                      borderColor: isHighlighted ? theme.accentColor : themeBorder,
-                      ...itemGlass,
-                      ...(isHighlighted ? { borderColor: theme.accentColor, backgroundColor: themeAccentSoft } : {}),
-                      borderRadius: compactRowRadius,
-                      '--sc-hover-accent': theme.accentColor,
-                    } as React.CSSProperties
-                  }
-                  className={`border py-2 flex items-center justify-between gap-2 transition-colors ${
-                    isPillCompact ? 'px-4' : 'px-2.5'
-                  } ${hoverClass}`}
-                >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    {imgSrc && (
-                      <div
-                        style={{
-                          width: '28px',
-                          height: '28px',
-                          borderRadius: !p.rounded && isPillCompact ? '9999px' : cmpRadius,
-                          borderColor: themeBorder,
-                        }}
-                        className="shrink-0 overflow-hidden border"
-                      >
-                        <SafeImage
-                          src={imgSrc}
-                          alt={title}
-                          style={{ objectFit: cmpFit, objectPosition: cmpPos }}
-                          className="h-full w-full"
-                        />
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="min-w-0 flex items-center gap-1.5 w-full">
-                        <AutoFitCardText
-                          text={title}
-                          maxPx={12.5}
-                          minPx={8.5}
-                          textWrap={effectiveTextWrap}
-                          className="flex-1 min-w-0 font-semibold"
-                        />
-                        {badgeText && (
-                          <span
-                            className="px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider text-[9px] shrink-0"
-                            style={{
-                              backgroundColor: themeAccentSoft,
-                              color: theme.accentColor,
-                            }}
-                          >
-                            {badgeText}
-                          </span>
-                        )}
-                      </div>
-                      {subtitle && (
-                        <AutoFitCardText
-                          text={subtitle}
-                          maxPx={11}
-                          minPx={8}
-                          textWrap={effectiveTextWrap}
-                          className="w-full opacity-65"
-                        />
-                      )}
-                      {detailItems.length > 0 && (
-                        <div
-                          data-testid="runtime-compact-details"
-                          className="mt-1 flex flex-wrap items-center gap-1 max-w-full"
-                        >
-                          {detailItems.map((det) => (
-                            <span
-                              key={det.key}
-                              style={{
-                                borderColor: themeBorder,
-                                backgroundColor: isDarkTheme
-                                  ? 'rgba(255,255,255,0.06)'
-                                  : 'rgba(15,23,42,0.04)',
-                              }}
-                              className={`inline-flex items-center gap-1 max-w-full rounded border px-1.5 py-0.5 text-[10px] leading-tight tabular-nums ${
-                                wrapCfg.isWrap ? '' : 'overflow-hidden'
-                              }`}
-                            >
-                              <span className="opacity-65 shrink-0">{det.label}:</span>
-                              <span className={`font-semibold ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{det.value}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {metaText && (
-                      <span
-                        className="text-[11px] font-mono font-semibold tabular-nums"
-                        style={{ color: theme.accentColor }}
-                      >
-                        {metaText}
-                      </span>
-                    )}
-                    {p.itemActionLabel !== '' && (
-                      <button
-                        type="button"
-                        onClick={() => handleItemClick(widget, item, idx)}
-                        style={
-                          isHighlighted
-                            ? { backgroundColor: theme.accentColor, color: accentInk, borderColor: theme.accentColor }
-                            : { backgroundColor: theme.surfaceColor, color: theme.textColor, borderColor: themeBorder }
-                        }
-                        className={`shrink-0 py-0.5 border text-[11px] font-semibold transition-colors hover:brightness-95 cursor-pointer ${
-                          isPillCompact ? 'px-3 rounded-full' : 'px-2 rounded'
-                        }`}
-                      >
-                        {p.itemActionLabel || 'Select'}
-                      </button>
-                    )}
-                  </div>
                 </div>
               );
             })}

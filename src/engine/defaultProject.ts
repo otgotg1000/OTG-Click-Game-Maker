@@ -630,7 +630,7 @@ export function createStarterScenes(): GameScene[] {
                   name: 'Groups Data List',
                   props: {
                     dataSource: 'arrays.groups',
-                    itemLayout: 'compact',
+                    itemLayout: 'row',
                     itemTitleKey: 'name',
                     itemSubtitleKey: 'agency',
                     itemMetaKey: 'genre',

@@ -1898,26 +1898,25 @@ export const CARD_LAYOUT_STYLE_OPTIONS: ReadonlyArray<{
   { value: 'row', label: 'Horizontal Row' },
   { value: 'portrait_card', label: 'Portrait Photo Card (Showcase)' },
   { value: 'wide_photo_bars', label: 'Photo Banner + Label Bars' },
-  { value: 'tall_poster_bars', label: 'Tall Poster + Label Bars' },
   { value: 'split_banner_row', label: 'Split Photo Banner Row' },
   { value: 'vertical_typo_poster', label: 'Vertical Typography Poster' },
   { value: 'profile_grid', label: 'Square Profile Grid (Avatar + Stats)' },
   { value: 'gradient_row', label: 'Gradient Fade Banner Row' },
   { value: 'card', label: 'Card Grid' },
-  { value: 'compact', label: 'Compact' },
 ];
 
 export type CardLayoutPresetId =
   | 'row'
   | 'portrait_card'
   | 'wide_photo_bars'
-  | 'tall_poster_bars'
   | 'split_banner_row'
   | 'vertical_typo_poster'
   | 'profile_grid'
   | 'gradient_row'
-  | 'card'
-  | 'compact';
+  | 'card';
+
+/** Permanent editorial serif font enforced for Vertical Typography Poster cards regardless of Inspector/Theme font settings. */
+export const VERTICAL_TYPO_POSTER_FONT_FAMILY = "'Lora', Georgia, serif";
 
 const VALID_CARD_LAYOUT_SET = new Set<string>(CARD_LAYOUT_STYLE_OPTIONS.map((o) => o.value));
 const CARD_LAYOUT_LOWER_MAP = new Map<string, CardLayoutPresetId>(
@@ -2107,7 +2106,6 @@ export function resolveEffectiveListColumns(
   const defaultCols =
     layout === 'portrait_card' ||
     layout === 'wide_photo_bars' ||
-    layout === 'tall_poster_bars' ||
     layout === 'vertical_typo_poster'
       ? 4
       : layout === 'card' || layout === 'profile_grid'
@@ -5395,7 +5393,7 @@ export interface ResolvedCardSurfaceColors {
  * Resolves the background and foreground text color for Data List / Item Grid cards.
  * Supports dedicated `itemCardBgColor` (leaving the outer grid wrapper transparent)
  * with automatic WCAG contrast ink when `textColor` is not explicitly set.
- * For frameless photo+bar layouts (`wide_photo_bars`, `tall_poster_bars`), defaults
+ * For frameless photo+bar layouts (`wide_photo_bars`), defaults
  * the label bars to matte charcoal `#24262b` with crisp white text.
  */
 export function resolveCardSurfaceColors(

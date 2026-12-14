@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.62.0';
-export const ENGINE_SHORT_VERSION = 'v2.62';
-export const ENGINE_RELEASE_SUMMARY = 'Vertical Typography Poster: Horizontal Subtitle above Badge / Tag';
+export const ENGINE_VERSION = '2.63.0';
+export const ENGINE_SHORT_VERSION = 'v2.63';
+export const ENGINE_RELEASE_SUMMARY = 'Permanent Lora Font on Vertical Poster, Borderless Gradient Row & Card Type Cleanup';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,22 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.63.0',
+    shortVersion: 'v2.63',
+    title: 'Permanent Lora Font on Vertical Poster, Borderless Gradient Row & Card Type Cleanup',
+    titleId: 'Font Permanen Lora pada Vertical Poster, Gradient Row Tanpa Border & Pembersihan Tipe Kartu',
+    highlights: [
+      'Permanent Lora Typography on Vertical Typography Poster: Lora is now locked as the default and permanent typeface for Vertical Typography Poster cards (title, subtitle, and badge/tag), overriding any different Inspector or Theme font across Studio preview, Playtest, and HTML5 / itch.io exports.',
+      'Borderless Gradient Fade Banner Row: removed the outer border from Gradient Fade Banner Row cards across Studio preview, Playtest, and standalone HTML5 / itch.io exports for a cleaner editorial look.',
+      'Permanent Card Type Cleanup: permanently removed Tall Poster (tall_poster_bars) and Compact (compact) from Data List & Item Grid card layout presets.',
+    ],
+    highlightsId: [
+      'Font Lora Permanen pada Vertical Typography Poster: Lora kini menjadi font default dan permanen pada kartu Vertical Typography Poster (nama, subtitle, dan badge/tag) meskipun pengaturan font di Inspector atau Tema berbeda, berlaku di Studio, Playtest, dan ekspor HTML5 / itch.io.',
+      'Gradient Fade Banner Row Tanpa Border: menghilangkan garis border luar pada kartu Gradient Fade Banner Row di pratinjau Studio, Playtest, maupun hasil ekspor HTML5 / itch.io agar tampil lebih bersih.',
+      'Hapus Permanen Tall Poster & Compact: menghapus permanen opsi Tall Poster dan Compact dari pilihan tipe kartu Data List & Item Grid.',
+    ],
+  },
   {
     version: '2.62.0',
     shortVersion: 'v2.62',
