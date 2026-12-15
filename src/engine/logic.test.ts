@@ -6762,13 +6762,11 @@ test('v2.69: Primary equals filter stays strict (0 items) when dynamic variable 
 });
 
 test('v2.70: Go Back Scene, Confirm Dialogs, Advanced Array Actions, Responsive Visibility, Toggle Switch, Status Badge & Studio Quick Find', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.70.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.70.0');
-  assert.ok(latestEn[0].title.includes('Go Back Scene'));
-  assert.ok((latestId[0].titleId ?? '').includes('Kembali ke Scene Sebelumnya'));
+  // 1. Historical bilingual changelog for v2.70
+  const v270Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.70.0');
+  assert.ok(v270Entry);
+  assert.ok(v270Entry.title.includes('Go Back Scene'));
+  assert.ok((v270Entry.titleId ?? '').includes('Kembali ke Scene Sebelumnya'));
 
   const project = createDefaultProject();
   project.data.arrays.gachaPool = [
@@ -6970,6 +6968,156 @@ test('v2.70: Go Back Scene, Confirm Dialogs, Advanced Array Actions, Responsive 
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.71: Array Exclusion Pool (excludeArrayName & removeFromSource), Move Item Between Arrays, and List/Table/Select Exclude Filter', () => {
+  assert.equal(ENGINE_VERSION, '2.71.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.71.0');
+  assert.ok(latestEn[0].title.includes('Array Exclusion Pool'));
+  assert.ok((latestId[0].titleId ?? '').includes('Pengecualian Undian'));
+
+  const project = createDefaultProject();
+  project.data.arrays.candidates = [
+    { id: 'u1', name: 'Aria', group: 'Alpha' },
+    { id: 'u2', name: 'Kira', group: 'Alpha' },
+    { id: 'u3', name: 'Nova', group: 'Beta' },
+  ];
+  project.data.arrays.blacklist = [{ id: 'u1', name: 'Aria', group: 'Alpha' }];
+  project.data.arrays.winners = [];
+  project.data.variables.lastWinner = '';
+
+  let state = createInitialRuntimeState(project);
+
+  // 1. pick_random_from_array respects explicit excludeArrayName AND removeFromSource
+  const pickRes = executeEventActions(
+    [
+      {
+        id: 'pk1',
+        type: 'pick_random_from_array',
+        arrayName: 'candidates',
+        targetArrayName: 'winners',
+        excludeArrayName: 'blacklist',
+        itemField: 'name',
+        targetPath: 'variables.lastWinner',
+        preventDuplicates: true,
+        removeFromSource: true,
+      },
+    ],
+    state,
+    project,
+    [],
+    {},
+    0,
+    () => 0,
+  );
+  state = pickRes.nextState;
+  // u1 is in blacklist -> first eligible at rng=0 must be u2 ('Kira')
+  assert.equal(state.data.variables.lastWinner, 'Kira');
+  assert.deepEqual(
+    state.data.arrays.winners.map((r) => r.id),
+    ['u2'],
+  );
+  // removeFromSource removed u2 from candidates
+  assert.deepEqual(
+    state.data.arrays.candidates.map((r) => r.id),
+    ['u1', 'u3'],
+  );
+
+  // 2. move_item_between_arrays transfers u3 from candidates -> blacklist in 1 step
+  const moveRes = executeEventActions(
+    [
+      {
+        id: 'mv1',
+        type: 'move_item_between_arrays',
+        arrayName: 'candidates',
+        targetArrayName: 'blacklist',
+        itemIdExpr: '@clickedItem.id',
+        preventDuplicates: true,
+      },
+    ],
+    state,
+    project,
+    [],
+    { clickedItem: { id: 'u3', name: 'Nova', group: 'Beta' } },
+  );
+  state = moveRes.nextState;
+  assert.deepEqual(
+    state.data.arrays.candidates.map((r) => r.id),
+    ['u1'],
+  );
+  assert.deepEqual(
+    state.data.arrays.blacklist.map((r) => r.id),
+    ['u1', 'u3'],
+  );
+
+  // Repeating move of already-present ID keeps preventDuplicates intact
+  const moveDupRes = executeEventActions(
+    [
+      {
+        id: 'mv2',
+        type: 'move_item_between_arrays',
+        arrayName: 'candidates',
+        targetArrayName: 'blacklist',
+        itemIdExpr: 'u1',
+        preventDuplicates: true,
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  assert.equal(moveDupRes.nextState.data.arrays.candidates.length, 0);
+  assert.deepEqual(
+    moveDupRes.nextState.data.arrays.blacklist.map((r) => r.id),
+    ['u1', 'u3'],
+  );
+
+  // 3. filterDataListItemsAdvanced & resolveDynamicSelectOptions honor excludeArrayName
+  const fullPool = [
+    { id: 'u1', name: 'Aria', group: 'Alpha' },
+    { id: 'u2', name: 'Kira', group: 'Alpha' },
+    { id: 'u3', name: 'Nova', group: 'Beta' },
+  ];
+  const visibleItems = filterDataListItemsAdvanced(
+    fullPool,
+    { excludeArrayName: 'arrays.blacklist' },
+    state,
+    project,
+  );
+  // blacklist currently holds u1 and u3 -> only u2 remains visible!
+  assert.deepEqual(
+    visibleItems.map((r) => r.id),
+    ['u2'],
+  );
+
+  project.data.arrays.fullPool = fullPool;
+  state.data.arrays.fullPool = fullPool;
+  const selectOpts = resolveDynamicSelectOptions(
+    {
+      optionsDataSource: 'arrays.fullPool',
+      excludeArrayName: 'blacklist',
+      optionsLabelTemplate: '{name}',
+      optionsValueField: 'id',
+    },
+    state,
+    project,
+  );
+  assert.deepEqual(
+    selectOpts.map((o) => o.value),
+    ['u2'],
+  );
+
+  // 4. Standalone HTML5 export parity & zero syntax errors
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("if (a.type === 'move_item_between_arrays'"));
+  assert.ok(html.includes('if (a.removeFromSource)'));
+  assert.ok(html.includes('p.excludeArrayName'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 
 
 

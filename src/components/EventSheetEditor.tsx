@@ -117,6 +117,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   compute_array_stat: 'Compute Array Stat (Sum / Avg / Min / Max / Count)',
   merge_arrays: 'Merge Multiple Arrays into One (Combined Leaderboard)',
   copy_item_to_array: 'Copy / Transfer Item to Array',
+  move_item_between_arrays: 'Move Item Between Arrays (Transfer + Remove from Source)',
   remove_item_from_array: 'Remove Item from Array',
   set_dict_entry: 'Store Entry in Dictionary',
   delete_dict_entry: 'Delete Key from Dictionary',
@@ -470,6 +471,11 @@ export function EventSheetEditor({
                       defaults.itemField = act.itemField || '';
                       defaults.sortDirection = act.sortDirection || 'desc';
                       defaults.preventDuplicates = act.preventDuplicates ?? true;
+                    } else if (nextType === 'move_item_between_arrays') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.targetArrayName = act.targetArrayName || arrayNames[1] || arrayNames[0] || '';
+                      defaults.itemIdExpr = act.itemIdExpr || '@clickedItem.id';
+                      defaults.preventDuplicates = act.preventDuplicates ?? true;
                     } else if (nextType === 'wait') {
                       defaults.delaySec = act.delaySec ?? 1;
                     } else if (nextType === 'open_modal' || nextType === 'close_modal') {
@@ -598,14 +604,28 @@ export function EventSheetEditor({
             {act.type === 'confirm_dialog' && (
               <div className="space-y-2" data-testid="action-confirm-dialog-editor">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    aria-label="Confirmation title"
-                    value={act.confirmTitle ?? ''}
-                    onChange={(e) => updateAction(act.id, { confirmTitle: e.target.value })}
-                    placeholder="Title (e.g. Confirm Purchase)"
-                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-                  />
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      aria-label="Confirmation title"
+                      data-testid="action-confirm-title-input"
+                      value={act.confirmTitle ?? ''}
+                      onChange={(e) => updateAction(act.id, { confirmTitle: e.target.value })}
+                      placeholder="Title (e.g. Confirm Purchase)"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable into Confirmation Title"
+                      testId="action-insert-confirm-title"
+                      onInsert={(tok) =>
+                        updateAction(act.id, { confirmTitle: `${act.confirmTitle ?? ''}${tok}` })
+                      }
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
                       type="text"
@@ -625,14 +645,34 @@ export function EventSheetEditor({
                     />
                   </div>
                 </div>
-                <textarea
-                  rows={2}
-                  aria-label="Confirmation message"
-                  value={act.confirmMessage ?? ''}
-                  onChange={(e) => updateAction(act.id, { confirmMessage: e.target.value })}
-                  placeholder="Message (supports {{variables...}}, e.g. Spend $500 to recruit?)"
-                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-                />
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Popup Message
+                    </label>
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      label="Insert Variable"
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable into Confirmation Message"
+                      testId="action-insert-confirm-message"
+                      onInsert={(tok) =>
+                        updateAction(act.id, { confirmMessage: `${act.confirmMessage ?? ''}${tok}` })
+                      }
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    aria-label="Confirmation message"
+                    data-testid="action-confirm-message-input"
+                    value={act.confirmMessage ?? ''}
+                    onChange={(e) => updateAction(act.id, { confirmMessage: e.target.value })}
+                    placeholder="Message (supports {{variables...}}, e.g. Spend $500 to recruit?)"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Pauses all remaining actions below until the player clicks Confirm. Clicking Cancel stops cleanly.
                 </p>
@@ -1430,7 +1470,7 @@ export function EventSheetEditor({
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="space-y-1">
                       <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                         Also Copy Record To (Optional)
@@ -1442,6 +1482,25 @@ export function EventSheetEditor({
                         className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                       >
                         <option value="">Do not copy to another array</option>
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Exclude Items Already in Array (Optional)
+                      </label>
+                      <select
+                        aria-label="Exclusion array for random pick"
+                        data-testid="pick-random-exclude-array"
+                        value={act.excludeArrayName ?? ''}
+                        onChange={(e) => updateAction(act.id, { excludeArrayName: e.target.value || undefined })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">None (only dedup destination if checked)</option>
                         {arrayNames.map((name) => (
                           <option key={name} value={name}>
                             arrays.{name}
@@ -1475,14 +1534,25 @@ export function EventSheetEditor({
                       />
                     </div>
                   </div>
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(act.preventDuplicates)}
-                      onChange={(e) => updateAction(act.id, { preventDuplicates: e.target.checked })}
-                    />
-                    Prevent duplicates already present in destination array
-                  </label>
+                  <div className="flex flex-wrap items-center gap-4 pt-0.5">
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(act.preventDuplicates)}
+                        onChange={(e) => updateAction(act.id, { preventDuplicates: e.target.checked })}
+                      />
+                      Prevent duplicates already present in destination array
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid="pick-random-remove-source"
+                        checked={Boolean(act.removeFromSource)}
+                        onChange={(e) => updateAction(act.id, { removeFromSource: e.target.checked })}
+                      />
+                      Remove picked item from Source Array (Move out of pool)
+                    </label>
+                  </div>
                 </div>
               );
             })()}
@@ -1731,6 +1801,81 @@ export function EventSheetEditor({
                     onInsert={(tok) => updateAction(act.id, { sourceExpr: tok })}
                   />
                 </div>
+              </div>
+            )}
+
+            {act.type === 'move_item_between_arrays' && (
+              <div className="space-y-2" data-testid="move-item-between-arrays-editor">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Source Array (Remove From)
+                    </label>
+                    <select
+                      aria-label="Source array to move from"
+                      data-testid="move-array-source"
+                      value={act.arrayName ?? arrayNames[0] ?? ''}
+                      onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    >
+                      {arrayNames.map((name) => (
+                        <option key={name} value={name}>
+                          arrays.{name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Destination / Exclusion Array
+                    </label>
+                    <select
+                      aria-label="Destination array to move into"
+                      data-testid="move-array-dest"
+                      value={act.targetArrayName ?? ''}
+                      onChange={(e) => updateAction(act.id, { targetArrayName: e.target.value || undefined })}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">None (Remove from source only)</option>
+                      {arrayNames.map((name) => (
+                        <option key={name} value={name}>
+                          arrays.{name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Item ID to Move
+                    </label>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <input
+                        type="text"
+                        data-testid="move-array-item-id"
+                        value={act.itemIdExpr ?? '@clickedItem.id'}
+                        onChange={(e) => updateAction(act.id, { itemIdExpr: e.target.value })}
+                        placeholder="@clickedItem.id"
+                        className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        mode="path"
+                        includeEventSyntax
+                        ariaLabel="Insert item ID syntax into Move Item"
+                        onInsert={(tok) => updateAction(act.id, { itemIdExpr: tok })}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={act.preventDuplicates !== false}
+                    onChange={(e) => updateAction(act.id, { preventDuplicates: e.target.checked })}
+                  />
+                  Prevent duplicate IDs in destination array
+                </label>
               </div>
             )}
 

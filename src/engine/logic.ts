@@ -2356,6 +2356,8 @@ function summarizeAction(action: EventAction): string {
       return `Link → ${action.eventName ?? 'event'}`;
     case 'copy_item_to_array':
       return `Copy to arrays.${action.arrayName ?? ''}`;
+    case 'move_item_between_arrays':
+      return `Move arrays.${action.arrayName ?? ''} → arrays.${action.targetArrayName ?? ''}`;
     case 'remove_item_from_array':
       return `Remove from arrays.${action.arrayName ?? ''}`;
     case 'set_dict_entry':
@@ -2921,10 +2923,11 @@ export function executeEventActions(
           ? resolveFilterExpectedValue(action.matchValueExpr, nextState, project)
           : undefined;
         const targetArrName = (action.targetArrayName ?? '').trim().replace(/^arrays\./, '');
-        const excludeArrName = (action.excludeArrayName ?? (action.preventDuplicates ? targetArrName : '')).trim().replace(/^arrays\./, '');
+        const explicitExcludeName = (action.excludeArrayName ?? '').trim().replace(/^arrays\./, '');
         const excludeIds = new Set<string>();
-        if (excludeArrName) {
-          for (const rec of nextState.data.arrays[excludeArrName] ?? []) {
+        for (const exName of [explicitExcludeName, action.preventDuplicates ? targetArrName : '']) {
+          if (!exName) continue;
+          for (const rec of nextState.data.arrays[exName] ?? []) {
             if (rec?.id != null) excludeIds.add(String(rec.id));
           }
         }
@@ -2942,7 +2945,7 @@ export function executeEventActions(
             typeof rawVal === 'number' || typeof rawVal === 'boolean' ? rawVal : String(rawVal ?? '');
           nextState = setPathValue(nextState, action.targetPath, valToSave);
         }
-        if (targetArrName) {
+        if (targetArrName && targetArrName !== arrName) {
           const cloned = JSON.parse(JSON.stringify(picked)) as DataRecord;
           const existing = nextState.data.arrays[targetArrName] ?? [];
           const duplicate =
@@ -2961,6 +2964,27 @@ export function executeEventActions(
               },
             };
           }
+        }
+        if (action.removeFromSource) {
+          const currentSource = nextState.data.arrays[arrName] ?? [];
+          const pickedIdx =
+            picked.id != null
+              ? currentSource.findIndex((item) => item?.id != null && String(item.id) === String(picked.id))
+              : currentSource.indexOf(picked);
+          const filteredSource =
+            pickedIdx >= 0
+              ? currentSource.filter((_, idx) => idx !== pickedIdx)
+              : currentSource.filter((item) => item !== picked);
+          nextState = {
+            ...nextState,
+            data: {
+              ...nextState.data,
+              arrays: {
+                ...nextState.data.arrays,
+                [arrName]: filteredSource,
+              },
+            },
+          };
         }
         break;
       }
@@ -3042,6 +3066,47 @@ export function executeEventActions(
             };
           }
         }
+        break;
+      }
+
+      case 'move_item_between_arrays': {
+        const srcArrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        const destArrName = (action.targetArrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!srcArrName) break;
+        const rawResolved = resolveExpression(action.itemIdExpr || '@clickedItem.id', nextState, project, ctx);
+        const moveId =
+          rawResolved && typeof rawResolved === 'object' && 'id' in rawResolved
+            ? String((rawResolved as DataRecord).id ?? '')
+            : String(rawResolved ?? '');
+        if (!moveId) break;
+        const srcList = nextState.data.arrays[srcArrName] ?? [];
+        const matched = srcList.find((item) => String(item?.id ?? '') === moveId);
+        const fallbackClicked =
+          !matched && ctx?.clickedItem && String(ctx.clickedItem.id ?? '') === moveId
+            ? ctx.clickedItem
+            : undefined;
+        const recordToMove = matched ?? fallbackClicked;
+        const nextArrays = { ...nextState.data.arrays };
+        nextArrays[srcArrName] = srcList.filter((item) => String(item?.id ?? '') !== moveId);
+        if (destArrName && destArrName !== srcArrName && recordToMove) {
+          const cloned = JSON.parse(JSON.stringify(recordToMove)) as DataRecord;
+          const destList = nextArrays[destArrName] ?? [];
+          const preventDup = action.preventDuplicates !== false;
+          const duplicate =
+            preventDup &&
+            cloned.id != null &&
+            destList.some((item) => String(item?.id ?? '') === String(cloned.id));
+          if (!duplicate) {
+            nextArrays[destArrName] = [...destList, cloned];
+          }
+        }
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: nextArrays,
+          },
+        };
         break;
       }
 
@@ -7376,6 +7441,22 @@ export function resolveDynamicSelectOptions(
     }
   }
 
+  // Exclude any records whose ID is already present in props.excludeArrayName
+  const excludeArrSlug = normalizeArraySourceName(props.excludeArrayName);
+  if (excludeArrSlug) {
+    const excludeList = arrayMap[excludeArrSlug] ?? [];
+    if (Array.isArray(excludeList) && excludeList.length > 0) {
+      const exIds = new Set(
+        excludeList
+          .map((r) => (r && r.id != null ? String(r.id) : ''))
+          .filter(Boolean),
+      );
+      if (exIds.size > 0) {
+        rows = rows.filter((r) => r.id == null || !exIds.has(String(r.id)));
+      }
+    }
+  }
+
   // Apply optional sort
   if (props.optionsSortField && props.optionsSortField.trim()) {
     rows = sortArrayRecords(rows, props.optionsSortField.trim(), props.optionsSortDirection ?? 'asc');
@@ -7793,6 +7874,7 @@ export interface AdvancedDataFilterOptions {
   filterOperator?: DataFilterOperator;
   filterEqualsExpr?: string;
   extraFilters?: DataFilterRule[];
+  excludeArrayName?: string;
   searchExpr?: string;
   inlineSearchQuery?: string;
   searchFields?: string;
@@ -7950,7 +8032,19 @@ export function filterDataListItemsAdvanced(
     if (resolvedQ && resolvedQ !== inlineQ) searchTerms.push(resolvedQ);
   }
 
-  if (activeRules.length === 0 && searchTerms.length === 0) {
+  // 4. Exclusion Array filter (hide items whose ID exists in opts.excludeArrayName)
+  const excludeArrSlug = normalizeArraySourceName(opts.excludeArrayName);
+  const excludeIds = new Set<string>();
+  if (excludeArrSlug) {
+    const exArr = state.data.arrays[excludeArrSlug] ?? [];
+    if (Array.isArray(exArr)) {
+      for (const rec of exArr) {
+        if (rec?.id != null) excludeIds.add(String(rec.id));
+      }
+    }
+  }
+
+  if (activeRules.length === 0 && searchTerms.length === 0 && excludeIds.size === 0) {
     return items;
   }
 
@@ -7960,6 +8054,9 @@ export function filterDataListItemsAdvanced(
     .filter(Boolean);
 
   return items.filter((item) => {
+    if (excludeIds.size > 0 && item?.id != null && excludeIds.has(String(item.id))) {
+      return false;
+    }
     for (const rule of activeRules) {
       if (!matchesSingleDataFilterRule(item, rule.key, rule.operator, rule.expected, state, aliasCache)) {
         return false;

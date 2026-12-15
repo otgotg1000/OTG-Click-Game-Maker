@@ -1576,7 +1576,8 @@ ${
         state.data.arrays[a.arrayName] = [];
       }
       if (a.type === 'pick_random_from_array' && a.arrayName) {
-        const arr = state.data.arrays[a.arrayName];
+        const srcArrName = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const arr = state.data.arrays[srcArrName];
         if (Array.isArray(arr) && arr.length > 0) {
           const mf = String(a.matchField || '').trim();
           const mv = mf ? String(tpl(a.matchValueExpr || '', ctx) || '').trim() : '';
@@ -1584,11 +1585,17 @@ ${
           if (mf && mv !== '') {
             pool = pool.filter(r => r && String(r[mf] == null ? '' : r[mf]).trim() === mv);
           }
-          const exName = String(a.excludeArrayName || (a.preventDuplicates ? a.targetArrayName : '') || '').trim().replace(/^arrays\\./, '');
-          if (exName && Array.isArray(state.data.arrays[exName])) {
-            const exIds = new Set(state.data.arrays[exName].map(r => r && r.id != null ? String(r.id) : '').filter(Boolean));
-            if (exIds.size > 0) pool = pool.filter(r => !r || !exIds.has(String(r.id == null ? '' : r.id)));
-          }
+          const tgtArr = String(a.targetArrayName || '').trim().replace(/^arrays\\./, '');
+          const explicitEx = String(a.excludeArrayName || '').trim().replace(/^arrays\\./, '');
+          const exIds = new Set();
+          [explicitEx, a.preventDuplicates ? tgtArr : ''].forEach(exName => {
+            if (exName && Array.isArray(state.data.arrays[exName])) {
+              state.data.arrays[exName].forEach(r => {
+                if (r && r.id != null) exIds.add(String(r.id));
+              });
+            }
+          });
+          if (exIds.size > 0) pool = pool.filter(r => !r || r.id == null || !exIds.has(String(r.id)));
           if (pool.length > 0) {
             const picked = pool[Math.floor(Math.random() * pool.length)];
             if (a.targetPath) {
@@ -1596,12 +1603,20 @@ ${
               const val = fld ? (picked[fld] ?? '') : (picked.name ?? picked.id ?? '');
               setPath(a.targetPath, val);
             }
-            const tgtArr = String(a.targetArrayName || '').trim().replace(/^arrays\\./, '');
-            if (tgtArr) {
+            if (tgtArr && tgtArr !== srcArrName) {
               const dest = state.data.arrays[tgtArr] || (state.data.arrays[tgtArr] = []);
-              if (!a.preventDuplicates || !dest.some(x => String(x.id) === String(picked.id))) {
+              if (!a.preventDuplicates || picked.id == null || !dest.some(x => String(x.id) === String(picked.id))) {
                 dest.push(JSON.parse(JSON.stringify(picked)));
               }
+            }
+            if (a.removeFromSource) {
+              const curSrc = state.data.arrays[srcArrName] || [];
+              const pIdx = picked.id != null
+                ? curSrc.findIndex(x => x && x.id != null && String(x.id) === String(picked.id))
+                : curSrc.indexOf(picked);
+              state.data.arrays[srcArrName] = pIdx >= 0
+                ? curSrc.filter((_, i) => i !== pIdx)
+                : curSrc.filter(x => x !== picked);
             }
           }
         }
@@ -1648,6 +1663,27 @@ ${
         if (src && typeof src === 'object') {
           const arr = state.data.arrays[a.arrayName] || (state.data.arrays[a.arrayName] = []);
           if (!a.preventDuplicates || !arr.some(x => String(x.id) === String(src.id))) arr.push(JSON.parse(JSON.stringify(src)));
+        }
+      }
+      if (a.type === 'move_item_between_arrays' && a.arrayName) {
+        const srcArr = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const destArr = String(a.targetArrayName || '').trim().replace(/^arrays\\./, '');
+        const rawMoved = resolvePath(a.itemIdExpr || '@clickedItem.id', ctx);
+        const moveId = rawMoved && typeof rawMoved === 'object' && 'id' in rawMoved
+          ? String(rawMoved.id ?? '')
+          : String((rawMoved !== undefined && rawMoved !== null && rawMoved !== '' ? rawMoved : tpl(a.itemIdExpr || '@clickedItem.id', ctx)) ?? '');
+        if (srcArr && moveId) {
+          const curSrc = Array.isArray(state.data.arrays[srcArr]) ? state.data.arrays[srcArr] : [];
+          const matchedRec = curSrc.find(x => x && String(x.id ?? '') === moveId)
+            || (ctx && ctx.clickedItem && String(ctx.clickedItem.id ?? '') === moveId ? ctx.clickedItem : null);
+          state.data.arrays[srcArr] = curSrc.filter(x => !x || String(x.id ?? '') !== moveId);
+          if (destArr && destArr !== srcArr && matchedRec) {
+            const destList = state.data.arrays[destArr] || (state.data.arrays[destArr] = []);
+            const preventDup = a.preventDuplicates !== false;
+            if (!preventDup || matchedRec.id == null || !destList.some(x => x && String(x.id) === String(matchedRec.id))) {
+              destList.push(JSON.parse(JSON.stringify(matchedRec)));
+            }
+          }
         }
       }
       if (a.type === 'remove_item_from_array' && a.arrayName) {
@@ -2185,6 +2221,16 @@ ${
   function filterListItems(arr, p, widgetId) {
     if (!Array.isArray(arr)) return [];
     let out = arr.slice();
+    const exArrSlug = String(p.excludeArrayName || '').trim().replace(/^arrays\\./, '');
+    if (exArrSlug && Array.isArray(state.data.arrays[exArrSlug])) {
+      const exIds = new Set();
+      state.data.arrays[exArrSlug].forEach(rec => {
+        if (rec && rec.id != null) exIds.add(String(rec.id));
+      });
+      if (exIds.size > 0) {
+        out = out.filter(it => it && (it.id == null || !exIds.has(String(it.id))));
+      }
+    }
     out = applyFilterRule(out, p.filterKey, p.filterOperator || 'equals', p.filterEqualsExpr, true);
     if (Array.isArray(p.extraFilters)) {
       for (const rule of p.extraFilters) {
@@ -2889,8 +2935,12 @@ ${
         const restSel = srcStr ? extraSelSrcs : extraSelSrcs.slice(1);
         const arrName = String(primarySel || '').replace(/^arrays\\./, '');
         let rows = resolveMultiArray(primarySel, restSel, false);
-        if (p.optionsFilterKey && p.optionsFilterEqualsExpr !== undefined && p.optionsFilterEqualsExpr !== '') {
-          rows = filterListItems(rows, { filterKey: p.optionsFilterKey, filterEqualsExpr: p.optionsFilterEqualsExpr });
+        if ((p.optionsFilterKey && p.optionsFilterEqualsExpr !== undefined && p.optionsFilterEqualsExpr !== '') || p.excludeArrayName) {
+          rows = filterListItems(rows, {
+            filterKey: p.optionsFilterKey,
+            filterEqualsExpr: p.optionsFilterEqualsExpr,
+            excludeArrayName: p.excludeArrayName,
+          });
         }
         if (p.optionsSortField && String(p.optionsSortField).trim()) {
           rows = sortRecordsList(rows, String(p.optionsSortField).trim(), p.optionsSortDirection || 'asc');

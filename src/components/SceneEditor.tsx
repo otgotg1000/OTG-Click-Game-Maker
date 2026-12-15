@@ -8797,6 +8797,34 @@ export function SceneEditor({
                                 </div>
                               </div>
 
+                              <div>
+                                <label
+                                  htmlFor="insp-select-exclude-array"
+                                  className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                >
+                                  Exclude Items Already in Array (Optional)
+                                </label>
+                                <select
+                                  id="insp-select-exclude-array"
+                                  data-testid="insp-select-exclude-array"
+                                  value={selectedWidget.props.excludeArrayName ?? ''}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      props: { ...w.props, excludeArrayName: e.target.value || undefined },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                                >
+                                  <option value="">None (Show all matching items)</option>
+                                  {arrayNames.map((name) => (
+                                    <option key={name} value={name}>
+                                      Exclude items in arrays.{name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
                               <div
                                 data-testid="insp-select-options-preview"
                                 className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 space-y-1"
@@ -10145,6 +10173,33 @@ export function SceneEditor({
 
                               {/* Table Search, Multi-Filter & Pagination */}
                               <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                                <div>
+                                  <label
+                                    htmlFor="insp-table-exclude-array"
+                                    className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                                  >
+                                    Exclude Items Already in Array (Optional)
+                                  </label>
+                                  <select
+                                    id="insp-table-exclude-array"
+                                    data-testid="insp-table-exclude-array"
+                                    value={selectedWidget.props.excludeArrayName ?? ''}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: { ...w.props, excludeArrayName: e.target.value || undefined },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                                  >
+                                    <option value="">None (Show all matching rows)</option>
+                                    {arrayNames.map((name) => (
+                                      <option key={name} value={name}>
+                                        Hide rows in arrays.{name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
                                 <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
                                   <input
                                     type="checkbox"
@@ -12814,6 +12869,35 @@ export function SceneEditor({
                                     <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
                                       Tip: Blank variable values automatically act as <strong>Show All</strong>, perfect for multi-dropdown filters.
                                     </p>
+                                  </div>
+
+                                  {/* Exclude items present in another array */}
+                                  <div className="pt-2 border-t border-blue-200/70 dark:border-blue-900/60 space-y-1.5">
+                                    <label
+                                      htmlFor="insp-list-exclude-array"
+                                      className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                    >
+                                      Exclude Items Already in Array (Optional)
+                                    </label>
+                                    <select
+                                      id="insp-list-exclude-array"
+                                      data-testid="insp-list-exclude-array"
+                                      value={selectedWidget.props.excludeArrayName ?? ''}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, excludeArrayName: e.target.value || undefined },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                    >
+                                      <option value="">None (Do not exclude by another array)</option>
+                                      {arrayNames.map((name) => (
+                                        <option key={name} value={name}>
+                                          Hide items already in arrays.{name}
+                                        </option>
+                                      ))}
+                                    </select>
                                   </div>
 
                                   {/* 3. Live Search Bar & Variable Search */}

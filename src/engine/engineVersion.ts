@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.70.0';
-export const ENGINE_SHORT_VERSION = 'v2.70';
-export const ENGINE_RELEASE_SUMMARY = 'Back Scene, Clickable Tables, Confirm Dialogs, Array Stats, Toggle & Status Badge';
+export const ENGINE_VERSION = '2.71.0';
+export const ENGINE_SHORT_VERSION = 'v2.71';
+export const ENGINE_RELEASE_SUMMARY = 'Array Exclusion Pool, Move Item Between Arrays & List/Dropdown Exclude Filter';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,22 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.71.0',
+    shortVersion: 'v2.71',
+    title: 'Array Exclusion Pool, Move Item Between Arrays & List / Dropdown Exclude Filter',
+    titleId: 'Pengecualian Undian & Pilihan Array, Aksi Pindah Item Antar Array & Filter Pengecualian List/Dropdown',
+    highlights: [
+      'Pick Random Item Exclusion & Move Mode: added an explicit "Exclude Items Already in Array" selector and a "Remove picked item from Source Array" toggle directly in the Event Sheet so drawn items cannot be picked again randomly or manually.',
+      'New Action — Move Item Between Arrays: transfer an item from a source array into a target/exclusion array and remove it from the source in a single step.',
+      'Exclude Array Filter on Data Lists, Item Grids, Data Tables & Dropdowns: hide any record whose ID already appears in a chosen exclusion array across Studio Preview, Playtest, and HTML5 Export.',
+    ],
+    highlightsId: [
+      'Mode Pengecualian & Pindah di Pick Random Item: kini tersedia pemilih "Exclude Items Already in Array" dan centang "Remove picked item from Source Array" di Event Sheet agar item yang sudah terambil tidak bisa terpilih lagi baik secara acak maupun manual.',
+      'Aksi Baru — Move Item Between Arrays: pindahkan item dari array sumber ke array tujuan/pengecualian sekaligus menghapusnya dari array asal dalam 1 langkah.',
+      'Filter Pengecualian di Data List, Item Grid, Data Table & Dropdown: sembunyikan otomatis item yang ID-nya sudah masuk di array pengecualian di seluruh tampilan Studio, Playtest, dan Export HTML5.',
+    ],
+  },
   {
     version: '2.70.0',
     shortVersion: 'v2.70',

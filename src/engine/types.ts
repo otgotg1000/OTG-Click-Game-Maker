@@ -585,6 +585,8 @@ export interface WidgetProps {
   dataSource?: string;
   /** Optional additional Array sources merged with dataSource (Multi-Array Leaderboard / Combined List). */
   extraDataSources?: string[];
+  /** Optional Array name whose item IDs are automatically hidden from this list/table/grid/select. */
+  excludeArrayName?: string;
   /** Optional max number of items/rows to show after filtering and sorting (e.g. Top 10 Leaderboard). */
   maxItems?: number;
   filterKey?: string;
@@ -782,6 +784,7 @@ export type EventActionType =
   | 'compute_array_stat'
   | 'merge_arrays'
   | 'copy_item_to_array'
+  | 'move_item_between_arrays'
   | 'remove_item_from_array'
   | 'set_dict_entry'
   | 'delete_dict_entry'
@@ -912,6 +915,7 @@ export interface EventAction {
   // Advanced Array Ops (compute_array_stat, pick_random_from_array)
   statOp?: ArrayStatOperator;
   excludeArrayName?: string;
+  removeFromSource?: boolean;
 }
 
 export interface GameEvent {
