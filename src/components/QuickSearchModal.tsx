@@ -30,6 +30,7 @@ interface QuickSearchModalProps {
 
 export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalProps) {
   const [query, setQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'scene' | 'widget' | 'event' | 'data'>('all');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -37,8 +38,8 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
     inputRef.current?.focus();
   }, []);
 
-  const allItems = useMemo<QuickSearchTarget[]>(() => {
-    const list: QuickSearchTarget[] = [];
+  const allItems = useMemo<Array<QuickSearchTarget & { keywords: string }>>(() => {
+    const list: Array<QuickSearchTarget & { keywords: string }> = [];
 
     for (const sc of project.scenes) {
       list.push({
@@ -47,10 +48,23 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
         label: sc.name,
         subtitle: `Scene · ${sc.widgets.length} top widgets · ${sc.events.length} events`,
         sceneId: sc.id,
+        keywords: `${sc.id} ${sc.name} scene`,
       });
 
       const flat = flattenWidgets(sc.widgets);
       for (const w of flat) {
+        const extraTokens = [
+          w.id,
+          w.type,
+          w.props.text,
+          w.props.label,
+          w.props.fieldLabel,
+          w.props.bindPath,
+          w.props.dataSource,
+          w.props.valueExpr,
+        ]
+          .filter(Boolean)
+          .join(' ');
         list.push({
           kind: 'widget',
           id: `w:${sc.id}:${w.id}`,
@@ -58,26 +72,31 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
           subtitle: `Widget (${w.type}) in ${sc.name}`,
           sceneId: sc.id,
           widgetId: w.id,
+          keywords: `${w.name} ${sc.name} ${extraTokens}`,
         });
       }
 
       for (const ev of sc.events) {
+        const actionTokens = ev.actions.map((a) => `${a.type} ${a.targetPath ?? ''} ${a.arrayName ?? ''}`).join(' ');
         list.push({
           kind: 'scene_event',
           id: `ev:${sc.id}:${ev.id}`,
           label: ev.name,
           subtitle: `Event (${ev.trigger.type}) in ${sc.name}`,
           sceneId: sc.id,
+          keywords: `${ev.name} ${ev.trigger.type} ${sc.name} ${actionTokens}`,
         });
       }
     }
 
     for (const gev of project.globalEvents ?? []) {
+      const actionTokens = gev.actions.map((a) => `${a.type} ${a.targetPath ?? ''} ${a.arrayName ?? ''}`).join(' ');
       list.push({
         kind: 'global_event',
         id: `gev:${gev.id}`,
         label: gev.name,
         subtitle: `Global Event (${gev.trigger.type})`,
+        keywords: `${gev.name} ${gev.trigger.type} global ${actionTokens}`,
       });
     }
 
@@ -87,6 +106,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
         id: `dlg:${dlg.id}`,
         label: dlg.name,
         subtitle: `Branching Dialogue Script (${dlg.nodes.length} nodes)`,
+        keywords: `${dlg.id} ${dlg.name} dialogue`,
       });
     }
 
@@ -96,6 +116,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
         id: `var:${k}`,
         label: `variables.${k}`,
         subtitle: `Variable · current value: ${String(v)}`,
+        keywords: `${k} variables.${k} ${String(v)}`,
       });
     }
 
@@ -105,6 +126,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
         id: `arr:${k}`,
         label: `arrays.${k}`,
         subtitle: `Data Array · ${arr.length} rows`,
+        keywords: `${k} arrays.${k} array table list`,
       });
     }
 
@@ -114,6 +136,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
         id: `dict:${k}`,
         label: `dictionaries.${k}`,
         subtitle: `Dictionary · ${Object.keys(dict).length} entries`,
+        keywords: `${k} dictionaries.${k} dictionary`,
       });
     }
 
@@ -123,6 +146,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
         id: `ach:${ach.id}`,
         label: ach.title,
         subtitle: `${ach.category === 'quest' ? 'Quest' : 'Achievement'} · ${ach.description}`,
+        keywords: `${ach.id} ${ach.title} ${ach.description} achievement quest`,
       });
     }
 
@@ -130,20 +154,28 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
   }, [project]);
 
   const filtered = useMemo(() => {
+    const byCategory = allItems.filter((item) => {
+      if (categoryFilter === 'all') return true;
+      if (categoryFilter === 'scene') return item.kind === 'scene';
+      if (categoryFilter === 'widget') return item.kind === 'widget';
+      if (categoryFilter === 'event') return item.kind === 'scene_event' || item.kind === 'global_event';
+      if (categoryFilter === 'data') return item.kind === 'data';
+      return true;
+    });
     const q = query.trim().toLowerCase();
-    if (!q) return allItems.slice(0, 28);
-    return allItems
-      .filter(
-        (item) =>
-          item.label.toLowerCase().includes(q) ||
-          item.subtitle.toLowerCase().includes(q),
-      )
-      .slice(0, 32);
-  }, [allItems, query]);
+    if (!q) return byCategory.slice(0, 32);
+    const terms = q.split(/\s+/).filter(Boolean);
+    return byCategory
+      .filter((item) => {
+        const hay = `${item.label} ${item.subtitle} ${item.keywords}`.toLowerCase();
+        return terms.every((t) => hay.includes(t));
+      })
+      .slice(0, 40);
+  }, [allItems, query, categoryFilter]);
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [query]);
+  }, [query, categoryFilter]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -187,6 +219,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
       role="dialog"
       aria-modal="true"
       aria-label="Quick Search Studio"
+      data-testid="studio-quick-find-modal"
       className="fixed inset-0 z-50 bg-slate-950/60 flex items-start justify-center pt-[10vh] px-4"
       onClick={onClose}
     >
@@ -200,10 +233,11 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
           <input
             ref={inputRef}
             type="text"
+            data-testid="studio-quick-find-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to any scene, widget, event, dialogue script, variable, or quest..."
-            className="flex-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+            placeholder="Jump to any scene, widget, event, dialogue script, variable, or array..."
+            className="flex-1 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
           />
           <span className="text-[10px] font-mono text-slate-400 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-800">
             ESC
@@ -218,7 +252,36 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
           </button>
         </div>
 
-        <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center gap-1.5 overflow-x-auto">
+          {(
+            [
+              ['all', 'All'],
+              ['scene', 'Scenes'],
+              ['widget', 'Widgets'],
+              ['event', 'Events'],
+              ['data', 'Data'],
+            ] as const
+          ).map(([catId, catLabel]) => {
+            const active = categoryFilter === catId;
+            return (
+              <button
+                key={catId}
+                type="button"
+                data-testid={`quick-find-filter-${catId}`}
+                onClick={() => setCategoryFilter(catId)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                  active
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                }`}
+              >
+                {catLabel}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="max-h-[400px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
           {filtered.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
               No matching scenes, widgets, events, or variables for “{query}”.
@@ -230,6 +293,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
                 <button
                   key={item.id}
                   type="button"
+                  data-testid={`quick-find-item-${idx}`}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => onJump(item)}
                   className={`w-full px-4 py-2.5 flex items-center gap-3 text-left transition-colors cursor-pointer ${
@@ -252,7 +316,7 @@ export function QuickSearchModal({ project, onClose, onJump }: QuickSearchModalP
 
         <div className="px-4 py-2 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
           <span>Use ↑↓ arrows and Enter to jump directly</span>
-          <span className="font-mono tabular-nums">{allItems.length} indexed items</span>
+          <span className="font-mono tabular-nums">{filtered.length} / {allItems.length} items</span>
         </div>
       </div>
     </div>

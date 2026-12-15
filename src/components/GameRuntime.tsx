@@ -95,6 +95,7 @@ import {
   isUnlockableItemUnlocked,
   isViewportConditionOperator,
   isWidgetDisabled,
+  isWidgetVisibleForViewport,
   navigateToSceneInState,
   normalizeBindPath,
   normalizeScrollBoxMaxHeight,
@@ -128,6 +129,7 @@ import {
   resolveSelectWidgetOptions,
   resolveSidebarLayoutConfig,
   resolveSidebarOpenState,
+  resolveStatusBadgePresentation,
   resolveSpacerConfig,
   resolveStatCounterAlign,
   resolveStickyWidgetStyle,
@@ -632,6 +634,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [achFilterByWidget, setAchFilterByWidget] = useState<Record<string, 'all' | 'achievement' | 'quest'>>({});
   const [offlineReward, setOfflineReward] = useState<OfflineProgressResult | null>(null);
   const [exitConfirmOpen, setExitConfirmOpen] = useState<boolean>(false);
+  const [activeConfirm, setActiveConfirm] = useState<{
+    title: string;
+    message: string;
+    okLabel: string;
+    cancelLabel: string;
+    onConfirm: () => void;
+    onCancel?: () => void;
+  } | null>(null);
   const [localInputValues, setLocalInputValues] = useState<Record<string, string>>({});
   const [openSelectWidgetId, setOpenSelectWidgetId] = useState<string | null>(null);
   const [widgetSearchQueries, setWidgetSearchQueries] = useState<Record<string, string>>({});
@@ -886,6 +896,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const visit = (nodes: SceneWidget[]) => {
       for (const w of nodes) {
         if (w.props.visible === false) continue;
+        if (!isWidgetVisibleForViewport(w.props.responsiveVisibility, liveViewportMode)) continue;
         if (w.props.visibleCondition && (w.props.visibleCondition.leftPath || isViewportConditionOperator(w.props.visibleCondition.operator))) {
           const ok = evaluateSingleCondition(w.props.visibleCondition, state, project);
           if (!ok) continue;
@@ -1119,6 +1130,47 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         }, cont.delayMs);
         pendingWaitTimersRef.current.push(tid);
       }
+
+      if (res.pendingConfirm) {
+        const pc = res.pendingConfirm;
+        setActiveConfirm({
+          title: pc.title,
+          message: pc.message,
+          okLabel: pc.okLabel,
+          cancelLabel: pc.cancelLabel,
+          onConfirm: () => {
+            setActiveConfirm(null);
+            const nextRes = executeEventActions(
+              pc.remainingActions,
+              stateRef.current,
+              project,
+              sceneEvents,
+              pc.ctx,
+              0,
+              Math.random,
+              { eventName: pc.eventName, scope: pc.scope },
+            );
+            processExecutionResult(nextRes, sceneEvents);
+          },
+          onCancel: () => {
+            setActiveConfirm(null);
+            if (pc.cancelEventName) {
+              const curSc =
+                project.scenes.find((s) => s.id === stateRef.current.currentSceneId) ?? project.scenes[0];
+              const cancelRes = triggerAllEvents(
+                curSc?.events ?? [],
+                project.globalEvents ?? [],
+                'on_custom_event',
+                { eventName: pc.cancelEventName },
+                stateRef.current,
+                project,
+                pc.ctx,
+              );
+              processExecutionResult(cancelRes, curSc?.events ?? []);
+            }
+          },
+        });
+      }
     },
     [project, clearPendingWaitTimers],
   );
@@ -1192,7 +1244,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       res.notices.length > 0 ||
       res.traces.length > 0 ||
       res.audioCommand ||
-      res.delayedContinuations.length > 0
+      res.delayedContinuations.length > 0 ||
+      Boolean(res.pendingConfirm)
     ) {
       processExecutionResult(res, currentScene.events);
     }
@@ -1529,6 +1582,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           (Boolean(prefabInstanceId) && ev.trigger.widgetId === prefabInstanceId)),
     );
 
+  const hasItemClickEvent = (widgetId: string, prefabInstanceId?: string): boolean =>
+    allActiveEvents.some(
+      (ev) =>
+        ev.enabled &&
+        ev.trigger.type === 'on_item_click' &&
+        (ev.trigger.widgetId === widgetId ||
+          (Boolean(prefabInstanceId) && ev.trigger.widgetId === prefabInstanceId)),
+    );
+
   const handleResetPlaytest = () => {
     clearPendingWaitTimers();
     audioEngine.stop();
@@ -1538,6 +1600,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     setState(fresh);
     setLocalInputValues({});
     setOpenSelectWidgetId(null);
+    setActiveConfirm(null);
     setTraces([]);
     setNotice('Playtest state reset to initial project data.');
   };
@@ -1556,6 +1619,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     const override = state.widgetOverrides[widget.id] ?? {};
     const p = { ...widget.props, ...override };
     if (p.visible === false) return null;
+    if (!isWidgetVisibleForViewport(p.responsiveVisibility, liveViewportMode)) return null;
     if (p.visibleCondition && (p.visibleCondition.leftPath || isViewportConditionOperator(p.visibleCondition.operator))) {
       const condVisible = evaluateSingleCondition(p.visibleCondition, state, project);
       if (!condVisible) return null;
@@ -2466,8 +2530,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 ? { color: p.textColor || theme.textColor }
                 : {};
 
-      const handleBtnClick = () => {
-        if (isDisabled) return;
+      const executeButtonClick = () => {
         if (p.cooldownSec && p.cooldownSec > 0) {
           const durationMs = Math.round(p.cooldownSec * 1000);
           const now = Date.now();
@@ -2478,6 +2541,30 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           }));
         }
         handleWidgetClick(widget);
+      };
+
+      const handleBtnClick = () => {
+        if (isDisabled) return;
+        if (p.confirmEnabled) {
+          setActiveConfirm({
+            title: resolveTemplateString(p.confirmTitle || 'Confirm Action', state, project) || 'Confirm Action',
+            message:
+              resolveTemplateString(
+                p.confirmMessage || 'Are you sure you want to continue?',
+                state,
+                project,
+              ) || 'Are you sure you want to continue?',
+            okLabel: resolveTemplateString(p.confirmOkLabel || 'Confirm', state, project) || 'Confirm',
+            cancelLabel: resolveTemplateString(p.confirmCancelLabel || 'Cancel', state, project) || 'Cancel',
+            onConfirm: () => {
+              setActiveConfirm(null);
+              executeButtonClick();
+            },
+            onCancel: () => setActiveConfirm(null),
+          });
+          return;
+        }
+        executeButtonClick();
       };
 
       const btnBaseRadius = getButtonShapeRadius(p.buttonShape, themeRadius);
@@ -2847,6 +2934,101 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           />
           <span className={resolveTextWrapClass(effectiveTextWrap, 'min-w-0')}>{p.fieldLabel || widget.name}</span>
         </label>
+      );
+    }
+
+    if (widget.type === 'toggle_switch') {
+      const normPath = normalizeBindPath(p.bindPath);
+      const raw = normPath ? resolvePathValue(normPath, state, project) : localInputValues[widget.id] === 'true';
+      const checked = raw === true || raw === 'true' || raw === 1;
+      const activeColor = p.toggleActiveColor || theme.accentColor;
+      const onText = resolveTemplateString(p.toggleOnLabel || 'ON', state, project);
+      const offText = resolveTemplateString(p.toggleOffLabel || 'OFF', state, project);
+      const fieldText = resolveTemplateString(p.fieldLabel || widget.name, state, project);
+      return (
+        <div
+          data-testid="runtime-toggle-switch-wrap"
+          data-text-wrap={effectiveTextWrap || 'default'}
+          style={customStyle}
+          className={`flex items-center justify-between gap-3 py-1 min-w-0 max-w-full ${animClass}`}
+        >
+          <span className={`text-sm font-medium ${resolveTextWrapClass(effectiveTextWrap, 'min-w-0')}`}>
+            {fieldText}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            aria-label={fieldText}
+            data-testid="runtime-toggle-switch"
+            data-widget-id={widget.id}
+            onClick={() => {
+              audioEngine.playSfx('click');
+              triggerHapticTap();
+              handleInputChange(widget, !checked);
+            }}
+            className="inline-flex items-center gap-2 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
+          >
+            <span className="text-xs font-semibold opacity-80 min-w-[24px] text-right">
+              {checked ? onText : offText}
+            </span>
+            <span
+              className="relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors duration-200"
+              style={{
+                backgroundColor: checked ? activeColor : themeTrack,
+              }}
+            >
+              <span
+                className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                  checked ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+      );
+    }
+
+    if (widget.type === 'status_badge') {
+      const rawValue = resolveTemplateString(p.valueExpr || p.text || '', state, project).trim();
+      const badgePres = resolveStatusBadgePresentation(p, state, project, theme.accentColor);
+      const sizeCls =
+        p.badgeSize === 'sm'
+          ? 'px-2.5 py-0.5 text-[11px]'
+          : p.badgeSize === 'lg'
+            ? 'px-4 py-1.5 text-sm'
+            : 'px-3 py-1 text-xs';
+      const shapeCls =
+        p.badgeShape === 'square'
+          ? 'rounded-xs'
+          : p.badgeShape === 'rounded'
+            ? 'rounded-lg'
+            : 'rounded-full';
+      const alignCls =
+        p.align === 'center'
+          ? 'justify-center'
+          : p.align === 'end'
+            ? 'justify-end'
+            : 'justify-start';
+      return (
+        <div
+          className={`flex ${alignCls} max-w-full ${animClass}`}
+          style={customStyle}
+        >
+          <span
+            data-testid="runtime-status-badge"
+            data-widget-id={widget.id}
+            data-badge-value={rawValue}
+            className={`inline-flex items-center gap-1.5 font-semibold leading-none ${sizeCls} ${shapeCls}`}
+            style={{
+              backgroundColor: badgePres.bgColor,
+              color: badgePres.textColor,
+            }}
+          >
+            {badgePres.prefix ? <span className="opacity-85">{badgePres.prefix}</span> : null}
+            <span>{badgePres.text || '—'}</span>
+          </span>
+        </div>
       );
     }
 
@@ -5217,15 +5399,37 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                     ? resolveListItemRawImage(row, thumbFieldKey, false)
                     : '';
                   const thumbSrc = rawThumb ? resolveTemplateString(rawThumb, state, project) : '';
+                  const rowClickable = Boolean(
+                    p.clickNavigateSceneId ||
+                      p.clickSaveToVariable ||
+                      hasItemClickEvent(widget.id, pfInstId),
+                  );
 
                   return (
                     <tr
                       key={String(row.id ?? idx)}
+                      data-testid="runtime-table-row"
+                      data-clickable={rowClickable ? 'true' : 'false'}
+                      role={rowClickable ? 'button' : undefined}
+                      tabIndex={rowClickable ? 0 : undefined}
+                      onClick={rowClickable ? () => handleItemClick(widget, row, rankOffset + idx) : undefined}
+                      onKeyDown={
+                        rowClickable
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleItemClick(widget, row, rankOffset + idx);
+                              }
+                            }
+                          : undefined
+                      }
                       style={{
                         borderTop: idx > 0 ? `1px solid ${themeBorder}` : undefined,
                         backgroundColor: isHighlighted ? themeAccentSoft : undefined,
                       }}
-                      className={isHighlighted ? 'font-semibold' : undefined}
+                      className={`${isHighlighted ? 'font-semibold' : ''} ${
+                        rowClickable ? 'cursor-pointer hover:bg-blue-500/10 transition-colors' : ''
+                      }`.trim() || undefined}
                     >
                       {p.showRankColumn && (
                         <td className={`${cellPadClass} font-mono text-xs font-bold tabular-nums opacity-70 whitespace-nowrap`}>
@@ -7438,6 +7642,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                 const ov = state.widgetOverrides[w.id] ?? {};
                 const wp = { ...w.props, ...ov };
                 if (wp.visible === false) continue;
+                if (!isWidgetVisibleForViewport(wp.responsiveVisibility, liveViewportMode)) continue;
                 if (
                   wp.visibleCondition &&
                   (wp.visibleCondition.leftPath || isViewportConditionOperator(wp.visibleCondition.operator)) &&
@@ -7499,6 +7704,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       const ov = state.widgetOverrides[w.id] ?? {};
                       const wp = { ...w.props, ...ov };
                       if (wp.visible === false) continue;
+                      if (!isWidgetVisibleForViewport(wp.responsiveVisibility, liveViewportMode)) continue;
                       if (
                         wp.visibleCondition &&
                         (wp.visibleCondition.leftPath || isViewportConditionOperator(wp.visibleCondition.operator)) &&
@@ -7747,6 +7953,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               const ov = state.widgetOverrides[w.id] ?? {};
               const wp = { ...w.props, ...ov };
               if (wp.visible === false) continue;
+              if (!isWidgetVisibleForViewport(wp.responsiveVisibility, liveViewportMode)) continue;
               if (
                 wp.visibleCondition &&
                 (wp.visibleCondition.leftPath || isViewportConditionOperator(wp.visibleCondition.operator)) &&
@@ -9109,6 +9316,64 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             >
               Collect Earnings
             </button>
+          </div>
+        </div>
+      )}
+
+      {activeConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="runtime-confirm-title"
+          data-testid="runtime-confirm-dialog"
+          className="fixed inset-0 z-[105] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+        >
+          <div
+            style={{
+              backgroundColor: theme.surfaceColor,
+              color: theme.textColor,
+              borderColor: themeBorder,
+              borderRadius: themeRadius,
+            }}
+            className="w-full max-w-sm border p-6 shadow-2xl space-y-4 text-center"
+          >
+            <div className="space-y-1.5">
+              <h3 id="runtime-confirm-title" className="font-display text-lg font-bold">
+                {activeConfirm.title}
+              </h3>
+              <p className="text-xs opacity-85 leading-relaxed whitespace-pre-wrap">
+                {activeConfirm.message}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="runtime-confirm-cancel"
+                onClick={() => {
+                  if (activeConfirm.onCancel) activeConfirm.onCancel();
+                  else setActiveConfirm(null);
+                }}
+                style={{
+                  borderColor: themeBorder,
+                  color: theme.textColor,
+                }}
+                className="py-2.5 px-4 rounded-xl border text-xs font-semibold hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                {activeConfirm.cancelLabel}
+              </button>
+              <button
+                type="button"
+                data-testid="runtime-confirm-ok"
+                onClick={() => activeConfirm.onConfirm()}
+                style={{
+                  backgroundColor: theme.accentColor,
+                  color: accentInk,
+                }}
+                className="py-2.5 px-4 rounded-xl text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                {activeConfirm.okLabel}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.69.0';
-export const ENGINE_SHORT_VERSION = 'v2.69';
-export const ENGINE_RELEASE_SUMMARY = 'Strict Parent Filter Enforcement with Built-In Search Bar';
+export const ENGINE_VERSION = '2.70.0';
+export const ENGINE_SHORT_VERSION = 'v2.70';
+export const ENGINE_RELEASE_SUMMARY = 'Back Scene, Clickable Tables, Confirm Dialogs, Array Stats, Toggle & Status Badge';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,28 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.70.0',
+    shortVersion: 'v2.70',
+    title: 'Go Back Scene, Clickable Data Tables, Confirm Popups, Advanced Array Actions, Toggle Switch & Status Badge',
+    titleId: 'Kembali ke Scene Sebelumnya, Baris Tabel Klik, Popup Konfirmasi, Aksi Array Lanjutan, Toggle Switch & Status Badge',
+    highlights: [
+      'Go Back to Previous Scene Action: add a universal Back button in the Event Sheet that returns to the previous scene in history, with an optional fallback scene when no history exists.',
+      'Clickable Data Table Rows: click any Data Table row to save a field into a variable, navigate to a detail scene, or fire On Data List / Table Row Click events with @clickedItem.',
+      'Themed Confirmation Dialogs (Zero Browser Alerts): protect destructive actions with per-Button Confirmation Popups in the Inspector or a Confirmation Dialog action in the Event Sheet that pauses remaining actions until confirmed.',
+      'Advanced Array Actions: added Pick Random Item from Array (with optional filter & duplicate prevention), Compute Array Stat (Sum, Average, Min, Max, Count), Shuffle Array, and Clear Array.',
+      'Quick Responsive Screen Visibility: one-click All Screens / Desktop Only / Mobile Only visibility control per widget without overwriting variable visibility conditions.',
+      '2 New Widgets & Upgraded Studio Quick Find: added Toggle Switch (On/Off) and dynamic Status Badge / Tag widgets, plus a top-bar Quick Find (Ctrl+K) modal with category filters across Scenes, Widgets, Events, and Data.',
+    ],
+    highlightsId: [
+      'Aksi Go Back to Previous Scene: buat tombol Kembali universal di Event Sheet yang otomatis pulang ke scene sebelumnya dalam riwayat, lengkap dengan scene cadangan (fallback) opsional.',
+      'Baris Data Table Bisa Diklik: klik baris mana pun di Data Table untuk menyimpan field ke variabel, pindah ke scene detail, atau memicu event On Data List / Table Row Click dengan @clickedItem.',
+      'Popup Konfirmasi Bertema Game: lindungi aksi penting seperti hapus data atau pembelian mahal lewat toggle Konfirmasi di Inspector Button atau aksi Confirmation Dialog di Event Sheet.',
+      'Aksi Array Lanjutan: tambahan Pick Random Item from Array (gacha/undian dengan filter & anti-duplikat), Compute Array Stat (Sum, Average, Min, Max, Count), Shuffle Array, dan Clear Array.',
+      'Kontrol Visibilitas Layar Cepat (Desktop Only / Mobile Only): sembunyikan atau tampilkan widget berdasarkan ukuran layar cukup sekali klik tanpa menimpa kondisi variabel.',
+      '2 Widget Baru & Quick Find (Ctrl+K) Lebih Cepat: hadir widget Toggle Switch (On/Off) dan Status Badge / Tag dinamis, serta tombol Quick Find di header Studio lengkap dengan filter kategori.',
+    ],
+  },
   {
     version: '2.69.0',
     shortVersion: 'v2.69',

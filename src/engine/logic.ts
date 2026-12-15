@@ -2,6 +2,7 @@ import type {
   AchievementDef,
   ArrayRowFolder,
   ArrayRowGroupingConfig,
+  ArrayStatOperator,
   BuiltInFontFamily,
   ConditionOperator,
   DataFilterOperator,
@@ -27,6 +28,7 @@ import type {
   OfflineProgressConfig,
   PrimitiveValue,
   ResolutionPresetOption,
+  ResponsiveVisibilityMode,
   RuntimeViewportMode,
   SaveBackupPayload,
   SaveSlot,
@@ -35,6 +37,7 @@ import type {
   ScreenScaleMode,
   SfxPresetId,
   SidebarSide,
+  StatusBadgeRule,
   TableColumnDef,
   ThemePresetId,
   ToastNotification,
@@ -1936,6 +1939,18 @@ export interface FloatingTextCommand {
   size: 'sm' | 'md' | 'lg';
 }
 
+export interface PendingConfirmPrompt {
+  title: string;
+  message: string;
+  okLabel: string;
+  cancelLabel: string;
+  remainingActions: EventAction[];
+  ctx?: EventContext;
+  eventName: string;
+  scope: 'scene' | 'global';
+  cancelEventName?: string;
+}
+
 export interface EventExecutionResult {
   nextState: GameRuntimeState;
   notices: string[];
@@ -1952,6 +1967,7 @@ export interface EventExecutionResult {
   resetGame?: boolean;
   traces: EventTraceEntry[];
   delayedContinuations: DelayedContinuation[];
+  pendingConfirm?: PendingConfirmPrompt;
 }
 
 function resolveExpression(
@@ -2278,6 +2294,12 @@ function summarizeAction(action: EventAction): string {
       if (action.targetSceneId === SCENE_NAV_PREV) return 'Go to Previous Scene (Back)';
       if (action.targetSceneId === SCENE_NAV_NEXT) return 'Go to Next Scene (Forward)';
       return `Go to ${action.targetSceneId ?? 'scene'}`;
+    case 'go_back_scene':
+      return action.fallbackSceneId
+        ? `Go Back Scene (fallback: ${action.fallbackSceneId})`
+        : 'Go Back to Previous Scene';
+    case 'confirm_dialog':
+      return `Confirm: "${action.confirmTitle || 'Are you sure?'}"`;
     case 'set_value':
       return `Set ${action.targetPath ?? 'var'}${limitSuffix}`;
     case 'add_number':
@@ -2294,6 +2316,14 @@ function summarizeAction(action: EventAction): string {
       return `Update arrays.${action.arrayName ?? '?'} where ${action.matchField || 'all'}=${action.matchValueExpr ?? '*'} (${action.itemField ?? 'field'})${limitSuffix}`;
     case 'sort_array':
       return `Sort arrays.${action.arrayName ?? '?'} by ${action.itemField ?? 'name'} (${action.sortDirection === 'desc' ? 'Z→A / High→Low' : 'A→Z / Low→High'})`;
+    case 'shuffle_array':
+      return `Shuffle arrays.${action.arrayName ?? '?'}`;
+    case 'clear_array':
+      return `Clear arrays.${action.arrayName ?? '?'}`;
+    case 'pick_random_from_array':
+      return `Pick Random from arrays.${action.arrayName ?? '?'}${action.targetPath ? ` → ${action.targetPath}` : ''}${action.targetArrayName ? ` + copy to arrays.${action.targetArrayName}` : ''}`;
+    case 'compute_array_stat':
+      return `${String(action.statOp ?? 'sum').toUpperCase()}(arrays.${action.arrayName ?? '?'}${action.itemField ? `.${action.itemField}` : ''}) → ${action.targetPath ?? 'var'}`;
     case 'merge_arrays': {
       const sources = (action.sourceArrays ?? []).filter(Boolean).map((s) => `arrays.${s.replace(/^arrays\./, '')}`);
       const target = action.targetArrayName ? `arrays.${action.targetArrayName.replace(/^arrays\./, '')}` : 'arrays.?';
@@ -2540,6 +2570,60 @@ export function executeEventActions(
           }
         }
         break;
+      }
+
+      case 'go_back_scene': {
+        const prevSceneId = nextState.currentSceneId;
+        const backed = navigateToSceneInState(nextState, SCENE_NAV_PREV, project);
+        if (backed.currentSceneId !== prevSceneId) {
+          nextState = backed;
+        } else if (action.fallbackSceneId) {
+          nextState = navigateToSceneInState(nextState, action.fallbackSceneId, project);
+        }
+        if (nextState.currentSceneId !== prevSceneId) {
+          const target = project.scenes.find((s) => s.id === nextState.currentSceneId);
+          if (target?.bgmTrackId) {
+            audioCommand = { type: 'play', trackId: target.bgmTrackId };
+            nextState = { ...nextState, activeTrackId: target.bgmTrackId };
+          }
+        }
+        break;
+      }
+
+      case 'confirm_dialog': {
+        const remaining = actions.slice(i + 1);
+        const title = resolveTemplateString(action.confirmTitle || 'Confirm Action', nextState, project, ctx);
+        const message = resolveTemplateString(action.confirmMessage || 'Are you sure you want to continue?', nextState, project, ctx);
+        const okLabel = resolveTemplateString(action.confirmOkLabel || 'Confirm', nextState, project, ctx);
+        const cancelLabel = resolveTemplateString(action.confirmCancelLabel || 'Cancel', nextState, project, ctx);
+        return {
+          nextState,
+          notices,
+          toasts,
+          floatingTexts,
+          audioCommand,
+          sfxCommands,
+          screenEffects,
+          saveSlotId,
+          autoSave,
+          loadSlotId,
+          loadAutoSave,
+          loadAfterSceneId,
+          resetGame,
+          traces,
+          delayedContinuations,
+          pendingConfirm: {
+            title,
+            message,
+            okLabel,
+            cancelLabel,
+            remainingActions: remaining,
+            ctx,
+            eventName: meta?.eventName ?? 'Confirm Action',
+            scope: meta?.scope ?? 'scene',
+            cancelEventName: action.cancelEventName?.trim() || undefined,
+          },
+        };
       }
 
       case 'reset_game': {
@@ -2792,6 +2876,111 @@ export function executeEventActions(
             },
           },
         };
+        break;
+      }
+
+      case 'shuffle_array': {
+        const arrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!arrName) break;
+        const list = nextState.data.arrays[arrName] ?? [];
+        if (list.length <= 1) break;
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: shuffleArrayCopy(list, rng),
+            },
+          },
+        };
+        break;
+      }
+
+      case 'clear_array': {
+        const arrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!arrName) break;
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: [],
+            },
+          },
+        };
+        break;
+      }
+
+      case 'pick_random_from_array': {
+        const arrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!arrName) break;
+        const list = nextState.data.arrays[arrName] ?? [];
+        const matchVal = action.matchField && action.matchValueExpr
+          ? resolveFilterExpectedValue(action.matchValueExpr, nextState, project)
+          : undefined;
+        const targetArrName = (action.targetArrayName ?? '').trim().replace(/^arrays\./, '');
+        const excludeArrName = (action.excludeArrayName ?? (action.preventDuplicates ? targetArrName : '')).trim().replace(/^arrays\./, '');
+        const excludeIds = new Set<string>();
+        if (excludeArrName) {
+          for (const rec of nextState.data.arrays[excludeArrName] ?? []) {
+            if (rec?.id != null) excludeIds.add(String(rec.id));
+          }
+        }
+        const picked = pickRandomRecordFromArray(list, {
+          matchField: action.matchField?.trim() || undefined,
+          matchValue: matchVal,
+          excludeIds: excludeIds.size > 0 ? excludeIds : undefined,
+          rng,
+        });
+        if (!picked) break;
+        if (action.targetPath) {
+          const fieldKey = (action.itemField ?? 'id').trim() || 'id';
+          const rawVal = picked[fieldKey] ?? picked.id ?? picked.name ?? '';
+          const valToSave: PrimitiveValue =
+            typeof rawVal === 'number' || typeof rawVal === 'boolean' ? rawVal : String(rawVal ?? '');
+          nextState = setPathValue(nextState, action.targetPath, valToSave);
+        }
+        if (targetArrName) {
+          const cloned = JSON.parse(JSON.stringify(picked)) as DataRecord;
+          const existing = nextState.data.arrays[targetArrName] ?? [];
+          const duplicate =
+            action.preventDuplicates &&
+            cloned.id != null &&
+            existing.some((item) => String(item.id) === String(cloned.id));
+          if (!duplicate) {
+            nextState = {
+              ...nextState,
+              data: {
+                ...nextState.data,
+                arrays: {
+                  ...nextState.data.arrays,
+                  [targetArrName]: [...existing, cloned],
+                },
+              },
+            };
+          }
+        }
+        break;
+      }
+
+      case 'compute_array_stat': {
+        const arrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!arrName || !action.targetPath) break;
+        const list = nextState.data.arrays[arrName] ?? [];
+        const matchVal = action.matchField && action.matchValueExpr
+          ? resolveFilterExpectedValue(action.matchValueExpr, nextState, project)
+          : undefined;
+        const statVal = computeArrayAggregateStat(
+          list,
+          action.statOp ?? 'sum',
+          action.itemField?.trim() || undefined,
+          action.matchField?.trim() || undefined,
+          matchVal,
+        );
+        const clamped = applyActionNumericLimits(statVal, action.minVal, action.maxVal, false);
+        nextState = setPathValue(nextState, action.targetPath, clamped);
         break;
       }
 
@@ -3483,6 +3672,7 @@ export function triggerAllEvents(
   let loadAutoSave = false;
   let loadAfterSceneId: string | undefined;
   let resetGame = false;
+  let pendingConfirm: PendingConfirmPrompt | undefined;
 
   const combined: Array<{ ev: GameEvent; scope: 'scene' | 'global' }> = [
     ...sceneEvents.map((ev) => ({ ev, scope: 'scene' as const })),
@@ -3579,6 +3769,7 @@ export function triggerAllEvents(
     if (res.loadAutoSave) loadAutoSave = true;
     if (res.loadAfterSceneId) loadAfterSceneId = res.loadAfterSceneId;
     if (res.resetGame) resetGame = true;
+    if (res.pendingConfirm && !pendingConfirm) pendingConfirm = res.pendingConfirm;
   }
 
   if (depth === 0 && !resetGame) {
@@ -3604,6 +3795,7 @@ export function triggerAllEvents(
     resetGame,
     traces,
     delayedContinuations,
+    pendingConfirm,
   };
 }
 
@@ -8045,6 +8237,289 @@ export function parseAndValidateSaveBackup(
 
   return { ok: true, payload, projectMismatch };
 }
+
+// ============================================================
+// v2.70 Helpers: Responsive Visibility, Status Badge, Advanced Array Ops, Studio Quick Find
+// ============================================================
+
+export function isWidgetVisibleForViewport(
+  responsiveVisibility: ResponsiveVisibilityMode | undefined,
+  viewportMode: RuntimeViewportMode | undefined,
+): boolean {
+  if (!responsiveVisibility || responsiveVisibility === 'all') return true;
+  const activeMode: RuntimeViewportMode = viewportMode === 'mobile_portrait' ? 'mobile_portrait' : 'desktop_landscape';
+  if (responsiveVisibility === 'desktop_only') return activeMode === 'desktop_landscape';
+  if (responsiveVisibility === 'mobile_only') return activeMode === 'mobile_portrait';
+  return true;
+}
+
+export function resolveStatusBadgePresentation(
+  props: WidgetProps,
+  state: GameRuntimeState,
+  project: GameProject,
+  themeAccent: string,
+): {
+  text: string;
+  prefix: string;
+  bgColor: string;
+  textColor: string;
+  matchedRule?: StatusBadgeRule;
+} {
+  const rawExpr = props.valueExpr || props.text || 'ACTIVE';
+  const resolvedValue = resolveTemplateString(rawExpr, state, project).trim();
+  const resolvedLower = resolvedValue.toLowerCase();
+  const prefix = props.badgePrefix ? resolveTemplateString(props.badgePrefix, state, project).trim() : '';
+
+  const rules = Array.isArray(props.badgeRules) ? props.badgeRules : [];
+  const matchedRule = rules.find((r) => (r.match ?? '').trim().toLowerCase() === resolvedLower);
+
+  const bgColor =
+    matchedRule?.bgColor?.trim() ||
+    props.badgeDefaultColor?.trim() ||
+    props.bgColor?.trim() ||
+    themeAccent ||
+    '#2563eb';
+
+  const textColor =
+    matchedRule?.textColor?.trim() ||
+    props.textColor?.trim() ||
+    getContrastTextColor(bgColor);
+
+  const displayText = matchedRule?.label?.trim()
+    ? resolveTemplateString(matchedRule.label, state, project).trim()
+    : resolvedValue || '—';
+
+  return {
+    text: displayText,
+    prefix,
+    bgColor,
+    textColor,
+    matchedRule,
+  };
+}
+
+export function shuffleArrayCopy<T>(items: readonly T[], rng: () => number = Math.random): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.max(0, Math.min(0.9999999, rng())) * (i + 1));
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+}
+
+export function pickRandomRecordFromArray(
+  items: readonly DataRecord[],
+  opts?: {
+    matchField?: string;
+    matchValue?: string;
+    excludeIds?: Set<string>;
+    rng?: () => number;
+  },
+): DataRecord | null {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  const mf = (opts?.matchField ?? '').trim();
+  const mv = (opts?.matchValue ?? '').trim().toLowerCase();
+  const excludeIds = opts?.excludeIds;
+
+  const pool = items.filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    if (excludeIds && item.id != null && excludeIds.has(String(item.id))) return false;
+    if (mf && mv) {
+      const val = String(item[mf] ?? '').trim().toLowerCase();
+      if (val !== mv) return false;
+    }
+    return true;
+  });
+
+  if (pool.length === 0) return null;
+  const rng = opts?.rng ?? Math.random;
+  const idx = Math.floor(Math.max(0, Math.min(0.9999999, rng())) * pool.length);
+  return pool[idx] ?? null;
+}
+
+export function computeArrayAggregateStat(
+  items: readonly DataRecord[],
+  op: ArrayStatOperator,
+  field: string | undefined,
+  matchField?: string,
+  matchValue?: string,
+): number {
+  if (!Array.isArray(items) || items.length === 0) return 0;
+  const mf = (matchField ?? '').trim();
+  const mv = (matchValue ?? '').trim().toLowerCase();
+  const filtered = mf && mv
+    ? items.filter((it) => String(it?.[mf] ?? '').trim().toLowerCase() === mv)
+    : items;
+
+  if (op === 'count') return filtered.length;
+  if (filtered.length === 0) return 0;
+
+  const fk = (field ?? '').trim();
+  if (!fk) return filtered.length;
+
+  const nums: number[] = [];
+  for (const it of filtered) {
+    const raw = it?.[fk];
+    const n = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/,/g, '').trim());
+    if (Number.isFinite(n)) nums.push(n);
+  }
+  if (nums.length === 0) return 0;
+
+  switch (op) {
+    case 'sum':
+      return nums.reduce((acc, v) => acc + v, 0);
+    case 'avg': {
+      const avg = nums.reduce((acc, v) => acc + v, 0) / nums.length;
+      return Math.round(avg * 100) / 100;
+    }
+    case 'min':
+      return Math.min(...nums);
+    case 'max':
+      return Math.max(...nums);
+    default:
+      return 0;
+  }
+}
+
+export type StudioQuickFindKind = 'scene' | 'widget' | 'event' | 'variable' | 'array' | 'dictionary';
+
+export interface StudioQuickFindItem {
+  id: string;
+  kind: StudioQuickFindKind;
+  title: string;
+  subtitle: string;
+  keywords: string;
+  sceneId?: string;
+  widgetId?: string;
+  eventId?: string;
+  isGlobalEvent?: boolean;
+  dataKey?: string;
+}
+
+export function buildStudioQuickFindItems(project: GameProject): StudioQuickFindItem[] {
+  const results: StudioQuickFindItem[] = [];
+
+  for (const scene of project.scenes) {
+    results.push({
+      id: `scene:${scene.id}`,
+      kind: 'scene',
+      title: scene.name,
+      subtitle: `${scene.id} · ${scene.events.length} event${scene.events.length === 1 ? '' : 's'}`,
+      keywords: `${scene.name} ${scene.id} ${scene.description ?? ''}`.toLowerCase(),
+      sceneId: scene.id,
+    });
+
+    const walkWidgets = (list: SceneWidget[]) => {
+      for (const w of list) {
+        const extraText = w.props.label || w.props.text || w.props.fieldLabel || w.props.dataSource || w.props.bindPath || '';
+        results.push({
+          id: `widget:${scene.id}:${w.id}`,
+          kind: 'widget',
+          title: w.name || w.type,
+          subtitle: `${w.type} in ${scene.name}${extraText ? ` · ${String(extraText).slice(0, 40)}` : ''}`,
+          keywords: `${w.name} ${w.id} ${w.type} ${scene.name} ${extraText}`.toLowerCase(),
+          sceneId: scene.id,
+          widgetId: w.id,
+        });
+        if (w.children && w.children.length > 0) walkWidgets(w.children);
+      }
+    };
+    walkWidgets(scene.widgets);
+
+    for (const ev of scene.events) {
+      results.push({
+        id: `event:${scene.id}:${ev.id}`,
+        kind: 'event',
+        title: ev.name,
+        subtitle: `Scene Event in ${scene.name} · ${ev.trigger.type}`,
+        keywords: `${ev.name} ${ev.id} ${ev.trigger.type} ${scene.name} ${ev.group ?? ''}`.toLowerCase(),
+        sceneId: scene.id,
+        eventId: ev.id,
+        isGlobalEvent: false,
+      });
+    }
+  }
+
+  for (const gev of project.globalEvents ?? []) {
+    results.push({
+      id: `global_event:${gev.id}`,
+      kind: 'event',
+      title: gev.name,
+      subtitle: `Global Event · ${gev.trigger.type}`,
+      keywords: `${gev.name} ${gev.id} ${gev.trigger.type} global ${gev.group ?? ''}`.toLowerCase(),
+      eventId: gev.id,
+      isGlobalEvent: true,
+    });
+  }
+
+  for (const [key, val] of Object.entries(project.data?.variables ?? {})) {
+    results.push({
+      id: `var:${key}`,
+      kind: 'variable',
+      title: `variables.${key}`,
+      subtitle: `Initial value: ${String(val)}`,
+      keywords: `${key} variables.${key} ${String(val)}`.toLowerCase(),
+      dataKey: key,
+    });
+  }
+
+  for (const [key, arr] of Object.entries(project.data?.arrays ?? {})) {
+    results.push({
+      id: `arr:${key}`,
+      kind: 'array',
+      title: `arrays.${key}`,
+      subtitle: `${Array.isArray(arr) ? arr.length : 0} rows`,
+      keywords: `${key} arrays.${key} array list table`.toLowerCase(),
+      dataKey: key,
+    });
+  }
+
+  for (const [key, dict] of Object.entries(project.data?.dictionaries ?? {})) {
+    results.push({
+      id: `dict:${key}`,
+      kind: 'dictionary',
+      title: `dictionaries.${key}`,
+      subtitle: `${dict && typeof dict === 'object' ? Object.keys(dict).length : 0} entries`,
+      keywords: `${key} dictionaries.${key} dict`.toLowerCase(),
+      dataKey: key,
+    });
+  }
+
+  return results;
+}
+
+export function filterStudioQuickFindItems(
+  items: readonly StudioQuickFindItem[],
+  query: string,
+  limit = 40,
+): StudioQuickFindItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return items.slice(0, limit);
+  const terms = q.split(/\s+/).filter(Boolean);
+  const scored: Array<{ item: StudioQuickFindItem; score: number }> = [];
+  for (const item of items) {
+    const titleLower = item.title.toLowerCase();
+    let allMatch = true;
+    for (const t of terms) {
+      if (!item.keywords.includes(t) && !titleLower.includes(t)) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (!allMatch) continue;
+    let score = 0;
+    if (titleLower === q) score += 100;
+    else if (titleLower.startsWith(q)) score += 60;
+    else if (titleLower.includes(q)) score += 30;
+    if (item.kind === 'scene') score += 10;
+    scored.push({ item, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
+  return scored.slice(0, limit).map((s) => s.item);
+}
+
 
 
 

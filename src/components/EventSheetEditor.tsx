@@ -64,7 +64,7 @@ interface EventSheetEditorProps {
 
 const TRIGGER_LABELS: Record<EventTriggerType, string> = {
   on_widget_click: 'When Widget / Button / Photo is Clicked',
-  on_item_click: 'When Data List / Item Grid Item is Clicked',
+  on_item_click: 'When Data List / Item Grid / Data Table Row is Clicked',
   on_choice_click: 'When Choice Menu Option is Clicked',
   on_countdown_end: 'When Countdown Timer Reaches 0',
   on_input_change: 'When Input / Toggle / Slider / Select Changes',
@@ -101,6 +101,8 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
 
 const ACTION_LABELS: Record<EventActionType, string> = {
   go_to_scene: 'Go to Scene',
+  go_back_scene: 'Go Back to Previous Scene (History)',
+  confirm_dialog: 'Ask Confirmation Popup (Confirm / Cancel)',
   set_value: 'Set Variable / Dictionary Value',
   add_number: 'Add / Subtract Number',
   compute_math: 'Math Formula (e.g. a + b * 2)',
@@ -109,6 +111,10 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   for_each_array: 'For-Each Array Loop (Update All Items)',
   update_array_items: 'Update Matching Array Items (by ID or Filter)',
   sort_array: 'Sort Array (A–Z / Highest / Lowest)',
+  shuffle_array: 'Shuffle Array (Randomize Order)',
+  clear_array: 'Clear Array (Empty All Items)',
+  pick_random_from_array: 'Pick Random Item from Array (Gacha / Draw)',
+  compute_array_stat: 'Compute Array Stat (Sum / Avg / Min / Max / Count)',
   merge_arrays: 'Merge Multiple Arrays into One (Combined Leaderboard)',
   copy_item_to_array: 'Copy / Transfer Item to Array',
   remove_item_from_array: 'Remove Item from Array',
@@ -432,10 +438,29 @@ export function EventSheetEditor({
                       defaults.itemField = act.itemField || 'groupId';
                       defaults.loopOp = act.loopOp || 'set';
                       defaults.valueExpr = act.valueExpr ?? 'my_group';
+                    } else if (nextType === 'go_back_scene') {
+                      defaults.fallbackSceneId = act.fallbackSceneId || '';
+                    } else if (nextType === 'confirm_dialog') {
+                      defaults.confirmTitle = act.confirmTitle || 'Confirm Action';
+                      defaults.confirmMessage = act.confirmMessage || 'Are you sure you want to continue?';
+                      defaults.confirmOkLabel = act.confirmOkLabel || 'Confirm';
+                      defaults.confirmCancelLabel = act.confirmCancelLabel || 'Cancel';
                     } else if (nextType === 'sort_array') {
                       defaults.arrayName = act.arrayName || arrayNames[0] || '';
                       defaults.itemField = act.itemField || 'name';
                       defaults.sortDirection = act.sortDirection || 'asc';
+                    } else if (nextType === 'shuffle_array' || nextType === 'clear_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                    } else if (nextType === 'pick_random_from_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.itemField = act.itemField || 'id';
+                      defaults.targetPath = act.targetPath || 'variables.pickedId';
+                      defaults.preventDuplicates = act.preventDuplicates ?? true;
+                    } else if (nextType === 'compute_array_stat') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.statOp = act.statOp || 'sum';
+                      defaults.itemField = act.itemField || 'score';
+                      defaults.targetPath = act.targetPath || 'variables.totalScore';
                     } else if (nextType === 'merge_arrays') {
                       defaults.sourceArrays =
                         act.sourceArrays && act.sourceArrays.length > 0
@@ -544,6 +569,74 @@ export function EventSheetEditor({
                   ))}
                 </optgroup>
               </select>
+            )}
+
+            {act.type === 'go_back_scene' && (
+              <div className="space-y-1.5" data-testid="action-go-back-editor">
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Fallback Scene (if no previous scene in history)
+                </label>
+                <select
+                  aria-label="Fallback scene"
+                  value={act.fallbackSceneId ?? ''}
+                  onChange={(e) => updateAction(act.id, { fallbackSceneId: e.target.value || undefined })}
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Stay on current scene (no fallback)</option>
+                  {project.scenes.map((sc) => (
+                    <option key={sc.id} value={sc.id}>
+                      Fallback: {sc.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Returns automatically to whichever scene the player came from before opening this scene.
+                </p>
+              </div>
+            )}
+
+            {act.type === 'confirm_dialog' && (
+              <div className="space-y-2" data-testid="action-confirm-dialog-editor">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    aria-label="Confirmation title"
+                    value={act.confirmTitle ?? ''}
+                    onChange={(e) => updateAction(act.id, { confirmTitle: e.target.value })}
+                    placeholder="Title (e.g. Confirm Purchase)"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      aria-label="Confirm button label"
+                      value={act.confirmOkLabel ?? ''}
+                      onChange={(e) => updateAction(act.id, { confirmOkLabel: e.target.value })}
+                      placeholder="Confirm"
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Cancel button label"
+                      value={act.confirmCancelLabel ?? ''}
+                      onChange={(e) => updateAction(act.id, { confirmCancelLabel: e.target.value })}
+                      placeholder="Cancel"
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+                <textarea
+                  rows={2}
+                  aria-label="Confirmation message"
+                  value={act.confirmMessage ?? ''}
+                  onChange={(e) => updateAction(act.id, { confirmMessage: e.target.value })}
+                  placeholder="Message (supports {{variables...}}, e.g. Spend $500 to recruit?)"
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Pauses all remaining actions below until the player clicks Confirm. Clicking Cancel stops cleanly.
+                </p>
+              </div>
             )}
 
             {act.type === 'set_value' && (
@@ -1253,6 +1346,241 @@ export function EventSheetEditor({
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Tip: Attach this to a Button (e.g. &quot;Sort A–Z&quot; or &quot;Top Vocal&quot;) to reorder any Data List or Item Grid bound to <code className="font-mono">arrays.{chosenArr || 'members'}</code>.
                   </p>
+                </div>
+              );
+            })()}
+
+            {(act.type === 'shuffle_array' || act.type === 'clear_array') && (
+              <div className="space-y-1.5" data-testid={`${act.type}-editor`}>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Target Array
+                </label>
+                <select
+                  aria-label="Target array"
+                  value={act.arrayName || arrayNames[0] || ''}
+                  onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                >
+                  {arrayNames.map((name) => (
+                    <option key={name} value={name}>
+                      arrays.{name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {act.type === 'shuffle_array'
+                    ? 'Randomizes the order of all rows in this array (great for quizzes, decks, or playlists).'
+                    : 'Removes every item from this array immediately (great for season resets or clearing queues).'}
+                </p>
+              </div>
+            )}
+
+            {act.type === 'pick_random_from_array' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const pickFieldsId = `pick-rand-fields-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="pick-random-array-editor">
+                  <datalist id={pickFieldsId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Source Array
+                      </label>
+                      <select
+                        aria-label="Source array for random pick"
+                        value={chosenArr}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Save Field to Variable
+                      </label>
+                      <input
+                        type="text"
+                        list={pickFieldsId}
+                        value={act.itemField ?? 'id'}
+                        onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                        placeholder="id or name"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Target Variable Path
+                      </label>
+                      <input
+                        type="text"
+                        value={act.targetPath ?? ''}
+                        onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                        placeholder="variables.pickedId"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Also Copy Record To (Optional)
+                      </label>
+                      <select
+                        aria-label="Destination array for picked record"
+                        value={act.targetArrayName ?? ''}
+                        onChange={(e) => updateAction(act.id, { targetArrayName: e.target.value || undefined })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">Do not copy to another array</option>
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Filter Field (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        list={pickFieldsId}
+                        value={act.matchField ?? ''}
+                        onChange={(e) => updateAction(act.id, { matchField: e.target.value || undefined })}
+                        placeholder="e.g. rarity"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Filter Value (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={act.matchValueExpr ?? ''}
+                        onChange={(e) => updateAction(act.id, { matchValueExpr: e.target.value || undefined })}
+                        placeholder="e.g. SSR or {{variables.tier}}"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(act.preventDuplicates)}
+                      onChange={(e) => updateAction(act.id, { preventDuplicates: e.target.checked })}
+                    />
+                    Prevent duplicates already present in destination array
+                  </label>
+                </div>
+              );
+            })()}
+
+            {act.type === 'compute_array_stat' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const statFieldsId = `stat-arr-fields-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="compute-array-stat-editor">
+                  <datalist id={statFieldsId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Source Array
+                      </label>
+                      <select
+                        aria-label="Source array for stat"
+                        value={chosenArr}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Operation
+                      </label>
+                      <select
+                        aria-label="Aggregate operation"
+                        value={act.statOp ?? 'sum'}
+                        onChange={(e) =>
+                          updateAction(act.id, {
+                            statOp: e.target.value as 'sum' | 'avg' | 'min' | 'max' | 'count',
+                          })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="sum">Sum (Total)</option>
+                        <option value="avg">Average (Mean)</option>
+                        <option value="min">Minimum</option>
+                        <option value="max">Maximum</option>
+                        <option value="count">Count Matching Rows</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Numeric Field
+                      </label>
+                      <input
+                        type="text"
+                        list={statFieldsId}
+                        disabled={act.statOp === 'count'}
+                        value={act.itemField ?? ''}
+                        onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                        placeholder="e.g. fans, vocal"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono disabled:opacity-45"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Save Result To
+                      </label>
+                      <input
+                        type="text"
+                        value={act.targetPath ?? ''}
+                        onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                        placeholder="variables.totalFans"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      list={statFieldsId}
+                      value={act.matchField ?? ''}
+                      onChange={(e) => updateAction(act.id, { matchField: e.target.value || undefined })}
+                      placeholder="Optional filter field (e.g. status)"
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                    />
+                    <input
+                      type="text"
+                      value={act.matchValueExpr ?? ''}
+                      onChange={(e) => updateAction(act.id, { matchValueExpr: e.target.value || undefined })}
+                      placeholder="Optional filter value (e.g. Active or {{variables.group}})"
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                    />
+                  </div>
                 </div>
               );
             })()}

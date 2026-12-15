@@ -52,6 +52,7 @@ import {
   CARD_LAYOUT_STYLE_OPTIONS,
   computeVerticalPosterTypography,
   copyEventToTarget,
+  createInitialRuntimeState,
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
   extractRowDetailItems,
@@ -112,6 +113,7 @@ import {
   normalizeSidebarWidth,
   resolveSpacerConfig,
   resolveStatCounterAlign,
+  resolveStatusBadgePresentation,
   resolveStickyWidgetStyle,
   resolveTextWrapClass,
   resolveTextWrapConfig,
@@ -156,9 +158,11 @@ import type {
   ImageHotspot,
   JukeboxTrackDef,
   ParticleEffectType,
+  ResponsiveVisibilityMode,
   SceneTransitionType,
   SceneWidget,
   ScreenOrientation,
+  StatusBadgeRule,
   StudioThemeId,
   TextWrapMode,
   WidgetAnimationType,
@@ -1779,8 +1783,79 @@ export function SceneEditor({
         return (
           <div className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 px-1 py-1 rounded" style={customStyle}>
             <span className="h-4 w-4 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 inline-block" />
-            <span className="font-medium">{p.fieldLabel || 'Toggle Switch'}</span>
+            <span className="font-medium">{p.fieldLabel || 'Checkbox'}</span>
             <span className="font-mono text-[10px] opacity-60">→ {p.bindPath || 'variables.flag'}</span>
+          </div>
+        );
+      }
+
+      if (w.type === 'toggle_switch') {
+        const activeColor = p.toggleActiveColor || project.theme?.accentColor || '#2563eb';
+        return (
+          <div
+            data-testid="canvas-toggle-switch"
+            className="flex items-center justify-between gap-3 px-2 py-1.5 rounded-lg"
+            style={customStyle}
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-semibold truncate">{p.fieldLabel || 'Toggle Switch'}</div>
+              <div className="font-mono text-[10px] opacity-60 truncate">
+                → {p.bindPath || 'variables.autoMode'}
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-2 shrink-0">
+              <span className="text-[10px] font-semibold opacity-80">
+                {p.toggleOnLabel || 'ON'}
+              </span>
+              <span
+                className="relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors"
+                style={{ backgroundColor: activeColor }}
+              >
+                <span className="inline-block h-5 w-5 translate-x-5 rounded-full bg-white shadow-xs" />
+              </span>
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'status_badge') {
+        const badgePres = resolveStatusBadgePresentation(
+          p,
+          createInitialRuntimeState(project),
+          project,
+          project.theme?.accentColor || '#2563eb',
+        );
+        const sizeCls =
+          p.badgeSize === 'sm'
+            ? 'px-2 py-0.5 text-[10px]'
+            : p.badgeSize === 'lg'
+              ? 'px-3.5 py-1.5 text-sm'
+              : 'px-2.5 py-1 text-xs';
+        const shapeCls =
+          p.badgeShape === 'square'
+            ? 'rounded-xs'
+            : p.badgeShape === 'rounded'
+              ? 'rounded-lg'
+              : 'rounded-full';
+        const alignCls =
+          p.align === 'center'
+            ? 'justify-center'
+            : p.align === 'end'
+              ? 'justify-end'
+              : 'justify-start';
+        return (
+          <div className={`flex ${alignCls} py-0.5`} style={customStyle}>
+            <span
+              data-testid="canvas-status-badge"
+              className={`inline-flex items-center gap-1.5 font-semibold leading-none ${sizeCls} ${shapeCls}`}
+              style={{
+                backgroundColor: badgePres.bgColor,
+                color: badgePres.textColor,
+              }}
+            >
+              {badgePres.prefix ? <span className="opacity-85">{badgePres.prefix}</span> : null}
+              <span>{badgePres.text}</span>
+            </span>
           </div>
         );
       }
@@ -3307,6 +3382,28 @@ export function SceneEditor({
               <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 shrink-0" title="Conditional Visibility active">
                 <Eye className="h-3 w-3" aria-hidden="true" />
                 if
+              </span>
+            )}
+            {(w.props.responsiveVisibility === 'desktop_only' || w.props.responsiveVisibility === 'mobile_only') && (
+              <span
+                data-testid={`badge-responsive-${w.id}`}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold text-sky-700 dark:text-sky-300 shrink-0"
+                title={
+                  w.props.responsiveVisibility === 'desktop_only'
+                    ? 'Visible on Desktop / Landscape screens only'
+                    : 'Visible on Mobile / Portrait screens only'
+                }
+              >
+                {w.props.responsiveVisibility === 'desktop_only' ? 'Desktop Only' : 'Mobile Only'}
+              </span>
+            )}
+            {w.type === 'button' && w.props.confirmEnabled && (
+              <span
+                data-testid={`badge-confirm-${w.id}`}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-[10px] font-semibold text-amber-700 dark:text-amber-300 shrink-0"
+                title="Shows confirmation popup before running click events"
+              >
+                Confirm
               </span>
             )}
             {(w.props.stickyPosition === 'top' || w.props.stickyPosition === 'bottom') && (
@@ -5001,6 +5098,69 @@ export function SceneEditor({
                     </label>
                   </div>
 
+                  {/* Quick Responsive Visibility (Desktop / Mobile) */}
+                  <div
+                    data-testid="responsive-visibility-card"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 p-3 space-y-2 mt-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={INSPECTOR_SECTION_HEADING}>Screen Visibility (Responsive)</span>
+                      {selectedWidget.props.responsiveVisibility &&
+                        selectedWidget.props.responsiveVisibility !== 'all' && (
+                          <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                            {selectedWidget.props.responsiveVisibility === 'desktop_only'
+                              ? 'Hidden on Mobile'
+                              : 'Hidden on Desktop'}
+                          </span>
+                        )}
+                    </div>
+                    <div
+                      role="radiogroup"
+                      aria-label="Responsive screen visibility"
+                      className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700"
+                    >
+                      {(
+                        [
+                          ['all', 'All Screens'],
+                          ['desktop_only', 'Desktop Only'],
+                          ['mobile_only', 'Mobile Only'],
+                        ] as const
+                      ).map(([mode, modeLabel]) => {
+                        const curMode: ResponsiveVisibilityMode =
+                          selectedWidget.props.responsiveVisibility ?? 'all';
+                        const isActive = curMode === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            role="radio"
+                            aria-checked={isActive}
+                            data-testid={`insp-responsive-visibility-${mode}`}
+                            onClick={() =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  responsiveVisibility: mode === 'all' ? undefined : mode,
+                                },
+                              }))
+                            }
+                            className={`px-2 py-1.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-blue-600 text-white shadow-xs'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {modeLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Hide or show this widget by screen layout without replacing your variable condition below.
+                    </p>
+                  </div>
+
                   {/* Direct Conditional Visibility */}
                   <div
                     data-testid="conditional-visibility-card"
@@ -6649,6 +6809,129 @@ export function SceneEditor({
                       Full Width Button
                     </label>
 
+                    {/* Confirmation Popup Before Click */}
+                    <div
+                      data-testid="insp-btn-confirm-section"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/60 p-3 space-y-2.5"
+                    >
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid="insp-btn-confirm-enabled"
+                          checked={Boolean(selectedWidget.props.confirmEnabled)}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                confirmEnabled: e.target.checked,
+                                confirmTitle: w.props.confirmTitle ?? 'Confirm Action',
+                                confirmMessage: w.props.confirmMessage ?? 'Are you sure you want to continue?',
+                                confirmOkLabel: w.props.confirmOkLabel ?? 'Confirm',
+                                confirmCancelLabel: w.props.confirmCancelLabel ?? 'Cancel',
+                              },
+                            }))
+                          }
+                          className="accent-blue-600"
+                        />
+                        Require Confirmation Popup Before Click
+                      </label>
+                      {selectedWidget.props.confirmEnabled && (
+                        <div className="space-y-2 pt-1">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                              Popup Title
+                            </label>
+                            <input
+                              type="text"
+                              data-testid="insp-btn-confirm-title"
+                              value={selectedWidget.props.confirmTitle ?? ''}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, confirmTitle: e.target.value },
+                                }))
+                              }
+                              placeholder="Confirm Action"
+                              className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                Popup Message
+                              </label>
+                              <InsertVariableButton
+                                project={project}
+                                compact
+                                label="Insert Var"
+                                onInsert={(token) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: {
+                                      ...w.props,
+                                      confirmMessage: `${w.props.confirmMessage ?? ''}${token}`,
+                                    },
+                                  }))
+                                }
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              data-testid="insp-btn-confirm-message"
+                              value={selectedWidget.props.confirmMessage ?? ''}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, confirmMessage: e.target.value },
+                                }))
+                              }
+                              placeholder="Are you sure you want to continue?"
+                              className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                Confirm Button Text
+                              </label>
+                              <input
+                                type="text"
+                                data-testid="insp-btn-confirm-ok"
+                                value={selectedWidget.props.confirmOkLabel ?? ''}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, confirmOkLabel: e.target.value },
+                                  }))
+                                }
+                                placeholder="Confirm"
+                                className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                Cancel Button Text
+                              </label>
+                              <input
+                                type="text"
+                                data-testid="insp-btn-confirm-cancel"
+                                value={selectedWidget.props.confirmCancelLabel ?? ''}
+                                onChange={(e) =>
+                                  updateSelectedWidget((w) => ({
+                                    ...w,
+                                    props: { ...w.props, confirmCancelLabel: e.target.value },
+                                  }))
+                                }
+                                placeholder="Cancel"
+                                className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Button Icon (Stock SVG Icons + Custom Image + Icon-Only) */}
                     <div data-testid="insp-btn-icon-section" className={INSPECTOR_SECTION_WRAP}>
                       <div className="flex items-center justify-between gap-2">
@@ -7891,6 +8174,7 @@ export function SceneEditor({
                   selectedWidget.type === 'select' ||
                   selectedWidget.type === 'slider' ||
                   selectedWidget.type === 'checkbox' ||
+                  selectedWidget.type === 'toggle_switch' ||
                   selectedWidget.type === 'radio_group') && (
                   <div className={INSPECTOR_SECTION_WRAP}>
                     <div className={INSPECTOR_SECTION_HEADING}>Input &amp; Data Binding</div>
@@ -7946,6 +8230,80 @@ export function SceneEditor({
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono"
                       />
                     </div>
+
+                    {selectedWidget.type === 'toggle_switch' && (
+                      <div data-testid="insp-toggle-switch-section" className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              ON Label
+                            </label>
+                            <input
+                              type="text"
+                              data-testid="insp-toggle-on-label"
+                              value={selectedWidget.props.toggleOnLabel ?? 'ON'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, toggleOnLabel: e.target.value },
+                                }))
+                              }
+                              placeholder="ON"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              OFF Label
+                            </label>
+                            <input
+                              type="text"
+                              data-testid="insp-toggle-off-label"
+                              value={selectedWidget.props.toggleOffLabel ?? 'OFF'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, toggleOffLabel: e.target.value },
+                                }))
+                              }
+                              placeholder="OFF"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Active Track Color
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              aria-label="Toggle active color"
+                              value={selectedWidget.props.toggleActiveColor || project.theme?.accentColor || '#2563eb'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, toggleActiveColor: e.target.value },
+                                }))
+                              }
+                              className="h-7 w-9 rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5 shrink-0"
+                            />
+                            <input
+                              type="text"
+                              value={selectedWidget.props.toggleActiveColor ?? ''}
+                              placeholder="Theme accent"
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, toggleActiveColor: e.target.value || undefined },
+                                }))
+                              }
+                              className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {selectedWidget.type === 'radio_group' && (
                       <div className="space-y-2.5">
@@ -8674,6 +9032,232 @@ export function SceneEditor({
                         }
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
                       />
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'status_badge' && (
+                  <div data-testid="insp-status-badge-section" className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Status Badge / Tag Settings</div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                          Value / Variable Expression
+                        </label>
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          label="Insert Var"
+                          onInsert={(token) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, valueExpr: `${w.props.valueExpr ?? ''}${token}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        data-testid="insp-badge-value-expr"
+                        value={selectedWidget.props.valueExpr ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, valueExpr: e.target.value } }))
+                        }
+                        placeholder="{{variables.status}} or Active"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Prefix Label (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        data-testid="insp-badge-prefix"
+                        value={selectedWidget.props.badgePrefix ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({ ...w, props: { ...w.props, badgePrefix: e.target.value } }))
+                        }
+                        placeholder="e.g. Status: or Rank:"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]">
+                          Size
+                        </label>
+                        <select
+                          data-testid="insp-badge-size"
+                          value={selectedWidget.props.badgeSize ?? 'md'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, badgeSize: e.target.value as 'sm' | 'md' | 'lg' },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                        >
+                          <option value="sm">Small</option>
+                          <option value="md">Medium</option>
+                          <option value="lg">Large</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]">
+                          Shape
+                        </label>
+                        <select
+                          data-testid="insp-badge-shape"
+                          value={selectedWidget.props.badgeShape ?? 'pill'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, badgeShape: e.target.value as 'pill' | 'rounded' | 'square' },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                        >
+                          <option value="pill">Pill</option>
+                          <option value="rounded">Rounded</option>
+                          <option value="square">Square</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]">
+                        Default Badge Color
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          aria-label="Default badge color"
+                          value={selectedWidget.props.badgeDefaultColor || '#2563eb'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, badgeDefaultColor: e.target.value },
+                            }))
+                          }
+                          className="h-7 w-9 rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5 shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={selectedWidget.props.badgeDefaultColor ?? '#2563eb'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, badgeDefaultColor: e.target.value },
+                            }))
+                          }
+                          className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          Dynamic Value → Color Rules
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="insp-badge-add-rule"
+                          onClick={() => {
+                            const nextRule: StatusBadgeRule = {
+                              id: `br_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                              match: 'New',
+                              bgColor: '#7c3aed',
+                              label: '',
+                            };
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: {
+                                ...w.props,
+                                badgeRules: [...(w.props.badgeRules ?? []), nextRule],
+                              },
+                            }));
+                          }}
+                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          + Add Rule
+                        </button>
+                      </div>
+                      {(selectedWidget.props.badgeRules ?? []).map((rule, rIdx) => (
+                        <div
+                          key={rule.id || `badge-rule-${rIdx}`}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 p-2 space-y-1.5"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="color"
+                              aria-label={`Rule ${rIdx + 1} color`}
+                              value={rule.bgColor || '#2563eb'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    badgeRules: (w.props.badgeRules ?? []).map((r, i) =>
+                                      i === rIdx ? { ...r, bgColor: e.target.value } : r,
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="h-7 w-8 rounded border border-slate-300 dark:border-slate-700 cursor-pointer shrink-0 p-0.5 bg-white dark:bg-slate-950"
+                            />
+                            <input
+                              type="text"
+                              value={rule.match}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    badgeRules: (w.props.badgeRules ?? []).map((r, i) =>
+                                      i === rIdx ? { ...r, match: e.target.value } : r,
+                                    ),
+                                  },
+                                }))
+                              }
+                              placeholder="Match value (e.g. Active)"
+                              className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Remove rule ${rIdx + 1}`}
+                              onClick={() =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    badgeRules: (w.props.badgeRules ?? []).filter((_, i) => i !== rIdx),
+                                  },
+                                }))
+                              }
+                              className="p-1 text-slate-400 hover:text-red-500 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={rule.label ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  badgeRules: (w.props.badgeRules ?? []).map((r, i) =>
+                                    i === rIdx ? { ...r, label: e.target.value } : r,
+                                  ),
+                                },
+                              }))
+                            }
+                            placeholder="Custom display label (optional)"
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]"
+                          />
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -9682,6 +10266,127 @@ export function SceneEditor({
                                     </div>
                                   </div>
                                 )}
+                              </div>
+
+                              {/* Clickable Table Row Quick Action */}
+                              <div
+                                data-testid="insp-table-row-click-card"
+                                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2.5"
+                              >
+                                <div className={INSPECTOR_SECTION_HEADING}>
+                                  When a Table Row is Clicked (Quick Link)
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor="insp-table-click-scene"
+                                    className="block font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                                  >
+                                    Open Scene on Row Click
+                                  </label>
+                                  <select
+                                    id="insp-table-click-scene"
+                                    data-testid="insp-table-click-scene"
+                                    value={selectedWidget.props.clickNavigateSceneId ?? ''}
+                                    onChange={(e) => {
+                                      const nextSceneId = e.target.value || undefined;
+                                      const tableArraySlug =
+                                        (selectedWidget.props.dataSource || 'row')
+                                          .replace(/^arrays\./, '')
+                                          .replace(/[^a-zA-Z0-9_]/g, '_') || 'row';
+                                      const defaultVar =
+                                        selectedWidget.props.clickSaveToVariable ||
+                                        (nextSceneId ? `selected_${tableArraySlug}_id` : undefined);
+                                      if (defaultVar && !(defaultVar in project.data.variables)) {
+                                        onUpdateProject((prev) => ({
+                                          ...prev,
+                                          data: {
+                                            ...prev.data,
+                                            variables: {
+                                              ...prev.data.variables,
+                                              [defaultVar]: '',
+                                            },
+                                          },
+                                        }));
+                                      }
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        props: {
+                                          ...w.props,
+                                          clickNavigateSceneId: nextSceneId,
+                                          clickSaveToVariable: defaultVar,
+                                          clickSaveField: w.props.clickSaveField || 'id',
+                                        },
+                                      }));
+                                    }}
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                  >
+                                    <option value="">Stay on current scene (Event Sheet / Variable only)</option>
+                                    {project.scenes.map((sc) => (
+                                      <option key={sc.id} value={sc.id}>
+                                        Go to: {sc.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label
+                                      htmlFor="insp-table-click-field"
+                                      className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]"
+                                    >
+                                      Save Row Field
+                                    </label>
+                                    <select
+                                      id="insp-table-click-field"
+                                      data-testid="insp-table-click-field"
+                                      value={selectedWidget.props.clickSaveField ?? 'id'}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: { ...w.props, clickSaveField: e.target.value },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                                    >
+                                      {(availableTableFields.length > 0 ? availableTableFields : ['id', 'name']).map(
+                                        (fk) => (
+                                          <option key={fk} value={fk}>
+                                            {fk}
+                                          </option>
+                                        ),
+                                      )}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor="insp-table-click-var"
+                                      className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 text-[11px]"
+                                    >
+                                      Into Variable
+                                    </label>
+                                    <input
+                                      id="insp-table-click-var"
+                                      data-testid="insp-table-click-var"
+                                      type="text"
+                                      placeholder="e.g. selectedRowId"
+                                      value={selectedWidget.props.clickSaveToVariable ?? ''}
+                                      onChange={(e) => {
+                                        const cleanVar = e.target.value.replace(/[^a-zA-Z0-9_]/g, '');
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          props: {
+                                            ...w.props,
+                                            clickSaveToVariable: cleanVar || undefined,
+                                          },
+                                        }));
+                                      }}
+                                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                                    />
+                                  </div>
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  Clicking any row also triggers <strong>On Data List / Table Row Click</strong> events with <code className="font-mono">@clickedItem</code>.
+                                </p>
                               </div>
                             </div>
                           </div>
@@ -11503,7 +12208,7 @@ export function SceneEditor({
                             for (const sc of project.scenes) {
                               for (const fw of flattenWidgets(sc.widgets)) {
                                 if (
-                                  (fw.type === 'data_list' || fw.type === 'item_grid') &&
+                                  (fw.type === 'data_list' || fw.type === 'item_grid' || fw.type === 'data_table') &&
                                   fw.id !== selectedWidget.id
                                 ) {
                                   otherLists.push({

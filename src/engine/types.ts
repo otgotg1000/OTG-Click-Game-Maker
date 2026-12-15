@@ -252,6 +252,7 @@ export type UniversalWidgetType =
   | 'countdown_timer'
   | 'stat_counter'
   | 'progress_bar'
+  | 'status_badge'
   | 'spacer'
   // Inputs & Controls
   | 'input'
@@ -259,6 +260,7 @@ export type UniversalWidgetType =
   | 'select'
   | 'slider'
   | 'checkbox'
+  | 'toggle_switch'
   | 'radio_group'
   // Universal Data, Media & Prefabs
   | 'data_list'
@@ -380,6 +382,18 @@ export interface DataFilterRule {
   valueExpr: string;
 }
 
+export type ResponsiveVisibilityMode = 'all' | 'desktop_only' | 'mobile_only';
+
+export type ArrayStatOperator = 'sum' | 'avg' | 'min' | 'max' | 'count';
+
+export interface StatusBadgeRule {
+  id: string;
+  match: string;
+  bgColor: string;
+  textColor?: string;
+  label?: string;
+}
+
 export interface WidgetProps {
   // Per-widget custom appearance (supported across all widgets & containers)
   bgColor?: string;
@@ -415,6 +429,8 @@ export interface WidgetProps {
   maxWidth?: number;
   scrollDirection?: 'vertical' | 'horizontal';
   visible?: boolean;
+  /** Quick responsive screen visibility: show on all screens, desktop/landscape only, or mobile/portrait only. */
+  responsiveVisibility?: ResponsiveVisibilityMode;
   stickyPosition?: WidgetStickyPosition;
   stickyOffsetPx?: number;
   enterAnimation?: WidgetAnimationType;
@@ -468,6 +484,22 @@ export interface WidgetProps {
   hoverTextColor?: string;
   hoverButtonSize?: '' | 'sm' | 'md' | 'lg' | 'xl';
   hoverButtonShape?: '' | 'square' | 'rounded' | 'pill';
+  // Confirmation Dialog before button click executes
+  confirmEnabled?: boolean;
+  confirmTitle?: string;
+  confirmMessage?: string;
+  confirmOkLabel?: string;
+  confirmCancelLabel?: string;
+  // Status Badge props
+  badgePrefix?: string;
+  badgeSize?: 'sm' | 'md' | 'lg';
+  badgeShape?: 'pill' | 'rounded' | 'square';
+  badgeDefaultColor?: string;
+  badgeRules?: StatusBadgeRule[];
+  // Toggle Switch props
+  toggleOnLabel?: string;
+  toggleOffLabel?: string;
+  toggleActiveColor?: string;
   buttonAlign?: 'left' | 'center' | 'right';
   buttonStockIcon?: string;
   buttonIconUrl?: string;
@@ -734,6 +766,8 @@ export interface EventCondition {
 
 export type EventActionType =
   | 'go_to_scene'
+  | 'go_back_scene'
+  | 'confirm_dialog'
   | 'set_value'
   | 'add_number'
   | 'compute_math'
@@ -742,6 +776,10 @@ export type EventActionType =
   | 'for_each_array'
   | 'update_array_items'
   | 'sort_array'
+  | 'shuffle_array'
+  | 'clear_array'
+  | 'pick_random_from_array'
+  | 'compute_array_stat'
   | 'merge_arrays'
   | 'copy_item_to_array'
   | 'remove_item_from_array'
@@ -863,6 +901,17 @@ export interface EventAction {
   // Multi-theme switching
   themeId?: string;
   startNodeId?: string;
+  // Go Back Scene fallback
+  fallbackSceneId?: string;
+  // Confirmation Dialog event action
+  confirmTitle?: string;
+  confirmMessage?: string;
+  confirmOkLabel?: string;
+  confirmCancelLabel?: string;
+  cancelEventName?: string;
+  // Advanced Array Ops (compute_array_stat, pick_random_from_array)
+  statOp?: ArrayStatOperator;
+  excludeArrayName?: string;
 }
 
 export interface GameEvent {

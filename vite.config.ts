@@ -137,7 +137,10 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // vite-plugin-pwa's dev SW registration relies on Vite HMR (import.meta.hot.send).
+          // Disable dev SW when HMR is disabled to prevent @vite/client TypeError;
+          // production builds always include the full PWA manifest and service worker.
+          enabled: process.env.DISABLE_HMR !== 'true',
           type: 'module',
         },
       }),

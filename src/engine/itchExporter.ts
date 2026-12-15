@@ -848,6 +848,7 @@ ${
   let a11yOpen = false;
   let lightboxItem = null;
   let openSelectMenu = null;
+  let pendingConfirm = null;
   let renderedSelectConfigs = {};
   let autoPlayDialogue = false;
   let skipDialogue = false;
@@ -1089,6 +1090,34 @@ ${
     } catch (e) {
       return PROJECT.screenOrientation === 'portrait' ? 'mobile_portrait' : 'desktop_landscape';
     }
+  }
+  function isRespVisible(mode) {
+    if (!mode || mode === 'all') return true;
+    const vp = getRuntimeViewportMode();
+    if (mode === 'desktop_only') return vp === 'desktop_landscape';
+    if (mode === 'mobile_only') return vp === 'mobile_portrait';
+    return true;
+  }
+  function resolveStatusBadge(rawVal, rules, fallbackColor) {
+    const text = String(rawVal == null ? '' : rawVal).trim();
+    const norm = text.toLowerCase();
+    const list = Array.isArray(rules) ? rules : [];
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r) continue;
+      const mv = String(r.match != null ? r.match : (r.matchValue || '')).trim();
+      if (mv !== '' && mv.toLowerCase() === norm) {
+        const bg = String((r.bgColor || r.color || fallbackColor || THEME.accentColor)).trim();
+        const tc = (r.textColor && String(r.textColor).trim()) || getContrastInk(bg);
+        return {
+          bgColor: bg,
+          textColor: tc,
+          displayLabel: (r.label && String(r.label).trim()) || text
+        };
+      }
+    }
+    const defBg = (fallbackColor && String(fallbackColor).trim()) || THEME.accentColor;
+    return { bgColor: defBg, textColor: getContrastInk(defBg), displayLabel: text };
   }
   const MAX_LINKED_VAR_DEPTH = 6;
   const PURE_VAR_TOKEN_RE = /^\\{\\{\\s*([^{}]+?)\\s*\\}\\}$/;
@@ -1418,6 +1447,30 @@ ${
         }
         return;
       }
+      if (a.type === 'confirm_dialog') {
+        const rest = list.slice(idx + 1);
+        pendingConfirm = {
+          title: tpl(a.confirmTitle || 'Confirm Action', ctx) || 'Confirm Action',
+          message: tpl(a.confirmMessage || 'Are you sure you want to continue?', ctx) || 'Are you sure you want to continue?',
+          okLabel: tpl(a.confirmOkLabel || 'Confirm', ctx) || 'Confirm',
+          cancelLabel: tpl(a.confirmCancelLabel || 'Cancel', ctx) || 'Cancel',
+          onConfirm: () => {
+            pendingConfirm = null;
+            const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+            runActions(rest, activeSc, ctx, (depth || 0) + 1);
+            render();
+          },
+          onCancel: () => {
+            pendingConfirm = null;
+            if (a.cancelEventName) {
+              const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+              fireEvents(activeSc, 'on_custom_event', { eventName: a.cancelEventName }, ctx, (depth || 0) + 1);
+            }
+            render();
+          }
+        };
+        return;
+      }
       const applyActionLimits = (val, minV, maxV, defaultFloorZero) => {
         if (!Number.isFinite(val)) return 0;
         const hasMin = typeof minV === 'number' && Number.isFinite(minV);
@@ -1431,6 +1484,14 @@ ${
         return r;
       };
       if (a.type === 'go_to_scene' && a.targetSceneId) { navigateToScene(a.targetSceneId); }
+      if (a.type === 'go_back_scene') {
+        const curIdx = typeof state.sceneHistoryIndex === 'number' ? state.sceneHistoryIndex : ((state.sceneHistory || []).length - 1);
+        if (Array.isArray(state.sceneHistory) && curIdx > 0) {
+          navigateToScene('__prev_scene__');
+        } else if (a.fallbackSceneId && PROJECT.scenes.some(s => s.id === a.fallbackSceneId)) {
+          navigateToScene(a.fallbackSceneId);
+        }
+      }
       if (a.type === 'set_value' && a.targetPath) {
         let resolvedVal = a.valueExpr === '@clickedItem' ? ctx.clickedItem : tpl(a.valueExpr, ctx);
         if (typeof resolvedVal === 'string' && resolvedVal.trim() !== '' && Number.isFinite(Number(resolvedVal))) {
@@ -1499,6 +1560,78 @@ ${
         if (sf && Array.isArray(arr) && arr.length > 1) {
           state.data.arrays[a.arrayName] = sortRecordsList(arr, sf, a.sortDirection === 'desc' ? 'desc' : 'asc');
         }
+      }
+      if (a.type === 'shuffle_array' && a.arrayName) {
+        const arr = state.data.arrays[a.arrayName];
+        if (Array.isArray(arr) && arr.length > 1) {
+          const copy = arr.slice();
+          for (let i = copy.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = copy[i]; copy[i] = copy[j]; copy[j] = tmp;
+          }
+          state.data.arrays[a.arrayName] = copy;
+        }
+      }
+      if (a.type === 'clear_array' && a.arrayName) {
+        state.data.arrays[a.arrayName] = [];
+      }
+      if (a.type === 'pick_random_from_array' && a.arrayName) {
+        const arr = state.data.arrays[a.arrayName];
+        if (Array.isArray(arr) && arr.length > 0) {
+          const mf = String(a.matchField || '').trim();
+          const mv = mf ? String(tpl(a.matchValueExpr || '', ctx) || '').trim() : '';
+          let pool = arr.slice();
+          if (mf && mv !== '') {
+            pool = pool.filter(r => r && String(r[mf] == null ? '' : r[mf]).trim() === mv);
+          }
+          const exName = String(a.excludeArrayName || (a.preventDuplicates ? a.targetArrayName : '') || '').trim().replace(/^arrays\\./, '');
+          if (exName && Array.isArray(state.data.arrays[exName])) {
+            const exIds = new Set(state.data.arrays[exName].map(r => r && r.id != null ? String(r.id) : '').filter(Boolean));
+            if (exIds.size > 0) pool = pool.filter(r => !r || !exIds.has(String(r.id == null ? '' : r.id)));
+          }
+          if (pool.length > 0) {
+            const picked = pool[Math.floor(Math.random() * pool.length)];
+            if (a.targetPath) {
+              const fld = String(a.itemField || '').trim();
+              const val = fld ? (picked[fld] ?? '') : (picked.name ?? picked.id ?? '');
+              setPath(a.targetPath, val);
+            }
+            const tgtArr = String(a.targetArrayName || '').trim().replace(/^arrays\\./, '');
+            if (tgtArr) {
+              const dest = state.data.arrays[tgtArr] || (state.data.arrays[tgtArr] = []);
+              if (!a.preventDuplicates || !dest.some(x => String(x.id) === String(picked.id))) {
+                dest.push(JSON.parse(JSON.stringify(picked)));
+              }
+            }
+          }
+        }
+      }
+      if (a.type === 'compute_array_stat' && a.arrayName && a.targetPath) {
+        const arr = Array.isArray(state.data.arrays[a.arrayName]) ? state.data.arrays[a.arrayName] : [];
+        const mf = String(a.matchField || '').trim();
+        const mv = mf ? String(tpl(a.matchValueExpr || '', ctx) || '').trim() : '';
+        const filtered = (mf && mv !== '')
+          ? arr.filter(r => r && String(r[mf] == null ? '' : r[mf]).trim() === mv)
+          : arr;
+        const op = a.statOp || 'sum';
+        let statVal = 0;
+        if (op === 'count') {
+          statVal = filtered.length;
+        } else {
+          const fld = String(a.itemField || '').trim();
+          const nums = filtered.map(r => {
+            const raw = fld && r ? r[fld] : undefined;
+            const n = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/,/g, '').trim());
+            return Number.isFinite(n) ? n : NaN;
+          }).filter(n => Number.isFinite(n));
+          if (nums.length > 0) {
+            if (op === 'sum') statVal = Math.round(nums.reduce((s, n) => s + n, 0) * 100) / 100;
+            else if (op === 'avg') statVal = Math.round((nums.reduce((s, n) => s + n, 0) / nums.length) * 100) / 100;
+            else if (op === 'min') statVal = Math.min.apply(null, nums);
+            else if (op === 'max') statVal = Math.max.apply(null, nums);
+          }
+        }
+        setPath(a.targetPath, statVal);
       }
       if (a.type === 'merge_arrays') {
         const tgt = String(a.targetArrayName || a.arrayName || '').trim().replace(/^arrays\\./, '');
@@ -2294,6 +2427,7 @@ ${
     _hboxSuppressAutoMl = false;
     const p = Object.assign({}, w.props, state.widgetOverrides[w.id] || {});
     if (p.visible === false) return '';
+    if (!isRespVisible(p.responsiveVisibility)) return '';
     if (p.visibleCondition && (p.visibleCondition.leftPath || isViewportCondOp(p.visibleCondition.operator)) && !evalSingleCond(p.visibleCondition, {})) return '';
     const isCont = isContainerType(w.type);
     const effTw = p.textWrap || inheritedTw || '';
@@ -2669,6 +2803,35 @@ ${
       const v = bp ? resolvePath(bp) : (localInputs[w.id] === 'true');
       const chk = v === true || v === 'true' || v === 1;
       return '<label'+twAttr+' style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;min-width:0;max-width:100%;'+cs+'"><input type="checkbox" style="flex-shrink:0;" data-bind-bool="'+esc(bp)+'" data-input-widget="'+w.id+'"'+(chk?' checked':'')+' /> <span style="min-width:0;'+twCss+'">'+esc(p.fieldLabel||w.name)+'</span></label>';
+    }
+    if (w.type === 'toggle_switch') {
+      const bp = normBindPath(p.bindPath);
+      const v = bp ? resolvePath(bp) : (localInputs[w.id] === 'true');
+      const chk = v === true || v === 'true' || v === 1;
+      const activeCol = (p.toggleActiveColor && String(p.toggleActiveColor).trim()) || THEME.accentColor;
+      const onLbl = tpl(p.toggleOnLabel || 'ON');
+      const offLbl = tpl(p.toggleOffLabel || 'OFF');
+      const fldLbl = tpl(p.fieldLabel || w.name);
+      return '<div data-testid="runtime-toggle-switch-wrap"'+twAttr+' class="'+anim+'" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0;min-width:0;max-width:100%;'+cs+'">'+
+        '<span style="font-size:14px;font-weight:500;min-width:0;'+twCss+'">'+esc(fldLbl)+'</span>'+
+        '<button type="button" role="switch" aria-checked="'+(chk?'true':'false')+'" aria-label="'+esc(fldLbl)+'" data-testid="runtime-toggle-switch" data-toggle-switch-widget="'+w.id+'" data-toggle-bind="'+esc(bp)+'"'+pfAttr+' style="display:inline-flex;align-items:center;gap:8px;background:transparent;border:none;padding:0;cursor:pointer;color:inherit;flex-shrink:0;">'+
+          '<span style="font-size:12px;font-weight:600;opacity:0.8;min-width:24px;text-align:right;">'+esc(chk?onLbl:offLbl)+'</span>'+
+          '<span style="position:relative;display:inline-flex;width:44px;height:24px;align-items:center;border-radius:9999px;padding:2px;transition:background-color 0.2s;background:'+(chk?esc(activeCol):'color-mix(in srgb,var(--sc-text,#64748b) 22%,transparent)')+';">'+
+            '<span style="display:inline-block;width:20px;height:20px;border-radius:9999px;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.22);transition:transform 0.2s;transform:translateX('+(chk?'20px':'0px')+');"></span>'+
+          '</span>'+
+        '</button></div>';
+    }
+    if (w.type === 'status_badge') {
+      const rawVal = tpl(p.valueExpr || p.text || '').trim();
+      const prefixTxt = p.badgePrefix ? tpl(p.badgePrefix) : '';
+      const pres = resolveStatusBadge(rawVal, p.badgeRules, p.badgeDefaultColor || THEME.accentColor);
+      const sizeCss = p.badgeSize === 'sm' ? 'padding:3px 10px;font-size:11px;' : p.badgeSize === 'lg' ? 'padding:7px 16px;font-size:14px;' : 'padding:5px 12px;font-size:12px;';
+      const radCss = p.badgeShape === 'square' ? 'border-radius:3px;' : p.badgeShape === 'rounded' ? 'border-radius:8px;' : 'border-radius:9999px;';
+      const justCss = p.align === 'center' ? 'center' : p.align === 'end' ? 'flex-end' : 'flex-start';
+      return '<div class="'+anim+'" style="display:flex;justify-content:'+justCss+';max-width:100%;'+cs+'">'+
+        '<span data-testid="runtime-status-badge" data-widget-id="'+w.id+'" data-badge-value="'+esc(rawVal)+'" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;line-height:1;'+sizeCss+radCss+'background:'+esc(pres.bgColor)+';color:'+esc(pres.textColor)+';">'+
+        (prefixTxt ? '<span style="opacity:0.85;">'+esc(prefixTxt)+'</span>' : '')+
+        '<span>'+esc(pres.displayLabel || '—')+'</span></span></div>';
     }
     if (w.type === 'radio_group') {
       const bp = normBindPath(p.bindPath);
@@ -3240,12 +3403,18 @@ ${
       const tblThumbRad = p.rounded === 'none' ? '0px' : p.rounded === 'xl' ? '16px' : p.rounded === 'full' ? '9999px' : '8px';
       const tblThumbPos = tblThumbOrient === 'portrait' ? 'center top' : 'center center';
       const tdWrapCss = twCss ? ((effTw === 'nowrap' ? 'max-width:220px;' : 'max-width:240px;vertical-align:top;') + twCss) : '';
+      const curSceneObj = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+      const hasTableRowEv = ((curSceneObj && curSceneObj.events) || []).concat(PROJECT.globalEvents || []).some(ev => ev.enabled && ev.trigger && ev.trigger.type === 'on_item_click' && (ev.trigger.widgetId === w.id || (w.prefabInstanceId && ev.trigger.widgetId === w.prefabInstanceId)));
+      const rowClickable = Boolean(p.clickNavigateSceneId || p.clickSaveToVariable || hasTableRowEv);
       const tblHtml = '<div class="sc-table-wrap'+anim+'" data-testid="runtime-data-table"'+twAttr+' style="background:'+(p.bgColor||THEME.surfaceColor)+';color:'+(p.textColor||THEME.textColor)+';border-radius:'+THEME_RADIUS+';'+cs+'"><table><thead><tr>'+(p.showRankColumn?'<th class="sc-table-rank">Rank</th>':'')+cols.map(c=>'<th class="'+((c.format==='money'||c.format==='number'||c.align==='right')?'sc-table-num':'sc-table-text')+'" style="text-align:'+(c.align==='right'?'right':'left')+';">'+esc(String(c.label||'').includes('{{')?tpl(c.label):c.label)+'</th>').join('')+'</tr></thead><tbody>'+
         (visibleRows.length === 0
           ? '<tr><td colspan="'+(cols.length+(p.showRankColumn?1:0))+'" style="text-align:center;opacity:0.65;padding:16px;">No entries available.</td></tr>'
           : visibleRows.map((r,i) => {
               const thumbSrc = tblThumbKey ? getItemImg(r, p, false) : '';
-              return '<tr>'+(p.showRankColumn?'<td class="sc-table-rank">#'+(rankOffset+i+1)+'</td>':'')+cols.map((c, ci)=>{
+              const rowAttr = rowClickable
+                ? (' data-testid="runtime-table-row" data-clickable="true" role="button" tabindex="0" style="cursor:pointer;" data-list-widget="'+w.id+'" data-item-id="'+esc(r.id ?? (rankOffset+i))+'" data-item-idx="'+(rankOffset+i)+'"'+pfAttr)
+                : ' data-testid="runtime-table-row" data-clickable="false"';
+              return '<tr'+rowAttr+'>'+(p.showRankColumn?'<td class="sc-table-rank">#'+(rankOffset+i+1)+'</td>':'')+cols.map((c, ci)=>{
                 const resolvedColKey = resolveSortField(c.key) || c.key;
                 const cellVal = resolveTableCell(r, resolvedColKey, effectiveTableSortKey);
                 const disp = formatTableCell(cellVal, c.format);
@@ -3867,6 +4036,7 @@ ${
       for (const w of (ws || [])) {
         const wp = Object.assign({}, w.props || {}, state.widgetOverrides[w.id] || {});
         if (wp.visible === false) continue;
+        if (!isRespVisible(wp.responsiveVisibility)) continue;
         if (wp.visibleCondition && (wp.visibleCondition.leftPath || isViewportCondOp(wp.visibleCondition.operator)) && !evalSingleCond(wp.visibleCondition, {})) continue;
         const nextTw = wp.textWrap || inheritedTw || '';
         if (!insideOverlay && w.type === 'image' && wp.imageScreenMode && wp.imageScreenMode !== 'default' && wp.imageAsUnderlay !== false) {
@@ -3965,7 +4135,17 @@ ${
         })() +
         '</div></div></div>'
       : '';
-    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml;
+    const confirmModalHtml = pendingConfirm
+      ? '<div class="modal-backdrop" role="dialog" aria-modal="true" data-testid="runtime-confirm-dialog" style="z-index:10020;align-items:center;">' +
+        '<div class="modal-card sc-anim-pop" style="max-width:380px;padding:24px;text-align:center;gap:14px;display:flex;flex-direction:column;" onclick="event.stopPropagation()">' +
+        '<div style="font-size:18px;font-weight:700;">' + esc(pendingConfirm.title) + '</div>' +
+        '<div style="font-size:13px;opacity:0.85;line-height:1.55;white-space:pre-wrap;">' + esc(pendingConfirm.message) + '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px;">' +
+        '<button type="button" class="btn btn-secondary" data-testid="runtime-confirm-cancel" data-confirm-cancel="1" style="width:100%;justify-content:center;border-radius:'+THEME_RADIUS+';">' + esc(pendingConfirm.cancelLabel) + '</button>' +
+        '<button type="button" class="btn btn-primary" data-testid="runtime-confirm-ok" data-confirm-ok="1" style="width:100%;justify-content:center;border-radius:'+THEME_RADIUS+';background:'+THEME.accentColor+';color:'+ACCENT_INK+';">' + esc(pendingConfirm.okLabel) + '</button>' +
+        '</div></div></div>'
+      : '';
+    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml + confirmModalHtml;
     if (modalLayer) {
       modalLayer.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
       modalLayer.style.setProperty('--sc-accent', THEME.accentColor);
@@ -3991,6 +4171,40 @@ ${
     if (!state.settings.reducedMotion && (activeWeather !== 'none' || particles.length > 0)) ensureParticleLoop();
     scheduleDialogueAutoAdvance(widgets);
 
+    qAll('[data-confirm-ok]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const cb = pendingConfirm && pendingConfirm.onConfirm;
+        if (cb) cb();
+        else { pendingConfirm = null; render(); }
+      });
+    });
+    qAll('[data-confirm-cancel]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const cb = pendingConfirm && pendingConfirm.onCancel;
+        if (cb) cb();
+        else { pendingConfirm = null; render(); }
+      });
+    });
+    qAll('[data-toggle-switch-widget]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wid = el.getAttribute('data-toggle-switch-widget');
+        const bp = normBindPath(el.getAttribute('data-toggle-bind'));
+        const pfid = el.getAttribute('data-prefab-instance-id') || undefined;
+        const cur = bp ? resolvePath(bp) : (localInputs[wid] === 'true');
+        const nextBool = !(cur === true || cur === 'true' || cur === 1);
+        if (bp) setPath(bp, nextBool);
+        else if (wid) localInputs[wid] = String(nextBool);
+        playSfxTrack(null, 'sfx_click');
+        if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
+        if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid, prefabInstanceId: pfid }, { inputValue: nextBool });
+        render();
+      });
+    });
     qAll('[data-click-widget]').forEach(el => {
       el.addEventListener('click', (e) => {
         if (el.disabled) return;
@@ -4000,16 +4214,43 @@ ${
         const wid = el.getAttribute('data-click-widget');
         const pfid = el.getAttribute('data-prefab-instance-id') || undefined;
         const cdSec = Number(el.getAttribute('data-cooldown-sec') || '0');
-        if (cdSec > 0) {
-          window.__scCooldowns = window.__scCooldowns || {};
-          window.__scCooldowns[wid] = Date.now() + Math.round(cdSec * 1000);
-          setTimeout(() => render(), Math.round(cdSec * 1000) + 40);
+        const findClickedWidget = (ws) => {
+          for (const it of (ws || [])) {
+            if (it.id === wid) return it;
+            if (it.children && it.children.length) {
+              const found = findClickedWidget(it.children);
+              if (found) return found;
+            }
+          }
+          return null;
+        };
+        const clickedW = findClickedWidget(widgets);
+        const clickedProps = clickedW ? Object.assign({}, clickedW.props || {}, state.widgetOverrides[wid] || {}) : null;
+        const runClickNow = () => {
+          if (cdSec > 0) {
+            window.__scCooldowns = window.__scCooldowns || {};
+            window.__scCooldowns[wid] = Date.now() + Math.round(cdSec * 1000);
+            setTimeout(() => render(), Math.round(cdSec * 1000) + 40);
+          }
+          const hasClickRule = (scene.events || []).concat(PROJECT.globalEvents || []).some(ev => ev.enabled && ev.trigger.type === 'on_widget_click' && (ev.trigger.widgetId === wid || (pfid && ev.trigger.widgetId === pfid)));
+          if (el.tagName === 'BUTTON' || hasClickRule) playSfxTrack(null, 'sfx_click');
+          if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
+          fireEvents(scene, 'on_widget_click', { widgetId: wid, prefabInstanceId: pfid }, {});
+          render();
+        };
+        if (clickedW && clickedW.type === 'button' && clickedProps && clickedProps.confirmEnabled) {
+          pendingConfirm = {
+            title: tpl(clickedProps.confirmTitle || 'Confirm Action') || 'Confirm Action',
+            message: tpl(clickedProps.confirmMessage || 'Are you sure you want to continue?') || 'Are you sure you want to continue?',
+            okLabel: tpl(clickedProps.confirmOkLabel || 'Confirm') || 'Confirm',
+            cancelLabel: tpl(clickedProps.confirmCancelLabel || 'Cancel') || 'Cancel',
+            onConfirm: () => { pendingConfirm = null; runClickNow(); },
+            onCancel: () => { pendingConfirm = null; render(); }
+          };
+          render();
+          return;
         }
-        const hasClickRule = (scene.events || []).concat(PROJECT.globalEvents || []).some(ev => ev.enabled && ev.trigger.type === 'on_widget_click' && (ev.trigger.widgetId === wid || (pfid && ev.trigger.widgetId === pfid)));
-        if (el.tagName === 'BUTTON' || hasClickRule) playSfxTrack(null, 'sfx_click');
-        if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
-        fireEvents(scene, 'on_widget_click', { widgetId: wid, prefabInstanceId: pfid }, {});
-        render();
+        runClickNow();
       });
     });
     qAll('[data-choice-widget]').forEach(el => {
@@ -4185,7 +4426,7 @@ ${
       });
     });
     qAll('[data-list-widget]').forEach(el => {
-      el.addEventListener('click', () => {
+      const triggerItemActivate = () => {
         const wid = el.getAttribute('data-list-widget');
         const iid = el.getAttribute('data-item-id');
         const iidx = Number(el.getAttribute('data-item-idx'));
@@ -4197,7 +4438,14 @@ ${
         const rawArr = (Array.isArray(wp.extraDataSources) && wp.extraDataSources.length > 0)
           ? resolveMultiArray(wp.dataSource, wp.extraDataSources, false)
           : (resolvePath(wp.dataSource) || []);
-        const filteredArr = filterListItems(rawArr, wp);
+        let filteredArr = w.type === 'data_table'
+          ? filterListItems(rawArr, Object.assign({}, wp, { sortByKey: undefined, maxItems: undefined }), w.id)
+          : filterListItems(rawArr, wp, w.id);
+        if (w.type === 'data_table') {
+          const sk = resolveSortField(wp.sortByKey);
+          if (sk) filteredArr = sortRecordsList(filteredArr, sk, resolveSortDir(wp.sortDirection, wp.sortByKey, 'data_table'));
+          if (wp.maxItems && Number(wp.maxItems) > 0) filteredArr = filteredArr.slice(0, Math.floor(Number(wp.maxItems)));
+        }
         const item = (Number.isFinite(iidx) && filteredArr[iidx])
           ? filteredArr[iidx]
           : (filteredArr.find((x, i) => String(x.id ?? i) === iid) || rawArr.find((x, i) => String(x.id ?? i) === iid));
@@ -4216,7 +4464,16 @@ ${
           }
           render();
         }
-      });
+      };
+      el.addEventListener('click', triggerItemActivate);
+      if (el.tagName === 'TR') {
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerItemActivate();
+          }
+        });
+      }
     });
     qAll('[data-save-slot]').forEach(el => el.addEventListener('click', () => { saveSlot(Number(el.getAttribute('data-save-slot'))); render(); }));
     qAll('[data-load-slot]').forEach(el => el.addEventListener('click', () => {

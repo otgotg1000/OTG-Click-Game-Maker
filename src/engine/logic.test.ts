@@ -11,12 +11,14 @@ import {
   assignArrayRowToFolder,
   BUILT_IN_FONTS,
   buildSplitBannerEyebrow,
+  buildStudioQuickFindItems,
   calculateAgeFromDob,
   calculateOfflineProgress,
   captureArrayFieldGroupSnapshot,
   CARD_LAYOUT_STYLE_OPTIONS,
   clampHotspotRect,
   coerceWidgetPropOverride,
+  computeArrayAggregateStat,
   computeAutoFitFontSize,
   computeDialogueGraph,
   computeVerticalPosterTypography,
@@ -40,6 +42,7 @@ import {
   extractMonthDay,
   extractRowDetailItems,
   filterDataListItems,
+  filterStudioQuickFindItems,
   findBirthdayItemsInArray,
   formatDateAsDdMmYyyy,
   formatElapsedAwayDuration,
@@ -80,6 +83,7 @@ import {
   isValidCardLayoutPreset,
   toHtmlDateInputValue,
   isWidgetDisabled,
+  isWidgetVisibleForViewport,
   moveItemInList,
   navigateToSceneInState,
   normalizeBindPath,
@@ -87,6 +91,7 @@ import {
   normalizeScrollBoxMaxWidth,
   parseItemDetailFields,
   pickDefaultGroupByField,
+  pickRandomRecordFromArray,
   renameArrayRowFolder,
   renameFieldInArrayRecords,
   renameProjectArray,
@@ -106,10 +111,12 @@ import {
   resolveEffectiveMobileUiZoom,
   resolveHboxChildAlign,
   resolveSpacerConfig,
+  resolveStatusBadgePresentation,
   SCENE_NAV_NEXT,
   SCENE_NAV_PREV,
   SCROLL_BOX_MAX_HEIGHT_MAX,
   SCROLL_BOX_MAX_WIDTH_MAX,
+  shuffleArrayCopy,
   sortArrayRecordFields,
   sortObjectKeys,
   updateMatchingArrayRecords,
@@ -6647,13 +6654,11 @@ test('v2.68: No same-scene re-animation on Radio/Collapsible, Portrait screen re
 });
 
 test('v2.69: Primary equals filter stays strict (0 items) when dynamic variable is unset even with Built-In Search Bar enabled', () => {
-  // 1. Version bump & bilingual changelog
-  assert.equal(ENGINE_VERSION, '2.69.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.69.0');
-  assert.ok(latestEn[0].title.includes('Strict Primary Filter'));
-  assert.ok((latestId[0].titleId ?? '').includes('Filter Utama Data List'));
+  // 1. Bilingual changelog entry for v2.69
+  const v269Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.69.0');
+  assert.ok(v269Entry);
+  assert.ok(v269Entry.title.includes('Strict Primary Filter'));
+  assert.ok((v269Entry.titleId ?? '').includes('Filter Utama Data List'));
 
   // 2. Direct playback of child member scene (selectedGroupId empty/unset) returns 0 items,
   //    both with empty search query AND with an inline search query typed
@@ -6755,5 +6760,216 @@ test('v2.69: Primary equals filter stays strict (0 items) when dynamic variable 
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.70: Go Back Scene, Confirm Dialogs, Advanced Array Actions, Responsive Visibility, Toggle Switch, Status Badge & Studio Quick Find', () => {
+  // 1. Version bump & bilingual changelog
+  assert.equal(ENGINE_VERSION, '2.70.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.70.0');
+  assert.ok(latestEn[0].title.includes('Go Back Scene'));
+  assert.ok((latestId[0].titleId ?? '').includes('Kembali ke Scene Sebelumnya'));
+
+  const project = createDefaultProject();
+  project.data.arrays.gachaPool = [
+    { id: 'c1', name: 'Sora', rarity: 'SSR', power: 95 },
+    { id: 'c2', name: 'Mika', rarity: 'SR', power: 70 },
+    { id: 'c3', name: 'Hana', rarity: 'SSR', power: 85 },
+  ];
+  project.data.arrays.ownedCards = [{ id: 'c1', name: 'Sora', rarity: 'SSR', power: 95 }];
+  project.data.variables.pickedName = '';
+  project.data.variables.totalPower = 0;
+  project.data.variables.avgSsrPower = 0;
+  project.data.variables.maxPower = 0;
+  project.data.variables.minPower = 0;
+  project.data.variables.ssrCount = 0;
+  project.data.variables.confirmedFlag = 0;
+
+  let state = createInitialRuntimeState(project);
+  const firstSceneId = project.scenes[0].id;
+  const secondSceneId = project.scenes[1]?.id ?? firstSceneId;
+
+  // 2. go_back_scene: fallback when no history exists, then history pop after navigating
+  if (secondSceneId !== firstSceneId) {
+    const fallbackRes = executeEventActions(
+      [{ id: 'a_fb', type: 'go_back_scene', fallbackSceneId: secondSceneId }],
+      state,
+      project,
+      [],
+    );
+    assert.equal(fallbackRes.nextState.currentSceneId, secondSceneId);
+
+    const backRes = executeEventActions(
+      [{ id: 'a_bk', type: 'go_back_scene', fallbackSceneId: secondSceneId }],
+      fallbackRes.nextState,
+      project,
+      [],
+    );
+    assert.equal(backRes.nextState.currentSceneId, firstSceneId);
+  }
+
+  // 3. confirm_dialog pauses remaining actions until confirmed
+  const confirmRes = executeEventActions(
+    [
+      {
+        id: 'a_cf',
+        type: 'confirm_dialog',
+        confirmTitle: 'Reset Progress?',
+        confirmMessage: 'This will set flag to 1.',
+        confirmOkLabel: 'Yes',
+        confirmCancelLabel: 'No',
+      },
+      { id: 'a_after', type: 'set_value', targetPath: 'variables.confirmedFlag', valueExpr: '1' },
+    ],
+    state,
+    project,
+    [],
+  );
+  assert.equal(confirmRes.nextState.data.variables.confirmedFlag, 0);
+  assert.ok(confirmRes.pendingConfirm);
+  assert.equal(confirmRes.pendingConfirm.title, 'Reset Progress?');
+  assert.equal(confirmRes.pendingConfirm.remainingActions.length, 1);
+
+  const afterConfirmRes = executeEventActions(
+    confirmRes.pendingConfirm.remainingActions,
+    confirmRes.nextState,
+    project,
+    [],
+    confirmRes.pendingConfirm.ctx,
+  );
+  assert.equal(Number(afterConfirmRes.nextState.data.variables.confirmedFlag), 1);
+
+  // 4. pick_random_from_array with filter + duplicate exclusion against ownedCards
+  const pickRes = executeEventActions(
+    [
+      {
+        id: 'a_pick',
+        type: 'pick_random_from_array',
+        arrayName: 'gachaPool',
+        matchField: 'rarity',
+        matchValueExpr: 'SSR',
+        excludeArrayName: 'ownedCards',
+        preventDuplicates: true,
+        itemField: 'name',
+        targetPath: 'variables.pickedName',
+        targetArrayName: 'ownedCards',
+      },
+    ],
+    state,
+    project,
+    [],
+    {},
+    0,
+    () => 0,
+  );
+  // Only c3 (Hana) is SSR and not already in ownedCards
+  assert.equal(pickRes.nextState.data.variables.pickedName, 'Hana');
+  assert.equal(pickRes.nextState.data.arrays.ownedCards.length, 2);
+  assert.equal(pickRes.nextState.data.arrays.ownedCards[1].id, 'c3');
+
+  // Direct pure helper check
+  const directPicked = pickRandomRecordFromArray(
+    project.data.arrays.gachaPool,
+    { matchField: 'rarity', matchValue: 'SR', rng: () => 0 },
+  );
+  assert.equal(directPicked?.name, 'Mika');
+
+  // 5. compute_array_stat (sum, avg, min, max, count) with and without filter
+  const statRes = executeEventActions(
+    [
+      { id: 's1', type: 'compute_array_stat', arrayName: 'gachaPool', statOp: 'sum', itemField: 'power', targetPath: 'variables.totalPower' },
+      { id: 's2', type: 'compute_array_stat', arrayName: 'gachaPool', statOp: 'avg', itemField: 'power', matchField: 'rarity', matchValueExpr: 'SSR', targetPath: 'variables.avgSsrPower' },
+      { id: 's3', type: 'compute_array_stat', arrayName: 'gachaPool', statOp: 'max', itemField: 'power', targetPath: 'variables.maxPower' },
+      { id: 's4', type: 'compute_array_stat', arrayName: 'gachaPool', statOp: 'min', itemField: 'power', targetPath: 'variables.minPower' },
+      { id: 's5', type: 'compute_array_stat', arrayName: 'gachaPool', statOp: 'count', matchField: 'rarity', matchValueExpr: 'SSR', targetPath: 'variables.ssrCount' },
+    ],
+    state,
+    project,
+    [],
+  );
+  assert.equal(statRes.nextState.data.variables.totalPower, 250);
+  assert.equal(statRes.nextState.data.variables.avgSsrPower, 90);
+  assert.equal(statRes.nextState.data.variables.maxPower, 95);
+  assert.equal(statRes.nextState.data.variables.minPower, 70);
+  assert.equal(statRes.nextState.data.variables.ssrCount, 2);
+  assert.equal(computeArrayAggregateStat(project.data.arrays.gachaPool, 'sum', 'power'), 250);
+
+  // 6. shuffle_array & clear_array
+  const shuffledPure = shuffleArrayCopy(project.data.arrays.gachaPool, () => 0);
+  assert.equal(shuffledPure.length, 3);
+  assert.notEqual(shuffledPure[0].id, project.data.arrays.gachaPool[0].id);
+
+  const shuffleClearRes = executeEventActions(
+    [
+      { id: 'sh1', type: 'shuffle_array', arrayName: 'gachaPool' },
+      { id: 'cl1', type: 'clear_array', arrayName: 'ownedCards' },
+    ],
+    state,
+    project,
+    [],
+    {},
+    0,
+    () => 0,
+  );
+  assert.equal(shuffleClearRes.nextState.data.arrays.gachaPool.length, 3);
+  assert.equal(shuffleClearRes.nextState.data.arrays.ownedCards.length, 0);
+
+  // 7. Quick Responsive Visibility helper
+  assert.equal(isWidgetVisibleForViewport(undefined, 'desktop_landscape'), true);
+  assert.equal(isWidgetVisibleForViewport('all', 'mobile_portrait'), true);
+  assert.equal(isWidgetVisibleForViewport('desktop_only', 'desktop_landscape'), true);
+  assert.equal(isWidgetVisibleForViewport('desktop_only', 'mobile_portrait'), false);
+  assert.equal(isWidgetVisibleForViewport('mobile_only', 'mobile_portrait'), true);
+  assert.equal(isWidgetVisibleForViewport('mobile_only', 'desktop_landscape'), false);
+
+  // 8. Status Badge dynamic color & label helper
+  const rules = [
+    { id: 'r1', match: 'Active', bgColor: '#16a34a', label: 'Online Now' },
+    { id: 'r2', match: 'Locked', bgColor: '#dc2626' },
+  ];
+  const activeBadge = resolveStatusBadgePresentation(
+    { valueExpr: 'active', badgeRules: rules, badgeDefaultColor: '#2563eb' },
+    state,
+    project,
+    '#2563eb',
+  );
+  assert.equal(activeBadge.bgColor, '#16a34a');
+  assert.equal(activeBadge.text, 'Online Now');
+  const fallbackBadge = resolveStatusBadgePresentation(
+    { valueExpr: 'Unknown', badgeRules: rules, badgeDefaultColor: '#2563eb' },
+    state,
+    project,
+    '#2563eb',
+  );
+  assert.equal(fallbackBadge.bgColor, '#2563eb');
+  assert.equal(fallbackBadge.text, 'Unknown');
+
+  // 9. Studio Quick Find indexer & multi-term filter
+  const qfItems = buildStudioQuickFindItems(project);
+  assert.ok(qfItems.some((it) => it.kind === 'scene'));
+  assert.ok(qfItems.some((it) => it.kind === 'widget'));
+  assert.ok(qfItems.some((it) => it.kind === 'array' && it.title.includes('gachaPool')));
+  const filteredQf = filterStudioQuickFindItems(qfItems, 'gachaPool');
+  assert.ok(filteredQf.length >= 1);
+  assert.equal(filteredQf[0].kind, 'array');
+
+  // 10. Standalone HTML5 export parity & zero JS syntax errors
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes('function isRespVisible(mode)'));
+  assert.ok(html.includes('function resolveStatusBadge(rawVal, rules, fallbackColor)'));
+  assert.ok(html.includes("if (a.type === 'confirm_dialog')"));
+  assert.ok(html.includes("if (a.type === 'go_back_scene')"));
+  assert.ok(html.includes("if (a.type === 'pick_random_from_array'"));
+  assert.ok(html.includes("if (a.type === 'compute_array_stat'"));
+  assert.ok(html.includes("if (a.type === 'shuffle_array'"));
+  assert.ok(html.includes("if (a.type === 'clear_array'"));
+  assert.ok(html.includes("if (w.type === 'toggle_switch')"));
+  assert.ok(html.includes("if (w.type === 'status_badge')"));
+  assert.ok(html.includes('data-testid="runtime-confirm-dialog"'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 
 

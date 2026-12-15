@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Play } from 'lucide-react';
+import { Play, Search } from 'lucide-react';
 import { AudioManager } from './components/AudioManager';
 import { DataManager } from './components/DataManager';
 import { GameRuntime } from './components/GameRuntime';
@@ -375,6 +375,19 @@ export default function App() {
         </nav>
 
         <div className="shrink-0 flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="topbar-quick-find-btn"
+            aria-label="Quick Find (Ctrl+K)"
+            onClick={() => setQuickSearchOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Quick Find</span>
+            <kbd className="hidden md:inline-block px-1 py-0.5 text-[10px] font-mono rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-400">
+              Ctrl+K
+            </kbd>
+          </button>
           <PWAInstallButton />
           <button
             type="button"
