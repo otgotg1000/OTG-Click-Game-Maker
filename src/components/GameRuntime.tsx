@@ -49,6 +49,7 @@ import {
   buildImageDirectionalFadeCss,
   buildSplitBannerEyebrow,
   calculateOfflineProgress,
+  clampNumberStepperValue,
   computeVerticalPosterTypography,
   createInitialRuntimeState,
   DEFAULT_LOCALIZATION,
@@ -129,6 +130,7 @@ import {
   resolveSelectWidgetOptions,
   resolveSidebarLayoutConfig,
   resolveSidebarOpenState,
+  resolveStarRatingValue,
   resolveStatusBadgePresentation,
   resolveSpacerConfig,
   resolveStatCounterAlign,
@@ -2985,6 +2987,154 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               />
             </span>
           </button>
+        </div>
+      );
+    }
+
+    if (widget.type === 'number_stepper') {
+      const normPath = normalizeBindPath(p.bindPath);
+      const raw = normPath ? resolvePathValue(normPath, state, project) : localInputValues[widget.id];
+      const minVal = p.min !== undefined && Number.isFinite(Number(p.min)) ? Number(p.min) : undefined;
+      const maxVal = p.max !== undefined && Number.isFinite(Number(p.max)) ? Number(p.max) : undefined;
+      const stepVal = p.step !== undefined && Number.isFinite(Number(p.step)) && Number(p.step) > 0 ? Number(p.step) : 1;
+      const currentVal = Number.isFinite(Number(raw))
+        ? Number(raw)
+        : (minVal ?? 0);
+      const canDec = minVal === undefined || currentVal > minVal;
+      const canInc = maxVal === undefined || currentVal < maxVal;
+      const fieldText = resolveTemplateString(p.fieldLabel || widget.name, state, project);
+      const unitText = p.stepperUnit ? ` ${resolveTemplateString(p.stepperUnit, state, project)}` : '';
+      const applyStep = (deltaSteps: number) => {
+        const nextNum = clampNumberStepperValue(currentVal, deltaSteps, minVal, maxVal, stepVal);
+        if (nextNum === currentVal) return;
+        audioEngine.playSfx('click');
+        triggerHapticTap();
+        handleInputChange(widget, nextNum);
+      };
+      return (
+        <div
+          data-testid="runtime-number-stepper"
+          data-widget-id={widget.id}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          style={customStyle}
+          className={`flex items-center justify-between gap-3 py-1 min-w-0 max-w-full ${animClass}`}
+        >
+          <span className={`text-sm font-medium ${resolveTextWrapClass(effectiveTextWrap, 'min-w-0')}`}>
+            {fieldText}
+          </span>
+          <div
+            className="inline-flex items-center overflow-hidden rounded-lg border shrink-0"
+            style={{
+              borderColor: themeBorder,
+              backgroundColor: theme.surfaceColor,
+            }}
+          >
+            <button
+              type="button"
+              aria-label={`Decrease ${fieldText}`}
+              data-testid="runtime-stepper-dec"
+              disabled={!canDec}
+              onClick={() => applyStep(-1)}
+              className="px-3 py-1.5 text-sm font-bold transition-opacity hover:opacity-80 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              style={{ borderRight: `1px solid ${themeBorder}` }}
+            >
+              −
+            </button>
+            <span
+              data-testid="runtime-stepper-value"
+              className="min-w-[44px] px-3 py-1.5 text-center text-sm font-semibold tabular-nums"
+            >
+              {currentVal}
+              {unitText}
+            </span>
+            <button
+              type="button"
+              aria-label={`Increase ${fieldText}`}
+              data-testid="runtime-stepper-inc"
+              disabled={!canInc}
+              onClick={() => applyStep(1)}
+              className="px-3 py-1.5 text-sm font-bold transition-opacity hover:opacity-80 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              style={{ borderLeft: `1px solid ${themeBorder}` }}
+            >
+              +
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (widget.type === 'star_rating') {
+      const { value: ratingVal, max: maxStars } = resolveStarRatingValue(p, state, project);
+      const isInteractive = p.starInteractive !== false;
+      const starColor = p.starColor || '#f59e0b';
+      const starPx = p.starSize === 'sm' ? 16 : p.starSize === 'lg' ? 28 : 22;
+      const fieldText = resolveTemplateString(p.fieldLabel || widget.name, state, project);
+      return (
+        <div
+          data-testid="runtime-star-rating"
+          data-widget-id={widget.id}
+          data-rating-value={ratingVal}
+          data-text-wrap={effectiveTextWrap || 'default'}
+          style={customStyle}
+          className={`flex items-center justify-between gap-3 py-1 min-w-0 max-w-full ${animClass}`}
+        >
+          {fieldText && (
+            <span className={`text-sm font-medium ${resolveTextWrapClass(effectiveTextWrap, 'min-w-0')}`}>
+              {fieldText}
+            </span>
+          )}
+          <div className="inline-flex items-center gap-1 shrink-0" role={isInteractive ? 'radiogroup' : 'img'} aria-label={`${fieldText || 'Rating'}: ${ratingVal} out of ${maxStars}`}>
+            {Array.from({ length: maxStars }).map((_, idx) => {
+              const starNum = idx + 1;
+              const filled = starNum <= Math.round(ratingVal);
+              const starSvg = (
+                <svg
+                  width={starPx}
+                  height={starPx}
+                  viewBox="0 0 24 24"
+                  fill={filled ? starColor : 'none'}
+                  stroke={filled ? starColor : '#94a3b8'}
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+              );
+              if (!isInteractive) {
+                return (
+                  <span key={starNum} className="inline-flex items-center justify-center">
+                    {starSvg}
+                  </span>
+                );
+              }
+              return (
+                <button
+                  key={starNum}
+                  type="button"
+                  role="radio"
+                  aria-checked={starNum === Math.round(ratingVal)}
+                  aria-label={`Set ${fieldText || 'rating'} to ${starNum} of ${maxStars}`}
+                  data-testid={`runtime-star-btn-${starNum}`}
+                  onClick={() => {
+                    audioEngine.playSfx('click');
+                    triggerHapticTap();
+                    handleInputChange(widget, starNum);
+                  }}
+                  className="p-0.5 rounded transition-transform hover:scale-110 active:scale-95 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {starSvg}
+                </button>
+              );
+            })}
+            {p.starShowNumeric !== false && (
+              <span
+                data-testid="runtime-star-numeric"
+                className="ml-1.5 text-xs font-semibold tabular-nums opacity-80"
+              >
+                {ratingVal} / {maxStars}
+              </span>
+            )}
+          </div>
         </div>
       );
     }

@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.71.0';
-export const ENGINE_SHORT_VERSION = 'v2.71';
-export const ENGINE_RELEASE_SUMMARY = 'Array Exclusion Pool, Move Item Between Arrays & List/Dropdown Exclude Filter';
+export const ENGINE_VERSION = '2.72.0';
+export const ENGINE_SHORT_VERSION = 'v2.72';
+export const ENGINE_RELEASE_SUMMARY = 'Lookup/Reset/Clone Array, Repeat Event Loop, Array Empty Conditions, Number Stepper, Star Rating & Copy/Paste Style';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,26 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.72.0',
+    shortVersion: 'v2.72',
+    title: 'Lookup / Reset / Clone Array, Repeat Event N Times, Array Empty Conditions, Number Stepper, Star Rating & Copy/Paste Style',
+    titleId: 'Lookup / Reset / Clone Array, Repeat Event N Kali, Kondisi Array Kosong, Number Stepper, Star Rating & Salin/Tempel Gaya Widget',
+    highlights: [
+      'New Array Actions — Lookup Item, Reset Array & Clone Array: look up any record by ID/field to save a field or full record into a dictionary, restore any array back to its default rows, or deep-clone an entire roster into a fresh working pool.',
+      'New Action — Repeat Event N Times: loop any custom event N times (static or from a variable, safely capped at 100) with @repeatIndex (1..N) for instant 10× gacha pulls, batch simulations, and multi-draw mechanics.',
+      '3 New Array Condition Operators: check array length <=, array is empty (0 items), and array is NOT empty (> 0 items) across Event Sheets, widget visibility, disabled conditions, and achievements.',
+      '2 New Interactive Widgets — Number Stepper (- / +) & Star Rating: clean min/max/step quantity controls and interactive or read-only 1–10 star displays with full Playtest and HTML5 Export parity.',
+      'Copy & Paste Widget Style: one-click Copy Style / Paste Style buttons in the Scene Editor Inspector to transfer colors, fonts, borders, shadows, padding, and animations between widgets.',
+    ],
+    highlightsId: [
+      'Aksi Array Baru — Lookup Item, Reset Array & Clone Array: cari item berdasarkan ID/field lalu simpan nilainya atau seluruh record ke dictionary, reset array kembali ke data awal bawaan, atau kloning seluruh array ke array tujuan baru.',
+      'Aksi Baru — Repeat Event N Times: ulangi Custom Event sebanyak N kali (angka tetap atau dari variabel, batas aman 100) dengan token @repeatIndex (1..N) untuk gacha 10×, simulasi batch, dan undian beruntun.',
+      '3 Operator Kondisi Array Baru: cek jumlah array <=, array kosong (0 item), dan array tidak kosong (> 0 item) di Event Sheet, kondisi tampil/nonaktif widget, dan achievement.',
+      '2 Widget Interaktif Baru — Number Stepper (- / +) & Star Rating: kontrol jumlah minus/plus dengan batas min/max/step serta tampilan bintang 1–10 (interaktif maupun read-only) lengkap di Playtest dan Export HTML5.',
+      'Copy & Paste Gaya Widget: tombol satu klik Copy Style / Paste Style di Inspector Scene Editor untuk menyalin warna, font, border, bayangan, padding, dan animasi antar widget.',
+    ],
+  },
   {
     version: '2.71.0',
     shortVersion: 'v2.71',

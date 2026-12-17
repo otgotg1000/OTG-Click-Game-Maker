@@ -56,6 +56,7 @@ import {
   DEFAULT_EXPORT_POLISH,
   duplicateSceneWithNewIds,
   extractRowDetailItems,
+  extractWidgetStyleProps,
   formatDataTableCellValue,
   getArrayFieldKeys,
   getButtonHoverStyleVars,
@@ -167,6 +168,7 @@ import type {
   TextWrapMode,
   WidgetAnimationType,
   WidgetPrefab,
+  WidgetProps,
   WidgetStickyPosition,
 } from '../engine/types';
 import { WIDGET_CATALOG } from '../engine/widgetCatalog';
@@ -232,6 +234,10 @@ export function SceneEditor({
   const [collapsedOutlineIds, setCollapsedOutlineIds] = useState<Record<string, boolean>>({});
   const [widgetSearch, setWidgetSearch] = useState('');
   const [prefabToast, setPrefabToast] = useState<string>('');
+  const [copiedWidgetStyle, setCopiedWidgetStyle] = useState<{
+    sourceName: string;
+    style: Partial<WidgetProps>;
+  } | null>(null);
   const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; pos: 'before' | 'inside' | 'after' } | null>(null);
   const [confirmDeleteSceneId, setConfirmDeleteSceneId] = useState<string | null>(null);
@@ -480,37 +486,53 @@ export function SceneEditor({
     triggerOverride?:
       | 'on_widget_click'
       | 'on_item_click'
+      | 'on_input_change'
       | 'on_widget_hover'
       | 'on_hotspot_click'
       | 'on_choice_click'
       | 'on_countdown_end',
   ) => {
+    const isInputWidget =
+      widget.type === 'input' ||
+      widget.type === 'date_input' ||
+      widget.type === 'select' ||
+      widget.type === 'slider' ||
+      widget.type === 'checkbox' ||
+      widget.type === 'toggle_switch' ||
+      widget.type === 'number_stepper' ||
+      widget.type === 'star_rating' ||
+      widget.type === 'radio_group';
+
     const trigType =
       triggerOverride ??
-      (widget.type === 'data_list' || widget.type === 'item_grid'
+      (widget.type === 'data_list' || widget.type === 'item_grid' || widget.type === 'data_table'
         ? 'on_item_click'
-        : widget.type === 'choice_menu'
-          ? 'on_choice_click'
-          : widget.type === 'countdown_timer'
-            ? 'on_countdown_end'
-            : widget.type === 'image_map'
-              ? 'on_hotspot_click'
-              : 'on_widget_click');
+        : isInputWidget
+          ? 'on_input_change'
+          : widget.type === 'choice_menu'
+            ? 'on_choice_click'
+            : widget.type === 'countdown_timer'
+              ? 'on_countdown_end'
+              : widget.type === 'image_map'
+                ? 'on_hotspot_click'
+                : 'on_widget_click');
 
     const newEv: GameEvent = {
       id: `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       name:
         trigType === 'on_item_click'
           ? `When ${widget.name} Item Clicked`
-          : trigType === 'on_choice_click'
-            ? `When ${widget.name} Choice Clicked`
-            : trigType === 'on_countdown_end'
-              ? `When ${widget.name} Finishes`
-              : trigType === 'on_hotspot_click'
-                ? `When ${widget.name} Hotspot Clicked`
-                : trigType === 'on_widget_hover'
-                  ? `When Hovering ${widget.name}`
-                  : `When ${widget.name} Clicked`,
+          : trigType === 'on_input_change'
+            ? `When ${widget.name} Changes`
+            : trigType === 'on_choice_click'
+              ? `When ${widget.name} Choice Clicked`
+              : trigType === 'on_countdown_end'
+                ? `When ${widget.name} Finishes`
+                : trigType === 'on_hotspot_click'
+                  ? `When ${widget.name} Hotspot Clicked`
+                  : trigType === 'on_widget_hover'
+                    ? `When Hovering ${widget.name}`
+                    : `When ${widget.name} Clicked`,
       enabled: true,
       trigger: {
         type: trigType,
@@ -528,9 +550,11 @@ export function SceneEditor({
               ? 'Clicked hotspot: {{@hotspotLabel}}!'
               : trigType === 'on_choice_click'
                 ? 'Selected choice: {{@choiceLabel}}!'
-                : trigType === 'on_countdown_end'
-                  ? 'Countdown finished!'
-                  : `Triggered from ${widget.name}!`,
+                : trigType === 'on_input_change'
+                  ? `${widget.name} updated to {{@inputValue}}!`
+                  : trigType === 'on_countdown_end'
+                    ? 'Countdown finished!'
+                    : `Triggered from ${widget.name}!`,
         },
       ],
     };
@@ -1813,6 +1837,84 @@ export function SceneEditor({
               >
                 <span className="inline-block h-5 w-5 translate-x-5 rounded-full bg-white shadow-xs" />
               </span>
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'number_stepper') {
+        const minVal = p.min ?? 0;
+        const unit = p.stepperUnit ? ` ${p.stepperUnit}` : '';
+        return (
+          <div
+            data-testid="canvas-number-stepper"
+            className="flex items-center justify-between gap-3 px-2 py-1.5 rounded-lg"
+            style={customStyle}
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-semibold truncate">{p.fieldLabel || 'Quantity'}</div>
+              <div className="font-mono text-[10px] opacity-60 truncate">
+                → {p.bindPath || 'variables.quantity'}
+              </div>
+            </div>
+            <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shrink-0">
+              <span className="px-2.5 py-1 text-xs font-bold text-slate-600 dark:text-slate-300 border-r border-slate-200 dark:border-slate-700">
+                −
+              </span>
+              <span className="px-3 py-1 text-xs font-semibold tabular-nums">
+                {minVal}
+                {unit}
+              </span>
+              <span className="px-2.5 py-1 text-xs font-bold text-slate-600 dark:text-slate-300 border-l border-slate-200 dark:border-slate-700">
+                +
+              </span>
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'star_rating') {
+        const maxStars = Math.max(1, Math.min(10, Math.round(Number(p.starMax ?? 5))));
+        const filledCount = Math.min(maxStars, Math.max(1, Math.ceil(maxStars * 0.8)));
+        const starColor = p.starColor || '#f59e0b';
+        const px = p.starSize === 'sm' ? 14 : p.starSize === 'lg' ? 24 : 18;
+        return (
+          <div
+            data-testid="canvas-star-rating"
+            className="flex items-center justify-between gap-3 px-2 py-1.5 rounded-lg"
+            style={customStyle}
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-semibold truncate">{p.fieldLabel || 'Rating'}</div>
+              <div className="font-mono text-[10px] opacity-60 truncate">
+                {p.valueExpr?.trim()
+                  ? `expr: ${p.valueExpr}`
+                  : `→ ${p.bindPath || 'variables.rating'}`}
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-1 shrink-0">
+              {Array.from({ length: maxStars }).map((_, idx) => {
+                const active = idx < filledCount;
+                return (
+                  <svg
+                    key={idx}
+                    width={px}
+                    height={px}
+                    viewBox="0 0 24 24"
+                    fill={active ? starColor : 'none'}
+                    stroke={active ? starColor : '#94a3b8'}
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                );
+              })}
+              {p.starShowNumeric !== false && (
+                <span className="ml-1 text-[11px] font-semibold tabular-nums opacity-75">
+                  {filledCount}/{maxStars}
+                </span>
+              )}
             </div>
           </div>
         );
@@ -4535,15 +4637,27 @@ export function SceneEditor({
                           className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
                         >
                           <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                          {selectedWidget.type === 'data_list' || selectedWidget.type === 'item_grid'
-                            ? 'On Item Click'
-                            : selectedWidget.type === 'choice_menu'
-                              ? 'On Choice Click'
-                              : selectedWidget.type === 'countdown_timer'
-                                ? 'On Timer End'
-                                : selectedWidget.type === 'image_map'
-                                  ? 'On Hotspot Click'
-                                  : 'On Click Event'}
+                          {selectedWidget.type === 'data_list' ||
+                          selectedWidget.type === 'item_grid' ||
+                          selectedWidget.type === 'data_table'
+                            ? 'On Item / Row Click'
+                            : selectedWidget.type === 'input' ||
+                                selectedWidget.type === 'date_input' ||
+                                selectedWidget.type === 'select' ||
+                                selectedWidget.type === 'slider' ||
+                                selectedWidget.type === 'checkbox' ||
+                                selectedWidget.type === 'toggle_switch' ||
+                                selectedWidget.type === 'number_stepper' ||
+                                selectedWidget.type === 'star_rating' ||
+                                selectedWidget.type === 'radio_group'
+                              ? 'On Value Change'
+                              : selectedWidget.type === 'choice_menu'
+                                ? 'On Choice Click'
+                                : selectedWidget.type === 'countdown_timer'
+                                  ? 'On Timer End'
+                                  : selectedWidget.type === 'image_map'
+                                    ? 'On Hotspot Click'
+                                    : 'On Click Event'}
                         </button>
                         {(selectedWidget.type === 'button' || selectedWidget.type === 'image') && (
                           <button
@@ -4572,8 +4686,58 @@ export function SceneEditor({
 
                 {/* Universal Per-Widget Appearance: Colors, Font, Opacity & Animation */}
                 <div className={INSPECTOR_SECTION_WRAP}>
-                  <div className={INSPECTOR_SECTION_HEADING}>
-                    Widget Styling &amp; Appearance
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className={INSPECTOR_SECTION_HEADING}>
+                      Widget Styling &amp; Appearance
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="insp-copy-style-btn"
+                        onClick={() => {
+                          const extracted = extractWidgetStyleProps(selectedWidget.props);
+                          setCopiedWidgetStyle({
+                            sourceName: selectedWidget.name,
+                            style: extracted,
+                          });
+                          showToast(
+                            `Copied style from "${selectedWidget.name}" (${Object.keys(extracted).length} properties). Select another widget and click Paste Style.`,
+                          );
+                        }}
+                        title="Copy visual styling (colors, font, border, radius, shadow, opacity, padding, animations)"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        Copy Style
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="insp-paste-style-btn"
+                        disabled={!copiedWidgetStyle}
+                        onClick={() => {
+                          if (!copiedWidgetStyle) return;
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              ...copiedWidgetStyle.style,
+                            },
+                          }));
+                          showToast(
+                            `Pasted style from "${copiedWidgetStyle.sourceName}" onto "${selectedWidget.name}".`,
+                          );
+                        }}
+                        title={
+                          copiedWidgetStyle
+                            ? `Paste style copied from "${copiedWidgetStyle.sourceName}"`
+                            : 'Copy a widget style first'
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-2 py-1 text-[10px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <ClipboardPaste className="h-3 w-3" aria-hidden="true" />
+                        Paste Style
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
@@ -5327,6 +5491,11 @@ export function SceneEditor({
                           <option value="lte">≤ at most</option>
                           <option value="lt">&lt; less</option>
                           <option value="not_empty">is not empty</option>
+                          <option value="is_empty">is empty</option>
+                          <option value="array_length_gte">array length ≥</option>
+                          <option value="array_length_lte">array length ≤</option>
+                          <option value="array_is_empty">array is empty</option>
+                          <option value="array_not_empty">array is NOT empty</option>
                           <option value="is_desktop_landscape">playing on Desktop / Landscape</option>
                           <option value="is_mobile_portrait">playing on Mobile / Portrait</option>
                         </select>
@@ -5336,7 +5505,10 @@ export function SceneEditor({
                             aria-label="Visibility condition value"
                             disabled={
                               isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator) ||
-                              selectedWidget.props.visibleCondition?.operator === 'not_empty'
+                              selectedWidget.props.visibleCondition?.operator === 'not_empty' ||
+                              selectedWidget.props.visibleCondition?.operator === 'is_empty' ||
+                              selectedWidget.props.visibleCondition?.operator === 'array_is_empty' ||
+                              selectedWidget.props.visibleCondition?.operator === 'array_not_empty'
                             }
                             value={
                               isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)
@@ -5363,7 +5535,10 @@ export function SceneEditor({
                             className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono disabled:opacity-55 disabled:cursor-not-allowed"
                           />
                           {!isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator) &&
-                            selectedWidget.props.visibleCondition?.operator !== 'not_empty' && (
+                            selectedWidget.props.visibleCondition?.operator !== 'not_empty' &&
+                            selectedWidget.props.visibleCondition?.operator !== 'is_empty' &&
+                            selectedWidget.props.visibleCondition?.operator !== 'array_is_empty' &&
+                            selectedWidget.props.visibleCondition?.operator !== 'array_not_empty' && (
                               <InsertVariableButton
                                 project={project}
                                 compact
@@ -7532,6 +7707,11 @@ export function SceneEditor({
                               <option value="gte">&gt;= (at least)</option>
                               <option value="gt">&gt; (greater than)</option>
                               <option value="is_empty">is empty</option>
+                              <option value="not_empty">is not empty</option>
+                              <option value="array_length_gte">array length &gt;=</option>
+                              <option value="array_length_lte">array length &lt;=</option>
+                              <option value="array_is_empty">array is empty</option>
+                              <option value="array_not_empty">array is NOT empty</option>
                             </select>
                             <input
                               type="text"
@@ -8175,6 +8355,8 @@ export function SceneEditor({
                   selectedWidget.type === 'slider' ||
                   selectedWidget.type === 'checkbox' ||
                   selectedWidget.type === 'toggle_switch' ||
+                  selectedWidget.type === 'number_stepper' ||
+                  selectedWidget.type === 'star_rating' ||
                   selectedWidget.type === 'radio_group') && (
                   <div className={INSPECTOR_SECTION_WRAP}>
                     <div className={INSPECTOR_SECTION_HEADING}>Input &amp; Data Binding</div>
@@ -8230,6 +8412,235 @@ export function SceneEditor({
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-mono"
                       />
                     </div>
+
+                    {selectedWidget.type === 'number_stepper' && (
+                      <div
+                        data-testid="insp-stepper-section"
+                        className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800"
+                      >
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Min
+                            </label>
+                            <input
+                              type="number"
+                              data-testid="insp-stepper-min"
+                              value={selectedWidget.props.min ?? 0}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, min: Number(e.target.value) },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Max
+                            </label>
+                            <input
+                              type="number"
+                              data-testid="insp-stepper-max"
+                              value={selectedWidget.props.max ?? 99}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, max: Number(e.target.value) },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Step
+                            </label>
+                            <input
+                              type="number"
+                              min={0.01}
+                              step="any"
+                              data-testid="insp-stepper-step"
+                              value={selectedWidget.props.step ?? 1}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    step: Math.max(0.01, Number(e.target.value) || 1),
+                                  },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs tabular-nums"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Unit Suffix (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            data-testid="insp-stepper-unit"
+                            value={selectedWidget.props.stepperUnit ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, stepperUnit: e.target.value },
+                              }))
+                            }
+                            placeholder="e.g. x, pts, tickets"
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'star_rating' && (
+                      <div
+                        data-testid="insp-star-rating-section"
+                        className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800"
+                      >
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Max Stars (1–10)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={10}
+                              data-testid="insp-star-max"
+                              value={selectedWidget.props.starMax ?? 5}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    starMax: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 5))),
+                                  },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Star Size
+                            </label>
+                            <select
+                              aria-label="Star size"
+                              data-testid="insp-star-size"
+                              value={selectedWidget.props.starSize ?? 'md'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: {
+                                    ...w.props,
+                                    starSize: e.target.value as 'sm' | 'md' | 'lg',
+                                  },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                            >
+                              <option value="sm">Small</option>
+                              <option value="md">Medium</option>
+                              <option value="lg">Large</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Star Color
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              aria-label="Star color"
+                              value={selectedWidget.props.starColor || '#f59e0b'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, starColor: e.target.value },
+                                }))
+                              }
+                              className="h-7 w-9 rounded border border-slate-300 dark:border-slate-700 cursor-pointer bg-white dark:bg-slate-900 p-0.5 shrink-0"
+                            />
+                            <input
+                              type="text"
+                              value={selectedWidget.props.starColor ?? '#f59e0b'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, starColor: e.target.value },
+                                }))
+                              }
+                              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                              Display Value Override (Optional)
+                            </label>
+                            <InsertVariableButton
+                              project={project}
+                              compact
+                              mode="template"
+                              label="Insert Var"
+                              onInsert={(tok) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, valueExpr: `${w.props.valueExpr ?? ''}${tok}` },
+                                }))
+                              }
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={selectedWidget.props.valueExpr ?? ''}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, valueExpr: e.target.value },
+                              }))
+                            }
+                            placeholder="Optional e.g. {{dictionaries.selected.rarity}}"
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={selectedWidget.props.starInteractive !== false}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, starInteractive: e.target.checked },
+                                }))
+                              }
+                            />
+                            Interactive (players can click stars to set value)
+                          </label>
+                          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={selectedWidget.props.starShowNumeric !== false}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, starShowNumeric: e.target.checked },
+                                }))
+                              }
+                            />
+                            Show numeric readout (e.g. 4 / 5)
+                          </label>
+                        </div>
+                      </div>
+                    )}
 
                     {selectedWidget.type === 'toggle_switch' && (
                       <div data-testid="insp-toggle-switch-section" className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
@@ -9365,6 +9776,10 @@ export function SceneEditor({
                             <option value="equals">==</option>
                             <option value="lte">&lt;=</option>
                             <option value="not_empty">!= empty</option>
+                            <option value="array_length_gte">arr &gt;=</option>
+                            <option value="array_length_lte">arr &lt;=</option>
+                            <option value="array_is_empty">arr empty</option>
+                            <option value="array_not_empty">arr !empty</option>
                           </select>
                           <input
                             type="text"

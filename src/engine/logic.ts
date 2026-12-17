@@ -1399,6 +1399,78 @@ export interface EventContext {
   choiceId?: string;
   choiceLabel?: string;
   choiceValue?: string;
+  repeatIndex?: number;
+}
+
+export const WIDGET_STYLE_PROP_KEYS = [
+  'bgColor',
+  'bgOpacity',
+  'textColor',
+  'fontFamily',
+  'opacity',
+  'borderColor',
+  'borderWidth',
+  'borderOff',
+  'borderRadiusPx',
+  'shadow',
+  'textAlign',
+  'textWrap',
+  'fontSizePx',
+  'fontWeight',
+  'padding',
+  'surface',
+  'enterAnimation',
+  'hoverEffect',
+  'glassmorphism',
+] as const;
+
+export function extractWidgetStyleProps(props: WidgetProps): Partial<WidgetProps> {
+  const out: Partial<WidgetProps> = {};
+  for (const key of WIDGET_STYLE_PROP_KEYS) {
+    if (props[key] !== undefined) {
+      (out as Record<string, unknown>)[key] = props[key];
+    }
+  }
+  return out;
+}
+
+export function clampNumberStepperValue(
+  current: unknown,
+  deltaSteps: number,
+  min?: number,
+  max?: number,
+  step?: number,
+): number {
+  const safeStep = Number.isFinite(Number(step)) && Number(step) > 0 ? Number(step) : 1;
+  const base = Number.isFinite(Number(current)) ? Number(current) : Number.isFinite(Number(min)) ? Number(min) : 0;
+  let next = base + deltaSteps * safeStep;
+  // Avoid IEEE-754 decimal drift for fractional steps (e.g. 0.1 + 0.2)
+  next = Math.round(next * 1e6) / 1e6;
+  if (min !== undefined && Number.isFinite(Number(min))) {
+    next = Math.max(Number(min), next);
+  }
+  if (max !== undefined && Number.isFinite(Number(max))) {
+    next = Math.min(Number(max), next);
+  }
+  return next;
+}
+
+export function resolveStarRatingValue(
+  props: Pick<WidgetProps, 'bindPath' | 'valueExpr' | 'starMax'>,
+  state: GameRuntimeState,
+  project: GameProject,
+): { value: number; max: number } {
+  const maxRaw = Math.round(Number(props.starMax ?? 5));
+  const max = Number.isFinite(maxRaw) ? Math.max(1, Math.min(10, maxRaw)) : 5;
+  let rawVal: unknown = 0;
+  if (props.valueExpr && String(props.valueExpr).trim() !== '') {
+    rawVal = resolveTemplateString(String(props.valueExpr), state, project);
+  } else if (props.bindPath && String(props.bindPath).trim() !== '') {
+    rawVal = resolvePathValue(String(props.bindPath), state, project);
+  }
+  const parsed = Number(rawVal);
+  const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(max, parsed)) : 0;
+  return { value: clamped, max };
 }
 
 function getNestedProperty(obj: unknown, parts: string[]): unknown {
@@ -1561,6 +1633,7 @@ function resolvePathValueInternal(
   if (clean === '@choiceId') return ctx?.choiceId ?? '';
   if (clean === '@choiceLabel') return ctx?.choiceLabel ?? '';
   if (clean === '@choiceValue') return ctx?.choiceValue ?? '';
+  if (clean === '@repeatIndex') return ctx?.repeatIndex ?? 0;
 
   // Localization helper: t:key
   if (clean.startsWith('t:')) {
@@ -1874,6 +1947,18 @@ export function evaluateSingleCondition(
     case 'array_length_gte': {
       const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
       return arr.length >= Number(rightStr);
+    }
+    case 'array_length_lte': {
+      const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
+      return arr.length <= Number(rightStr);
+    }
+    case 'array_is_empty': {
+      const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
+      return arr.length === 0;
+    }
+    case 'array_not_empty': {
+      const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
+      return arr.length > 0;
     }
     case 'dict_has_key': {
       const dict =
@@ -2354,10 +2439,18 @@ function summarizeAction(action: EventAction): string {
       return `Wait ${action.delaySec ?? 1}s`;
     case 'trigger_event':
       return `Link → ${action.eventName ?? 'event'}`;
+    case 'repeat_event':
+      return `Repeat ${action.eventName ?? 'event'} × ${action.repeatCountExpr ?? '1'}`;
     case 'copy_item_to_array':
       return `Copy to arrays.${action.arrayName ?? ''}`;
     case 'move_item_between_arrays':
       return `Move arrays.${action.arrayName ?? ''} → arrays.${action.targetArrayName ?? ''}`;
+    case 'lookup_array_item':
+      return `Lookup arrays.${action.arrayName ?? ''} where ${action.matchField || 'id'} = ${action.matchValueExpr || ''}`;
+    case 'reset_array':
+      return `Reset arrays.${action.arrayName ?? ''} to default`;
+    case 'clone_array':
+      return `Clone arrays.${action.arrayName ?? ''} → arrays.${action.targetArrayName ?? ''}`;
     case 'remove_item_from_array':
       return `Remove from arrays.${action.arrayName ?? ''}`;
     case 'set_dict_entry':
@@ -3110,6 +3203,113 @@ export function executeEventActions(
         break;
       }
 
+      case 'lookup_array_item': {
+        const srcArrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!srcArrName) break;
+        const matchField = (action.matchField ?? 'id').trim() || 'id';
+        const matchVal = String(
+          resolveExpression(action.matchValueExpr ?? '', nextState, project, ctx) ?? '',
+        );
+        const list = nextState.data.arrays[srcArrName] ?? [];
+        const matched = list.find((item) => String(item?.[matchField] ?? '') === matchVal);
+        if (!matched) break;
+        const cloned = JSON.parse(JSON.stringify(matched)) as DataRecord;
+
+        // Optional: save a single field into a variable/dictionary path
+        const targetPath = (action.targetPath ?? '').trim();
+        if (targetPath) {
+          const itemField = (action.itemField ?? '').trim();
+          const extracted = itemField ? cloned[itemField] : (cloned.name ?? cloned.id ?? '');
+          nextState = setPathValue(
+            nextState,
+            targetPath,
+            extracted !== undefined && extracted !== null ? (extracted as PrimitiveValue) : '',
+          );
+        }
+
+        // Optional: save full matched record into a dictionary
+        const dictName = (action.dictName ?? '').trim().replace(/^dictionaries\./, '');
+        if (dictName) {
+          const dictKeyRaw = (action.dictKeyExpr ?? '').trim();
+          const existingDict = nextState.data.dictionaries[dictName] ?? {};
+          if (dictKeyRaw) {
+            const resolvedKey = String(resolveExpression(dictKeyRaw, nextState, project, ctx) ?? '');
+            if (resolvedKey) {
+              nextState = {
+                ...nextState,
+                data: {
+                  ...nextState.data,
+                  dictionaries: {
+                    ...nextState.data.dictionaries,
+                    [dictName]: {
+                      ...existingDict,
+                      [resolvedKey]: cloned,
+                    },
+                  },
+                },
+              };
+            }
+          } else {
+            // Write each field of the matched record directly into dictionaries[dictName]
+            // so templates can use {{dictionaries.selectedMember.name}} immediately.
+            const flattened: Record<string, DataRecord | PrimitiveValue> = {};
+            for (const [k, v] of Object.entries(cloned)) {
+              if (v !== undefined && v !== null) {
+                flattened[k] = typeof v === 'object' ? (v as DataRecord) : (v as PrimitiveValue);
+              }
+            }
+            nextState = {
+              ...nextState,
+              data: {
+                ...nextState.data,
+                dictionaries: {
+                  ...nextState.data.dictionaries,
+                  [dictName]: flattened,
+                },
+              },
+            };
+          }
+        }
+        break;
+      }
+
+      case 'reset_array': {
+        const arrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!arrName) break;
+        const initialList = project.data.arrays[arrName] ?? [];
+        const clonedList = JSON.parse(JSON.stringify(initialList)) as DataRecord[];
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: clonedList,
+            },
+          },
+        };
+        break;
+      }
+
+      case 'clone_array': {
+        const srcArrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        const destArrName = (action.targetArrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!srcArrName || !destArrName) break;
+        const srcList = nextState.data.arrays[srcArrName] ?? [];
+        const clonedList = JSON.parse(JSON.stringify(srcList)) as DataRecord[];
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [destArrName]: clonedList,
+            },
+          },
+        };
+        break;
+      }
+
       case 'remove_item_from_array': {
         const arrName = action.arrayName;
         if (!arrName) break;
@@ -3399,6 +3599,47 @@ export function executeEventActions(
           if (chained.loadAutoSave) loadAutoSave = true;
           if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
           if (chained.resetGame) resetGame = true;
+        }
+        break;
+      }
+
+      case 'repeat_event': {
+        if (action.eventName && depth < 6) {
+          const rawCount = Number(
+            resolveExpression(action.repeatCountExpr ?? '1', nextState, project, ctx) ?? 0,
+          );
+          const count = Number.isFinite(rawCount)
+            ? Math.max(0, Math.min(100, Math.floor(rawCount)))
+            : 0;
+          for (let iter = 1; iter <= count; iter++) {
+            const iterCtx: EventContext = { ...(ctx ?? {}), repeatIndex: iter };
+            const chained = triggerAllEvents(
+              sceneEvents,
+              project.globalEvents ?? [],
+              'on_custom_event',
+              { eventName: action.eventName },
+              nextState,
+              project,
+              iterCtx,
+              depth + 1,
+              rng,
+            );
+            nextState = chained.nextState;
+            notices.push(...chained.notices);
+            toasts.push(...chained.toasts);
+            floatingTexts.push(...chained.floatingTexts);
+            sfxCommands.push(...chained.sfxCommands);
+            screenEffects.push(...chained.screenEffects);
+            traces.push(...chained.traces);
+            delayedContinuations.push(...chained.delayedContinuations);
+            if (chained.audioCommand) audioCommand = chained.audioCommand;
+            if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
+            if (chained.autoSave) autoSave = true;
+            if (chained.loadSlotId) loadSlotId = chained.loadSlotId;
+            if (chained.loadAutoSave) loadAutoSave = true;
+            if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
+            if (chained.resetGame) resetGame = true;
+          }
         }
         break;
       }

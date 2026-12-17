@@ -1171,6 +1171,7 @@ ${
     if (c === '@choiceId') return (ctx && ctx.choiceId) || '';
     if (c === '@choiceLabel') return (ctx && ctx.choiceLabel) || '';
     if (c === '@choiceValue') return (ctx && ctx.choiceValue) || '';
+    if (c === '@repeatIndex') return (ctx && ctx.repeatIndex) || 0;
     if (c.startsWith('t:')) {
       const tKey = c.slice(2).trim();
       const loc = PROJECT.localization;
@@ -1296,6 +1297,9 @@ ${
     if (c.operator === 'array_not_contains_id') return !Array.isArray(l) || !l.some(x => String(x.id) === r);
     if (c.operator === 'array_contains_id') return Array.isArray(l) && l.some(x => String(x.id) === r);
     if (c.operator === 'array_length_gte') return Array.isArray(l) && l.length >= Number(r);
+    if (c.operator === 'array_length_lte') return Array.isArray(l) && l.length <= Number(r);
+    if (c.operator === 'array_is_empty') return !Array.isArray(l) || l.length === 0;
+    if (c.operator === 'array_not_empty') return Array.isArray(l) && l.length > 0;
     if (c.operator === 'dict_has_key') return !!(l && typeof l === 'object' && r in l);
     if (c.operator === 'is_birthday_today') return isBirthdayOnDate(l, state.currentDateIso);
     if (c.operator === 'array_has_birthday_today') return findBirthdayItems(Array.isArray(l) ? l : [], state.currentDateIso, r || 'dob').length > 0;
@@ -1686,6 +1690,58 @@ ${
           }
         }
       }
+      if (a.type === 'lookup_array_item' && a.arrayName) {
+        const srcArr = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const matchField = String(a.matchField || 'id').trim() || 'id';
+        const rawMatchExpr = String(a.matchValueExpr || '').trim();
+        const resolvedMatch = rawMatchExpr.includes('{{')
+          ? tpl(rawMatchExpr, ctx)
+          : (/^(variables|dictionaries|settings)\\.|^@|^lookup:/.test(rawMatchExpr) ? resolvePath(rawMatchExpr, ctx) : rawMatchExpr);
+        const matchStr = resolvedMatch == null ? '' : String(resolvedMatch);
+        const list = Array.isArray(state.data.arrays[srcArr]) ? state.data.arrays[srcArr] : [];
+        const matched = list.find(x => x && String(x[matchField] ?? '') === matchStr);
+        if (matched) {
+          const cloned = JSON.parse(JSON.stringify(matched));
+          const tp = String(a.targetPath || '').trim();
+          if (tp) {
+            const fld = String(a.itemField || '').trim();
+            const extracted = fld ? cloned[fld] : (cloned.name !== undefined ? cloned.name : (cloned.id !== undefined ? cloned.id : ''));
+            setPath(tp, extracted !== undefined && extracted !== null ? extracted : '');
+          }
+          const dn = String(a.dictName || '').trim().replace(/^dictionaries\\./, '');
+          if (dn) {
+            const dkRaw = String(a.dictKeyExpr || '').trim();
+            if (dkRaw) {
+              const dk = dkRaw.includes('{{') ? tpl(dkRaw, ctx) : (/^(variables|dictionaries|settings)\\.|^@/.test(dkRaw) ? String(resolvePath(dkRaw, ctx) ?? '') : dkRaw);
+              if (dk) {
+                if (!state.data.dictionaries[dn]) state.data.dictionaries[dn] = {};
+                state.data.dictionaries[dn][dk] = cloned;
+              }
+            } else {
+              const flat = {};
+              for (const [k, v] of Object.entries(cloned)) {
+                if (v !== undefined && v !== null) flat[k] = v;
+              }
+              state.data.dictionaries[dn] = flat;
+            }
+          }
+        }
+      }
+      if (a.type === 'reset_array' && a.arrayName) {
+        const arrName = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        if (arrName) {
+          const initialList = (PROJECT.data && PROJECT.data.arrays && PROJECT.data.arrays[arrName]) ? PROJECT.data.arrays[arrName] : [];
+          state.data.arrays[arrName] = JSON.parse(JSON.stringify(initialList));
+        }
+      }
+      if (a.type === 'clone_array' && a.arrayName && a.targetArrayName) {
+        const srcArr = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const destArr = String(a.targetArrayName || '').trim().replace(/^arrays\\./, '');
+        if (srcArr && destArr) {
+          const srcList = Array.isArray(state.data.arrays[srcArr]) ? state.data.arrays[srcArr] : [];
+          state.data.arrays[destArr] = JSON.parse(JSON.stringify(srcList));
+        }
+      }
       if (a.type === 'remove_item_from_array' && a.arrayName) {
         const id = tpl(a.itemIdExpr || '@clickedItem.id', ctx);
         state.data.arrays[a.arrayName] = (state.data.arrays[a.arrayName] || []).filter(x => String(x.id) !== id);
@@ -1776,6 +1832,17 @@ ${
       if (a.type === 'set_active_tab' && a.targetWidgetId) state.activeTabs[a.targetWidgetId] = Math.max(0, Number(a.tabIndex || 0));
       if (a.type === 'trigger_event' && a.eventName) {
         fireEvents(scene, 'on_custom_event', { eventName: a.eventName }, ctx, (depth || 0) + 1);
+      }
+      if (a.type === 'repeat_event' && a.eventName && (depth || 0) < 6) {
+        const rawExpr = String(a.repeatCountExpr ?? '1').trim();
+        const resolvedCount = rawExpr.includes('{{')
+          ? Number(tpl(rawExpr, ctx))
+          : (/^(variables|dictionaries|settings)\\.|^@/.test(rawExpr) ? Number(resolvePath(rawExpr, ctx)) : Number(rawExpr));
+        const loopCount = Number.isFinite(resolvedCount) ? Math.max(0, Math.min(100, Math.floor(resolvedCount))) : 0;
+        for (let iter = 1; iter <= loopCount; iter++) {
+          const iterCtx = Object.assign({}, ctx || {}, { repeatIndex: iter });
+          fireEvents(scene, 'on_custom_event', { eventName: a.eventName }, iterCtx, (depth || 0) + 1);
+        }
       }
       if (a.type === 'advance_date') {
         const prevDate = state.currentDateIso;
@@ -2866,6 +2933,53 @@ ${
             '<span style="display:inline-block;width:20px;height:20px;border-radius:9999px;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.22);transition:transform 0.2s;transform:translateX('+(chk?'20px':'0px')+');"></span>'+
           '</span>'+
         '</button></div>';
+    }
+    if (w.type === 'number_stepper') {
+      const bp = normBindPath(p.bindPath);
+      const raw = bp ? resolvePath(bp) : localInputs[w.id];
+      const hasMin = p.min !== undefined && p.min !== null && p.min !== '' && Number.isFinite(Number(p.min));
+      const hasMax = p.max !== undefined && p.max !== null && p.max !== '' && Number.isFinite(Number(p.max));
+      const minV = hasMin ? Number(p.min) : null;
+      const maxV = hasMax ? Number(p.max) : null;
+      const stepV = (p.step !== undefined && Number.isFinite(Number(p.step)) && Number(p.step) > 0) ? Number(p.step) : 1;
+      const curV = (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw))) ? Number(raw) : (minV !== null ? minV : 0);
+      const canDec = minV === null || curV > minV;
+      const canInc = maxV === null || curV < maxV;
+      const fldLbl = tpl(p.fieldLabel || w.name);
+      const unitTxt = p.stepperUnit ? (' ' + tpl(p.stepperUnit)) : '';
+      return '<div data-testid="runtime-number-stepper" data-widget-id="'+w.id+'"'+twAttr+' class="'+anim+'" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0;min-width:0;max-width:100%;'+cs+'">'+
+        '<span style="font-size:14px;font-weight:500;min-width:0;'+twCss+'">'+esc(fldLbl)+'</span>'+
+        '<div style="display:inline-flex;align-items:center;overflow:hidden;border-radius:8px;border:1px solid var(--sc-border,#cbd5e1);background:var(--sc-surface,#fff);flex-shrink:0;">'+
+          '<button type="button" aria-label="Decrease '+esc(fldLbl)+'" data-testid="runtime-stepper-dec" data-stepper-widget="'+w.id+'" data-stepper-bind="'+esc(bp)+'" data-stepper-delta="-1" data-stepper-step="'+stepV+'"'+(minV!==null?' data-stepper-min="'+minV+'"':'')+(maxV!==null?' data-stepper-max="'+maxV+'"':'')+pfAttr+(!canDec?' disabled':'')+' style="padding:6px 12px;font-size:14px;font-weight:700;background:transparent;border:none;border-right:1px solid var(--sc-border,#cbd5e1);color:inherit;cursor:'+(canDec?'pointer':'not-allowed')+';opacity:'+(canDec?'1':'0.35')+';">&minus;</button>'+
+          '<span data-testid="runtime-stepper-value" style="min-width:44px;padding:6px 12px;text-align:center;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;">'+esc(String(curV) + unitTxt)+'</span>'+
+          '<button type="button" aria-label="Increase '+esc(fldLbl)+'" data-testid="runtime-stepper-inc" data-stepper-widget="'+w.id+'" data-stepper-bind="'+esc(bp)+'" data-stepper-delta="1" data-stepper-step="'+stepV+'"'+(minV!==null?' data-stepper-min="'+minV+'"':'')+(maxV!==null?' data-stepper-max="'+maxV+'"':'')+pfAttr+(!canInc?' disabled':'')+' style="padding:6px 12px;font-size:14px;font-weight:700;background:transparent;border:none;border-left:1px solid var(--sc-border,#cbd5e1);color:inherit;cursor:'+(canInc?'pointer':'not-allowed')+';opacity:'+(canInc?'1':'0.35')+';">+</button>'+
+        '</div></div>';
+    }
+    if (w.type === 'star_rating') {
+      const bp = normBindPath(p.bindPath);
+      const maxS = Math.max(1, Math.min(10, Math.round(Number(p.starMax ?? 5) || 5)));
+      const rawVal = (p.valueExpr && String(p.valueExpr).trim()) ? tpl(String(p.valueExpr)) : (bp ? resolvePath(bp) : localInputs[w.id]);
+      const parsedVal = Number(rawVal);
+      const curS = Number.isFinite(parsedVal) ? Math.max(0, Math.min(maxS, parsedVal)) : 0;
+      const isInter = p.starInteractive !== false;
+      const starCol = (p.starColor && String(p.starColor).trim()) || '#f59e0b';
+      const starPx = p.starSize === 'sm' ? 16 : p.starSize === 'lg' ? 28 : 22;
+      const fldLbl = tpl(p.fieldLabel || w.name);
+      let starsHtml = '';
+      for (let si = 1; si <= maxS; si++) {
+        const filled = si <= Math.round(curS);
+        const svg = '<svg width="'+starPx+'" height="'+starPx+'" viewBox="0 0 24 24" fill="'+(filled?esc(starCol):'none')+'" stroke="'+(filled?esc(starCol):'#94a3b8')+'" stroke-width="2" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+        if (!isInter) {
+          starsHtml += '<span style="display:inline-flex;align-items:center;justify-content:center;">'+svg+'</span>';
+        } else {
+          starsHtml += '<button type="button" role="radio" aria-checked="'+(si===Math.round(curS)?'true':'false')+'" aria-label="Set '+esc(fldLbl||'rating')+' to '+si+' of '+maxS+'" data-testid="runtime-star-btn-'+si+'" data-star-widget="'+w.id+'" data-star-bind="'+esc(bp)+'" data-star-val="'+si+'"'+pfAttr+' style="background:transparent;border:none;padding:2px;cursor:pointer;display:inline-flex;align-items:center;">'+svg+'</button>';
+        }
+      }
+      return '<div data-testid="runtime-star-rating" data-widget-id="'+w.id+'" data-rating-value="'+curS+'"'+twAttr+' class="'+anim+'" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0;min-width:0;max-width:100%;'+cs+'">'+
+        (fldLbl ? '<span style="font-size:14px;font-weight:500;min-width:0;'+twCss+'">'+esc(fldLbl)+'</span>' : '')+
+        '<div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">'+starsHtml+
+        (p.starShowNumeric !== false ? '<span data-testid="runtime-star-numeric" style="margin-left:6px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;opacity:0.8;">'+curS+' / '+maxS+'</span>' : '')+
+        '</div></div>';
     }
     if (w.type === 'status_badge') {
       const rawVal = tpl(p.valueExpr || p.text || '').trim();
@@ -4252,6 +4366,48 @@ ${
         playSfxTrack(null, 'sfx_click');
         if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
         if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid, prefabInstanceId: pfid }, { inputValue: nextBool });
+        render();
+      });
+    });
+    qAll('[data-stepper-widget]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        if (el.disabled) return;
+        e.stopPropagation();
+        const wid = el.getAttribute('data-stepper-widget');
+        const bp = normBindPath(el.getAttribute('data-stepper-bind'));
+        const pfid = el.getAttribute('data-prefab-instance-id') || undefined;
+        const delta = Number(el.getAttribute('data-stepper-delta') || '0');
+        const stepV = Math.max(0.000001, Number(el.getAttribute('data-stepper-step') || '1') || 1);
+        const minAttr = el.getAttribute('data-stepper-min');
+        const maxAttr = el.getAttribute('data-stepper-max');
+        const minV = minAttr !== null && minAttr !== '' ? Number(minAttr) : null;
+        const maxV = maxAttr !== null && maxAttr !== '' ? Number(maxAttr) : null;
+        const rawCur = bp ? resolvePath(bp) : localInputs[wid];
+        const curV = (rawCur !== undefined && rawCur !== null && rawCur !== '' && Number.isFinite(Number(rawCur))) ? Number(rawCur) : (minV !== null ? minV : 0);
+        let nextV = Math.round((curV + delta * stepV) * 1e6) / 1e6;
+        if (minV !== null) nextV = Math.max(minV, nextV);
+        if (maxV !== null) nextV = Math.min(maxV, nextV);
+        if (nextV === curV) return;
+        if (bp) setPath(bp, nextV);
+        else if (wid) localInputs[wid] = String(nextV);
+        playSfxTrack(null, 'sfx_click');
+        if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
+        if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid, prefabInstanceId: pfid }, { inputValue: nextV });
+        render();
+      });
+    });
+    qAll('[data-star-widget]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wid = el.getAttribute('data-star-widget');
+        const bp = normBindPath(el.getAttribute('data-star-bind'));
+        const pfid = el.getAttribute('data-prefab-instance-id') || undefined;
+        const starVal = Number(el.getAttribute('data-star-val') || '1');
+        if (bp) setPath(bp, starVal);
+        else if (wid) localInputs[wid] = String(starVal);
+        playSfxTrack(null, 'sfx_click');
+        if (${hapticEnabled}) { try { if (navigator.vibrate) navigator.vibrate(14); } catch (err) {} }
+        if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid, prefabInstanceId: pfid }, { inputValue: starVal });
         render();
       });
     });

@@ -261,6 +261,8 @@ export type UniversalWidgetType =
   | 'slider'
   | 'checkbox'
   | 'toggle_switch'
+  | 'number_stepper'
+  | 'star_rating'
   | 'radio_group'
   // Universal Data, Media & Prefabs
   | 'data_list'
@@ -550,6 +552,14 @@ export interface WidgetProps {
   min?: number;
   max?: number;
   step?: number;
+  /** Optional unit suffix shown in Number Stepper (e.g. 'x', 'px', 'pts'). */
+  stepperUnit?: string;
+  /** Star Rating widget props (interactive or read-only display). */
+  starMax?: number;
+  starInteractive?: boolean;
+  starColor?: string;
+  starSize?: 'sm' | 'md' | 'lg';
+  starShowNumeric?: boolean;
   options?: SelectOptionDef[];
   radioDirection?: 'horizontal' | 'vertical';
   /** Display style for radio_group: 'classic' (radio dots) or 'segmented' (pill/bar control). */
@@ -751,6 +761,9 @@ export type ConditionOperator =
   | 'array_contains_id'
   | 'array_not_contains_id'
   | 'array_length_gte'
+  | 'array_length_lte'
+  | 'array_is_empty'
+  | 'array_not_empty'
   | 'dict_has_key'
   | 'is_birthday_today'
   | 'array_has_birthday_today'
@@ -785,6 +798,9 @@ export type EventActionType =
   | 'merge_arrays'
   | 'copy_item_to_array'
   | 'move_item_between_arrays'
+  | 'lookup_array_item'
+  | 'reset_array'
+  | 'clone_array'
   | 'remove_item_from_array'
   | 'set_dict_entry'
   | 'delete_dict_entry'
@@ -801,6 +817,7 @@ export type EventActionType =
   | 'set_active_tab'
   | 'wait'
   | 'trigger_event'
+  | 'repeat_event'
   | 'advance_date'
   | 'sync_real_date'
   | 'play_audio'
@@ -912,10 +929,11 @@ export interface EventAction {
   confirmOkLabel?: string;
   confirmCancelLabel?: string;
   cancelEventName?: string;
-  // Advanced Array Ops (compute_array_stat, pick_random_from_array)
+  // Advanced Array Ops & Repeat Loop
   statOp?: ArrayStatOperator;
   excludeArrayName?: string;
   removeFromSource?: boolean;
+  repeatCountExpr?: string;
 }
 
 export interface GameEvent {

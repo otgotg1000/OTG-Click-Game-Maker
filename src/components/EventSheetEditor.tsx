@@ -92,6 +92,9 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   array_contains_id: 'array contains id',
   array_not_contains_id: 'array does NOT contain id',
   array_length_gte: 'array length >=',
+  array_length_lte: 'array length <=',
+  array_is_empty: 'array is empty (0 items)',
+  array_not_empty: 'array is NOT empty (> 0 items)',
   dict_has_key: 'dictionary has key',
   is_birthday_today: 'is birthday today (DD-MM-YYYY)',
   array_has_birthday_today: 'array has birthday today (DOB field)',
@@ -118,6 +121,9 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   merge_arrays: 'Merge Multiple Arrays into One (Combined Leaderboard)',
   copy_item_to_array: 'Copy / Transfer Item to Array',
   move_item_between_arrays: 'Move Item Between Arrays (Transfer + Remove from Source)',
+  lookup_array_item: 'Lookup / Find Item in Array (Save Field or Full Record)',
+  reset_array: 'Reset Array to Initial Default Items',
+  clone_array: 'Clone / Copy Entire Array to Another Array',
   remove_item_from_array: 'Remove Item from Array',
   set_dict_entry: 'Store Entry in Dictionary',
   delete_dict_entry: 'Delete Key from Dictionary',
@@ -134,6 +140,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   set_active_tab: 'Switch Tab Container Tab',
   wait: 'Wait X Seconds (Delay Next Actions)',
   trigger_event: 'Link → Trigger Another Event',
+  repeat_event: 'Repeat Event N Times (Loop Custom Event)',
   advance_date: 'Advance Real-Life Date',
   sync_real_date: 'Sync to Real-World Today',
   play_audio: 'Play Background Song (BGM)',
@@ -476,6 +483,21 @@ export function EventSheetEditor({
                       defaults.targetArrayName = act.targetArrayName || arrayNames[1] || arrayNames[0] || '';
                       defaults.itemIdExpr = act.itemIdExpr || '@clickedItem.id';
                       defaults.preventDuplicates = act.preventDuplicates ?? true;
+                    } else if (nextType === 'lookup_array_item') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.matchField = act.matchField || 'id';
+                      defaults.matchValueExpr = act.matchValueExpr || '{{variables.selectedId}}';
+                      defaults.itemField = act.itemField ?? 'name';
+                      defaults.targetPath = act.targetPath ?? 'variables.foundName';
+                      defaults.dictName = act.dictName ?? '';
+                    } else if (nextType === 'reset_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                    } else if (nextType === 'clone_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.targetArrayName = act.targetArrayName || arrayNames[1] || 'roundPool';
+                    } else if (nextType === 'repeat_event') {
+                      defaults.eventName = act.eventName || customEventNames[0] || '';
+                      defaults.repeatCountExpr = act.repeatCountExpr || '10';
                     } else if (nextType === 'wait') {
                       defaults.delaySec = act.delaySec ?? 1;
                     } else if (nextType === 'open_modal' || nextType === 'close_modal') {
@@ -1879,6 +1901,226 @@ export function EventSheetEditor({
               </div>
             )}
 
+            {act.type === 'lookup_array_item' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const lookupFieldListId = `lookup-arr-fields-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="lookup-array-item-editor">
+                  <datalist id={lookupFieldListId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Search Array
+                      </label>
+                      <select
+                        aria-label="Array to search"
+                        data-testid="lookup-array-source"
+                        value={act.arrayName ?? arrayNames[0] ?? ''}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Match Field
+                      </label>
+                      <input
+                        type="text"
+                        list={lookupFieldListId}
+                        data-testid="lookup-match-field"
+                        value={act.matchField ?? 'id'}
+                        onChange={(e) => updateAction(act.id, { matchField: e.target.value })}
+                        placeholder="id"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Equals Value
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          data-testid="lookup-match-value"
+                          value={act.matchValueExpr ?? ''}
+                          onChange={(e) => updateAction(act.id, { matchValueExpr: e.target.value })}
+                          placeholder="{{variables.selectedId}}"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="template"
+                          includeEventSyntax
+                          ariaLabel="Insert variable into Lookup Match Value"
+                          onInsert={(tok) =>
+                            updateAction(act.id, { matchValueExpr: `${act.matchValueExpr ?? ''}${tok}` })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Extract Field (optional)
+                      </label>
+                      <input
+                        type="text"
+                        list={lookupFieldListId}
+                        value={act.itemField ?? ''}
+                        onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                        placeholder="e.g. name, photo, score"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Save Field to Variable / Path (optional)
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          value={act.targetPath ?? ''}
+                          onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                          placeholder="variables.foundName"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="path"
+                          ariaLabel="Insert variable path into Lookup Target"
+                          onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Save Full Record to Dictionary (optional)
+                      </label>
+                      <input
+                        type="text"
+                        list={`lookup-dicts-${act.id}`}
+                        value={act.dictName ?? ''}
+                        onChange={(e) => updateAction(act.id, { dictName: e.target.value })}
+                        placeholder="e.g. selectedMember (blank = skip)"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                      <datalist id={`lookup-dicts-${act.id}`}>
+                        {dictNames.map((d) => (
+                          <option key={d} value={d} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Dictionary Sub-Key (blank = direct fields)
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          value={act.dictKeyExpr ?? ''}
+                          onChange={(e) => updateAction(act.id, { dictKeyExpr: e.target.value })}
+                          placeholder="Blank → dictionaries.name.field"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="path"
+                          includeEventSyntax
+                          ariaLabel="Insert key expression into Lookup Dictionary Sub-Key"
+                          onInsert={(tok) => updateAction(act.id, { dictKeyExpr: tok })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {act.type === 'reset_array' && (
+              <div className="space-y-1.5" data-testid="reset-array-editor">
+                <select
+                  aria-label="Array to reset to default"
+                  data-testid="reset-array-source"
+                  value={act.arrayName ?? arrayNames[0] ?? ''}
+                  onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  {arrayNames.map((name) => (
+                    <option key={name} value={name}>
+                      arrays.{name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Restores this array back to its initial default rows from Data &amp; Arrays—ideal for starting a new draft, round, or gacha season.
+                </p>
+              </div>
+            )}
+
+            {act.type === 'clone_array' && (
+              <div className="space-y-1.5" data-testid="clone-array-editor">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Source Array (Copy From)
+                    </label>
+                    <select
+                      aria-label="Source array to clone from"
+                      data-testid="clone-array-source"
+                      value={act.arrayName ?? arrayNames[0] ?? ''}
+                      onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    >
+                      {arrayNames.map((name) => (
+                        <option key={name} value={name}>
+                          arrays.{name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Destination Array (Overwrites)
+                    </label>
+                    <input
+                      type="text"
+                      list={`clone-dest-arrays-${act.id}`}
+                      data-testid="clone-array-dest"
+                      value={act.targetArrayName ?? ''}
+                      onChange={(e) => updateAction(act.id, { targetArrayName: e.target.value })}
+                      placeholder="e.g. activePool"
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <datalist id={`clone-dest-arrays-${act.id}`}>
+                      {arrayNames.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Deep-copies every item into the destination array so your original master roster stays untouched.
+                </p>
+              </div>
+            )}
+
             {act.type === 'remove_item_from_array' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
@@ -2420,6 +2662,55 @@ export function EventSheetEditor({
                     <option key={n} value={n} />
                   ))}
                 </datalist>
+              </div>
+            )}
+
+            {act.type === 'repeat_event' && (
+              <div className="space-y-2" data-testid="repeat-event-editor">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="sm:col-span-2 space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Custom Event Name to Repeat
+                    </label>
+                    <input
+                      type="text"
+                      data-testid="repeat-event-name"
+                      list={`custom-events-${scope}-${scene?.id ?? 'global'}`}
+                      value={act.eventName ?? ''}
+                      onChange={(e) => updateAction(act.id, { eventName: e.target.value })}
+                      placeholder="e.g. DrawOneGacha"
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Repeat Count (1–100)
+                    </label>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <input
+                        type="text"
+                        data-testid="repeat-event-count"
+                        value={act.repeatCountExpr ?? '10'}
+                        onChange={(e) => updateAction(act.id, { repeatCountExpr: e.target.value })}
+                        placeholder="10 or {{variables.pullCount}}"
+                        className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        mode="template"
+                        includeEventSyntax
+                        ariaLabel="Insert variable into Repeat Count"
+                        onInsert={(tok) =>
+                          updateAction(act.id, { repeatCountExpr: `${act.repeatCountExpr ?? ''}${tok}` })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Runs the linked custom event N times (capped at 100 for safety). Use <code className="font-mono">@repeatIndex</code> inside the event for the current loop number (1..N).
+                </p>
               </div>
             )}
 
@@ -3787,7 +4078,9 @@ export function EventSheetEditor({
                             isViewportCond ||
                             cond.operator === 'is_birthday_today' ||
                             cond.operator === 'not_empty' ||
-                            cond.operator === 'is_empty';
+                            cond.operator === 'is_empty' ||
+                            cond.operator === 'array_is_empty' ||
+                            cond.operator === 'array_not_empty';
                           return (
                           <div key={cond.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 space-y-1.5 text-xs">
                             <div className="flex items-center justify-between">

@@ -2015,6 +2015,9 @@ export function SystemsAndExport({
                         <option value="gte">&gt;= (at least)</option>
                         <option value="equals">== (equals)</option>
                         <option value="array_length_gte">array count &gt;=</option>
+                        <option value="array_length_lte">array count &lt;=</option>
+                        <option value="array_is_empty">array is empty</option>
+                        <option value="array_not_empty">array is not empty</option>
                         <option value="not_empty">is not empty</option>
                         <option value="is_birthday_today">is birthday today (MM-DD)</option>
                         <option value="array_has_birthday_today">array has birthday today</option>

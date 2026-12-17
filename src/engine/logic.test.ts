@@ -17,6 +17,7 @@ import {
   captureArrayFieldGroupSnapshot,
   CARD_LAYOUT_STYLE_OPTIONS,
   clampHotspotRect,
+  clampNumberStepperValue,
   coerceWidgetPropOverride,
   computeArrayAggregateStat,
   computeAutoFitFontSize,
@@ -41,6 +42,7 @@ import {
   extractChartData,
   extractMonthDay,
   extractRowDetailItems,
+  extractWidgetStyleProps,
   filterDataListItems,
   filterStudioQuickFindItems,
   findBirthdayItemsInArray,
@@ -111,6 +113,7 @@ import {
   resolveEffectiveMobileUiZoom,
   resolveHboxChildAlign,
   resolveSpacerConfig,
+  resolveStarRatingValue,
   resolveStatusBadgePresentation,
   SCENE_NAV_NEXT,
   SCENE_NAV_PREV,
@@ -6970,12 +6973,10 @@ test('v2.70: Go Back Scene, Confirm Dialogs, Advanced Array Actions, Responsive 
 });
 
 test('v2.71: Array Exclusion Pool (excludeArrayName & removeFromSource), Move Item Between Arrays, and List/Table/Select Exclude Filter', () => {
-  assert.equal(ENGINE_VERSION, '2.71.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.71.0');
-  assert.ok(latestEn[0].title.includes('Array Exclusion Pool'));
-  assert.ok((latestId[0].titleId ?? '').includes('Pengecualian Undian'));
+  const entry271 = ENGINE_CHANGELOG.find((e) => e.version === '2.71.0');
+  assert.ok(entry271);
+  assert.ok(entry271.title.includes('Array Exclusion Pool'));
+  assert.ok((entry271.titleId ?? '').includes('Pengecualian Undian'));
 
   const project = createDefaultProject();
   project.data.arrays.candidates = [
@@ -7113,6 +7114,225 @@ test('v2.71: Array Exclusion Pool (excludeArrayName & removeFromSource), Move It
   assert.ok(html.includes("if (a.type === 'move_item_between_arrays'"));
   assert.ok(html.includes('if (a.removeFromSource)'));
   assert.ok(html.includes('p.excludeArrayName'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
+test('v2.72: Lookup/Reset/Clone Array, Repeat Event N Times, Array Empty/LTE Conditions, Number Stepper, Star Rating, Copy/Paste Style & HTML5 Export', () => {
+  assert.equal(ENGINE_VERSION, '2.72.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.72.0');
+  assert.ok(latestEn[0].title.includes('Repeat Event N Times'));
+  assert.ok((latestId[0].titleId ?? '').includes('Number Stepper'));
+
+  // 1. Copy / Paste style extractor includes visual props and excludes content/data props
+  const styleExtracted = extractWidgetStyleProps({
+    text: 'Do not copy content',
+    bindPath: 'variables.secret',
+    bgColor: '#1e293b',
+    textColor: '#f8fafc',
+    borderRadiusPx: 14,
+    shadow: 'lg',
+    padding: 16,
+    opacity: 90,
+    glassmorphism: true,
+  });
+  assert.equal(styleExtracted.bgColor, '#1e293b');
+  assert.equal(styleExtracted.textColor, '#f8fafc');
+  assert.equal(styleExtracted.borderRadiusPx, 14);
+  assert.equal(styleExtracted.shadow, 'lg');
+  assert.equal(styleExtracted.padding, 16);
+  assert.equal(styleExtracted.opacity, 90);
+  assert.equal(styleExtracted.glassmorphism, true);
+  assert.equal('text' in styleExtracted, false);
+  assert.equal('bindPath' in styleExtracted, false);
+
+  // 2. Number Stepper clamping helper
+  assert.equal(clampNumberStepperValue(1, 1, 1, 10, 2), 3);
+  assert.equal(clampNumberStepperValue(9, 1, 1, 10, 2), 10);
+  assert.equal(clampNumberStepperValue(1, -1, 1, 10, 2), 1);
+  assert.equal(clampNumberStepperValue(0.1, 1, 0, 1, 0.2), 0.3);
+
+  // 3. Setup test project for runtime actions, conditions & Star Rating
+  const project = createDefaultProject();
+  project.data.arrays.roster = [
+    { id: 'm1', name: 'Hana', role: 'Vocal', rarity: 5 },
+    { id: 'm2', name: 'Sora', role: 'Dance', rarity: 4 },
+    { id: 'm3', name: 'Mika', role: 'Rap', rarity: 3 },
+  ];
+  project.data.arrays.pool = [];
+  project.data.arrays.drawn = [];
+  project.data.variables.lookupId = 'm2';
+  project.data.variables.foundRole = '';
+  project.data.variables.pullCount = 3;
+  project.data.variables.loopSum = 0;
+  project.data.variables.myStars = 4;
+
+  // Custom event invoked by repeat_event
+  project.globalEvents = [
+    ...(project.globalEvents ?? []),
+    {
+      id: 'ev_repeat_step',
+      name: 'Repeat Step',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'DoOneDraw' },
+      conditions: [],
+      actions: [
+        {
+          id: 'rs_1',
+          type: 'add_number',
+          targetPath: 'variables.loopSum',
+          deltaExpr: '@repeatIndex',
+        },
+        {
+          id: 'rs_2',
+          type: 'pick_random_from_array',
+          arrayName: 'pool',
+          targetArrayName: 'drawn',
+          removeFromSource: true,
+          preventDuplicates: true,
+        },
+      ],
+    },
+  ];
+
+  let state = createInitialRuntimeState(project);
+
+  // Star rating resolver (bindPath & valueExpr override)
+  assert.deepEqual(
+    resolveStarRatingValue({ bindPath: 'variables.myStars', starMax: 5 }, state, project),
+    { value: 4, max: 5 },
+  );
+  assert.deepEqual(
+    resolveStarRatingValue({ valueExpr: '12', starMax: 5 }, state, project),
+    { value: 5, max: 5 },
+  );
+
+  // 4. New array conditions: array_is_empty, array_not_empty, array_length_lte
+  assert.equal(
+    evaluateConditions(
+      [
+        { id: 'c1', leftPath: 'arrays.pool', operator: 'array_is_empty', rightValue: '' },
+        { id: 'c2', leftPath: 'arrays.roster', operator: 'array_not_empty', rightValue: '' },
+        { id: 'c3', leftPath: 'arrays.roster', operator: 'array_length_lte', rightValue: '3' },
+      ],
+      state,
+      project,
+    ),
+    true,
+  );
+  assert.equal(
+    evaluateConditions(
+      [{ id: 'c4', leftPath: 'arrays.roster', operator: 'array_length_lte', rightValue: '2' }],
+      state,
+      project,
+    ),
+    false,
+  );
+
+  // 5. lookup_array_item saves both single field AND flattened dictionary record
+  const lookupRes = executeEventActions(
+    [
+      {
+        id: 'lk1',
+        type: 'lookup_array_item',
+        arrayName: 'roster',
+        matchField: 'id',
+        matchValueExpr: '{{variables.lookupId}}',
+        itemField: 'role',
+        targetPath: 'variables.foundRole',
+        dictName: 'selectedMember',
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  state = lookupRes.nextState;
+  assert.equal(state.data.variables.foundRole, 'Dance');
+  assert.equal(state.data.dictionaries.selectedMember?.name, 'Sora');
+  assert.equal(state.data.dictionaries.selectedMember?.rarity, 4);
+
+  // 6. clone_array deep-copies roster -> pool without mutating roster
+  const cloneRes = executeEventActions(
+    [
+      {
+        id: 'cl1',
+        type: 'clone_array',
+        arrayName: 'roster',
+        targetArrayName: 'pool',
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  state = cloneRes.nextState;
+  assert.equal(state.data.arrays.pool.length, 3);
+  assert.equal(
+    evaluateConditions(
+      [{ id: 'c5', leftPath: 'arrays.pool', operator: 'array_not_empty', rightValue: '' }],
+      state,
+      project,
+    ),
+    true,
+  );
+
+  // 7. repeat_event runs DoOneDraw 3 times using {{variables.pullCount}} & @repeatIndex (1+2+3 = 6)
+  const repRes = executeEventActions(
+    [
+      {
+        id: 'rp1',
+        type: 'repeat_event',
+        eventName: 'DoOneDraw',
+        repeatCountExpr: '{{variables.pullCount}}',
+      },
+    ],
+    state,
+    project,
+    [],
+    undefined,
+    0,
+    () => 0,
+  );
+  state = repRes.nextState;
+  assert.equal(state.data.variables.loopSum, 6);
+  assert.equal(state.data.arrays.pool.length, 0);
+  assert.equal(state.data.arrays.drawn.length, 3);
+  assert.equal(state.data.arrays.roster.length, 3); // original untouched
+
+  // 8. reset_array restores modified roster back to initial project defaults
+  const mutRes = executeEventActions(
+    [{ id: 'clr', type: 'clear_array', arrayName: 'roster' }],
+    state,
+    project,
+    [],
+  );
+  state = mutRes.nextState;
+  assert.equal(state.data.arrays.roster.length, 0);
+  const resetRes = executeEventActions(
+    [{ id: 'rst', type: 'reset_array', arrayName: 'roster' }],
+    state,
+    project,
+    [],
+  );
+  state = resetRes.nextState;
+  assert.equal(state.data.arrays.roster.length, 3);
+  assert.equal(state.data.arrays.roster[0].name, 'Hana');
+
+  // 9. Standalone HTML5 export parity & zero JS syntax errors
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("if (a.type === 'lookup_array_item'"));
+  assert.ok(html.includes("if (a.type === 'reset_array'"));
+  assert.ok(html.includes("if (a.type === 'clone_array'"));
+  assert.ok(html.includes("if (a.type === 'repeat_event'"));
+  assert.ok(html.includes("if (c.operator === 'array_length_lte')"));
+  assert.ok(html.includes("if (c.operator === 'array_is_empty')"));
+  assert.ok(html.includes("if (c.operator === 'array_not_empty')"));
+  assert.ok(html.includes("if (w.type === 'number_stepper')"));
+  assert.ok(html.includes("if (w.type === 'star_rating')"));
   const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
