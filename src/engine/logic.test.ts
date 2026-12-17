@@ -86,6 +86,7 @@ import {
   toHtmlDateInputValue,
   isWidgetDisabled,
   isWidgetVisibleForViewport,
+  matchesArrayFieldFilter,
   moveItemInList,
   navigateToSceneInState,
   normalizeBindPath,
@@ -7120,12 +7121,10 @@ test('v2.71: Array Exclusion Pool (excludeArrayName & removeFromSource), Move It
 });
 
 test('v2.72: Lookup/Reset/Clone Array, Repeat Event N Times, Array Empty/LTE Conditions, Number Stepper, Star Rating, Copy/Paste Style & HTML5 Export', () => {
-  assert.equal(ENGINE_VERSION, '2.72.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.72.0');
-  assert.ok(latestEn[0].title.includes('Repeat Event N Times'));
-  assert.ok((latestId[0].titleId ?? '').includes('Number Stepper'));
+  const entry272 = ENGINE_CHANGELOG.find((e) => e.version === '2.72.0');
+  assert.ok(entry272);
+  assert.ok(entry272.title.includes('Repeat Event N Times'));
+  assert.ok((entry272.titleId ?? '').includes('Number Stepper'));
 
   // 1. Copy / Paste style extractor includes visual props and excludes content/data props
   const styleExtracted = extractWidgetStyleProps({
@@ -7337,6 +7336,160 @@ test('v2.72: Lookup/Reset/Clone Array, Repeat Event N Times, Array Empty/LTE Con
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.73: Filter Array, Bulk Remove Matching Rows, Toggle Boolean, Scroll to Widget, Copy to Clipboard, Control Countdown, Text Area Widget & HTML5 Export', () => {
+  assert.equal(ENGINE_VERSION, '2.73.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.73.0');
+  assert.ok(latestEn[0].title.includes('Filter & Bulk Remove Array Rows'));
+  assert.ok((latestId[0].titleId ?? '').includes('Text Area Multi-Baris'));
+
+  // 1. Pure matchesArrayFieldFilter helper covers all 6 operators
+  const sampleRow = { id: 'r1', name: 'Aiko Star', tier: 'SSR', score: 85 };
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'tier', 'equals', 'ssr'), true);
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'tier', 'not_equals', 'SR'), true);
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'name', 'contains', 'star'), true);
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'name', 'not_contains', 'moon'), true);
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'score', 'gte', '85'), true);
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'score', 'gte', '90'), false);
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'score', 'lte', '85'), true);
+  assert.equal(matchesArrayFieldFilter(sampleRow, 'score', 'lte', '50'), false);
+
+  // 2. Build project & test all 6 new event actions in executeEventActions
+  const project = createDefaultProject();
+  project.data.variables.isDark = false;
+  project.data.variables.shareCode = 'OTG-999';
+  project.data.variables.playerNotes = '';
+  project.data.arrays.roster = [
+    { id: 'c1', name: 'Luna', tier: 'SSR', hp: 100 },
+    { id: 'c2', name: 'Kai', tier: 'SR', hp: 0 },
+    { id: 'c3', name: 'Sora', tier: 'SSR', hp: 40 },
+    { id: 'c4', name: 'Ren', tier: 'R', hp: -5 },
+  ];
+  project.data.arrays.ssrOnly = [];
+
+  let state = createInitialRuntimeState(project);
+
+  // 2a. toggle_boolean flips false -> true -> false
+  const t1 = executeEventActions(
+    [{ id: 'tb1', type: 'toggle_boolean', targetPath: 'variables.isDark' }],
+    state,
+    project,
+    [],
+  );
+  assert.equal(t1.nextState.data.variables.isDark, true);
+  const t2 = executeEventActions(
+    [{ id: 'tb2', type: 'toggle_boolean', targetPath: 'variables.isDark' }],
+    t1.nextState,
+    project,
+    [],
+  );
+  assert.equal(t2.nextState.data.variables.isDark, false);
+  state = t2.nextState;
+
+  // 2b. filter_array saves matching rows (tier === SSR) into ssrOnly without mutating roster
+  const fltRes = executeEventActions(
+    [
+      {
+        id: 'fa1',
+        type: 'filter_array',
+        arrayName: 'roster',
+        targetArrayName: 'ssrOnly',
+        matchField: 'tier',
+        filterOperator: 'equals',
+        matchValueExpr: 'SSR',
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  state = fltRes.nextState;
+  assert.deepEqual(
+    state.data.arrays.ssrOnly.map((r) => r.id),
+    ['c1', 'c3'],
+  );
+  assert.equal(state.data.arrays.roster.length, 4);
+
+  // 2c. remove_matching_array_items purges all rows with hp <= 0 (c2 and c4)
+  const rmRes = executeEventActions(
+    [
+      {
+        id: 'rm1',
+        type: 'remove_matching_array_items',
+        arrayName: 'roster',
+        matchField: 'hp',
+        filterOperator: 'lte',
+        matchValueExpr: '0',
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  state = rmRes.nextState;
+  assert.deepEqual(
+    state.data.arrays.roster.map((r) => r.id),
+    ['c1', 'c3'],
+  );
+
+  // 2d. scroll_to_widget, copy_to_clipboard, control_countdown emit typed commands & propagate cleanly
+  const cmdRes = executeEventActions(
+    [
+      { id: 'sc1', type: 'scroll_to_widget', targetWidgetId: 'target_card' },
+      { id: 'sc2', type: 'scroll_to_widget', targetWidgetId: '__top__' },
+      {
+        id: 'cp1',
+        type: 'copy_to_clipboard',
+        valueExpr: 'Code: {{variables.shareCode}}',
+        messageExpr: 'Copied {{variables.shareCode}}!',
+      },
+      {
+        id: 'cd1',
+        type: 'control_countdown',
+        targetWidgetId: 'timer_1',
+        countdownAction: 'restart',
+        durationSec: 15,
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  assert.deepEqual(cmdRes.scrollCommands, [{ targetWidgetId: 'target_card' }, { targetWidgetId: undefined }]);
+  assert.deepEqual(cmdRes.clipboardCommands, [{ text: 'Code: OTG-999', feedback: 'Copied OTG-999!' }]);
+  assert.ok(cmdRes.notices.includes('Copied OTG-999!'));
+  assert.deepEqual(cmdRes.countdownCommands, [{ widgetId: 'timer_1', action: 'restart', durationSec: 15 }]);
+
+  // 3. Standalone HTML5 export parity & zero JS syntax errors
+  project.scenes[0].widgets.push({
+    id: 'notes_ta',
+    type: 'textarea',
+    name: 'Journal Notes',
+    props: {
+      fieldLabel: 'Journal Notes',
+      placeholder: 'Write here...',
+      bindPath: 'variables.playerNotes',
+      textareaRows: 4,
+      maxLength: 120,
+      visible: true,
+    },
+  });
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("if (a.type === 'toggle_boolean'"));
+  assert.ok(html.includes("if (a.type === 'filter_array'"));
+  assert.ok(html.includes("if (a.type === 'remove_matching_array_items'"));
+  assert.ok(html.includes("if (a.type === 'scroll_to_widget')"));
+  assert.ok(html.includes("if (a.type === 'copy_to_clipboard')"));
+  assert.ok(html.includes("if (a.type === 'control_countdown'"));
+  assert.ok(html.includes("if (w.type === 'textarea')"));
+  assert.ok(html.includes('data-testid="runtime-textarea"'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
 
 
 

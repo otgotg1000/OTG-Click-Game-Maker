@@ -249,7 +249,7 @@ export function generateStandaloneHtml(project: GameProject): string {
   .field { display: flex; flex-direction: column; gap: 5px; width: 100%; min-width: 0; max-width: 100%; }
   .field.sc-field-in-hbox { width: auto; max-width: 100%; min-width: 0; flex: 0 1 auto; }
   .field label { font-size: calc(13px * var(--sc-font-scale, 1)); font-weight: 600; color: var(--sc-text, #334155); opacity: 0.85; }
-  .field input, .field select { padding: calc(9px * var(--sc-font-scale, 1)) calc(12px * var(--sc-font-scale, 1)); border: 1px solid var(--sc-border, #cbd5e1); border-radius: 8px; font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); }
+  .field input, .field select, .field textarea { padding: calc(9px * var(--sc-font-scale, 1)) calc(12px * var(--sc-font-scale, 1)); border: 1px solid var(--sc-border, #cbd5e1); border-radius: 8px; font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); width: 100%; }
   .sc-select-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(9px * var(--sc-font-scale, 1)) calc(12px * var(--sc-font-scale, 1)); border: 1px solid var(--sc-border, #cbd5e1); border-radius: var(--sc-radius, 8px); font-family: inherit; font-size: calc(14px * var(--sc-font-scale, 1)); background: var(--sc-surface, #fff); color: var(--sc-text, #0f172a); cursor: pointer; text-align: left; transition: border-color 140ms ease, box-shadow 140ms ease; max-width: 100%; min-width: 0; }
   .field.sc-field-in-hbox .sc-select-trigger { width: auto; min-width: 145px; max-width: 100%; }
   .sc-select-trigger:hover, .sc-select-trigger[aria-expanded="true"] { border-color: var(--sc-accent, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sc-accent, #2563eb) 22%, transparent); }
@@ -857,6 +857,8 @@ ${
   let notice = '';
   let toasts = [];
   let countdownRemaining = {};
+  let countdownTotals = {};
+  let countdownRunning = {};
   let countdownFired = {};
   let lastSceneId = null;
   let isSceneEnterRender = true;
@@ -1951,6 +1953,124 @@ ${
         state.settings.activeThemeId = tpl(a.themeId || '').trim() || undefined;
         syncActiveTheme();
       }
+      if (a.type === 'toggle_boolean' && a.targetPath) {
+        const cur = resolvePath(a.targetPath, ctx);
+        const isTruthy = cur === true || cur === 1 || String(cur ?? '').trim().toLowerCase() === 'true' || String(cur ?? '').trim() === '1';
+        setPath(a.targetPath, !isTruthy);
+      }
+      if (a.type === 'filter_array' && a.arrayName && a.targetArrayName && a.matchField) {
+        const srcName = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const dstName = String(a.targetArrayName || '').trim().replace(/^arrays\\./, '');
+        const mf = String(a.matchField || '').trim();
+        if (srcName && dstName && mf) {
+          const srcList = Array.isArray(state.data.arrays[srcName]) ? state.data.arrays[srcName] : [];
+          const exp = String(tpl(a.matchValueExpr || '', ctx) ?? '');
+          const op = a.filterOperator || 'equals';
+          state.data.arrays[dstName] = srcList.filter(row => {
+            if (!row || typeof row !== 'object') return false;
+            const rawV = row[mf];
+            const actS = rawV === undefined || rawV === null ? '' : String(rawV);
+            if (op === 'not_equals') return actS.trim().toLowerCase() !== exp.trim().toLowerCase();
+            if (op === 'contains') return actS.toLowerCase().includes(exp.toLowerCase());
+            if (op === 'not_contains') return !actS.toLowerCase().includes(exp.toLowerCase());
+            if (op === 'gte') { const na = Number(rawV), nb = Number(exp); return Number.isFinite(na) && Number.isFinite(nb) && na >= nb; }
+            if (op === 'lte') { const na = Number(rawV), nb = Number(exp); return Number.isFinite(na) && Number.isFinite(nb) && na <= nb; }
+            return actS.trim().toLowerCase() === exp.trim().toLowerCase();
+          }).map(row => JSON.parse(JSON.stringify(row)));
+        }
+      }
+      if (a.type === 'remove_matching_array_items' && a.arrayName && a.matchField) {
+        const arrName = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const mf = String(a.matchField || '').trim();
+        if (arrName && mf) {
+          const list = Array.isArray(state.data.arrays[arrName]) ? state.data.arrays[arrName] : [];
+          const exp = String(tpl(a.matchValueExpr || '', ctx) ?? '');
+          const op = a.filterOperator || 'equals';
+          state.data.arrays[arrName] = list.filter(row => {
+            if (!row || typeof row !== 'object') return true;
+            const rawV = row[mf];
+            const actS = rawV === undefined || rawV === null ? '' : String(rawV);
+            let matched = false;
+            if (op === 'not_equals') matched = actS.trim().toLowerCase() !== exp.trim().toLowerCase();
+            else if (op === 'contains') matched = actS.toLowerCase().includes(exp.toLowerCase());
+            else if (op === 'not_contains') matched = !actS.toLowerCase().includes(exp.toLowerCase());
+            else if (op === 'gte') { const na = Number(rawV), nb = Number(exp); matched = Number.isFinite(na) && Number.isFinite(nb) && na >= nb; }
+            else if (op === 'lte') { const na = Number(rawV), nb = Number(exp); matched = Number.isFinite(na) && Number.isFinite(nb) && na <= nb; }
+            else matched = actS.trim().toLowerCase() === exp.trim().toLowerCase();
+            return !matched;
+          });
+        }
+      }
+      if (a.type === 'scroll_to_widget') {
+        const targetId = String(a.targetWidgetId || '').trim();
+        requestAnimationFrame(() => {
+          if (!targetId || targetId === '__top__') {
+            const stageEl = document.getElementById('app');
+            if (stageEl && stageEl.scrollHeight > stageEl.clientHeight) {
+              stageEl.scrollTo({ top: 0, behavior: 'smooth' });
+            } else {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            return;
+          }
+          const found = Array.from(document.querySelectorAll('[data-widget-id]')).find(el => el.getAttribute('data-widget-id') === targetId);
+          if (found && typeof found.scrollIntoView === 'function') {
+            found.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      }
+      if (a.type === 'copy_to_clipboard') {
+        const textToCopy = tpl(a.valueExpr || '', ctx);
+        const fallbackCopy = () => {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = textToCopy;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            ta.style.pointerEvents = 'none';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch (e) {}
+        };
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(textToCopy).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+        if (a.messageExpr) {
+          const fb = tpl(a.messageExpr, ctx).trim();
+          if (fb) notice = fb;
+        }
+      }
+      if (a.type === 'control_countdown' && a.targetWidgetId) {
+        const wid = String(a.targetWidgetId).trim();
+        const actMode = a.countdownAction || 'start';
+        const overrideDur = (typeof a.durationSec === 'number' && Number.isFinite(a.durationSec) && a.durationSec > 0) ? Math.floor(a.durationSec) : 0;
+        const baseDur = Math.max(1, overrideDur || countdownTotals[wid] || 30);
+        if (actMode === 'start') {
+          if (overrideDur > 0) {
+            countdownTotals[wid] = overrideDur;
+            countdownRemaining[wid] = overrideDur;
+            countdownFired[wid] = false;
+          }
+          countdownRunning[wid] = true;
+        } else if (actMode === 'pause') {
+          countdownRunning[wid] = false;
+        } else if (actMode === 'reset') {
+          countdownTotals[wid] = baseDur;
+          countdownRemaining[wid] = baseDur;
+          countdownRunning[wid] = false;
+          countdownFired[wid] = false;
+        } else if (actMode === 'restart') {
+          countdownTotals[wid] = baseDur;
+          countdownRemaining[wid] = baseDur;
+          countdownRunning[wid] = true;
+          countdownFired[wid] = false;
+        }
+      }
     }
   }
 
@@ -2526,8 +2646,12 @@ ${
   function renderWidget(w, inHbox, inheritedTw) {
     const inHorizScroll = _inHorizScroll;
     _inHorizScroll = false;
-    const html = renderWidgetCore(w, inHbox, inheritedTw);
-    if (!html || inHbox || inHorizScroll) return html;
+    const rawHtml = renderWidgetCore(w, inHbox, inheritedTw);
+    if (!rawHtml) return '';
+    const html = (rawHtml.charAt(0) === '<' && rawHtml.indexOf('data-widget-id=') === -1)
+      ? rawHtml.replace(/^<([a-zA-Z0-9-]+)/, '<$1 data-widget-id="' + esc(w.id) + '"')
+      : rawHtml;
+    if (inHbox || inHorizScroll) return html;
     const spProps = Object.assign({}, w.props, state.widgetOverrides[w.id] || {});
     const stickyPos = spProps.stickyPosition;
     if (stickyPos !== 'top' && stickyPos !== 'bottom') return html;
@@ -2685,12 +2809,16 @@ ${
       }).join('')+'</div>';
     }
     if (w.type === 'countdown_timer') {
-      const total = Math.max(1, Number(p.durationSec) || 30);
+      const total = Math.max(1, Number(countdownTotals[w.id] || p.durationSec) || 30);
       if (!(w.id in countdownRemaining)) countdownRemaining[w.id] = total;
       const rem = Math.max(0, countdownRemaining[w.id]);
+      const isRun = !!countdownRunning[w.id];
       const mm = String(Math.floor(rem / 60)).padStart(2, '0'), ss = String(rem % 60).padStart(2, '0');
-      const pct = Math.round((rem / total) * 100);
-      return '<div class="panel'+anim+'" style="padding:12px 16px;gap:8px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>'+esc(tpl(p.fieldLabel||w.name))+'</strong><span style="font-family:monospace;font-weight:700;font-size:16px;">'+mm+':'+ss+'</span></div>'+(p.showProgressBar!==false?'<div style="height:8px;background:var(--sc-track,rgba(148,163,184,0.22));border-radius:99px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+THEME.accentColor+';"></div></div>':'')+'</div>';
+      const pct = Math.max(0, Math.min(100, Math.round((rem / total) * 100)));
+      const startBtn = (!isRun && rem > 0)
+        ? '<button type="button" data-countdown-start="'+esc(w.id)+'" style="padding:2px 8px;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;background:'+THEME.accentColor+';color:'+ACCENT_INK+';">Start</button>'
+        : '';
+      return '<div data-testid="runtime-countdown-'+esc(w.id)+'" class="panel'+anim+'" style="padding:12px 16px;gap:8px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>'+esc(tpl(p.fieldLabel||w.name))+'</strong><div style="display:flex;align-items:center;gap:8px;"><span style="font-family:monospace;font-weight:700;font-size:16px;">'+mm+':'+ss+'</span>'+startBtn+'</div></div>'+(p.showProgressBar!==false?'<div style="height:8px;background:var(--sc-track,rgba(148,163,184,0.22));border-radius:99px;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:'+THEME.accentColor+';"></div></div>':'')+'</div>';
     }
     const hoverCls = (eff) => eff === 'lift_zoom' ? ' sc-hover-lift-zoom' : eff === 'zoom' ? ' sc-hover-zoom' : eff === 'lift' ? ' sc-hover-lift' : eff === 'glow' ? ' sc-hover-glow' : '';
     const resolveCardColors = (props, isBar) => {
@@ -2910,6 +3038,18 @@ ${
       const rawVal = bp ? resolvePath(bp) : (localInputs[w.id] ?? '');
       const val = w.type === 'date_input' ? toHtmlDateVal(rawVal) : rawVal;
       return '<div class="field" style="'+cs+'"><label>'+esc(p.fieldLabel||w.name)+'</label><input type="'+(w.type==='date_input'?'date':'text')+'" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" value="'+esc(val==null?'':val)+'" placeholder="'+esc(p.placeholder||'')+'" style="caret-color:var(--sc-text,inherit);cursor:text;user-select:text;" /></div>';
+    }
+    if (w.type === 'textarea') {
+      const bp = normBindPath(p.bindPath);
+      const rawVal = bp ? resolvePath(bp) : (localInputs[w.id] ?? '');
+      const strVal = rawVal == null ? '' : String(rawVal);
+      const rows = Math.max(2, Math.min(12, Number(p.textareaRows) || 4));
+      const maxLen = Math.max(0, Number(p.maxLength) || 0);
+      const maxAttr = maxLen > 0 ? (' maxlength="'+maxLen+'" data-max-len="'+maxLen+'"') : '';
+      const headerHtml = (p.fieldLabel || maxLen > 0)
+        ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><label>'+esc(p.fieldLabel||'')+'</label>'+(maxLen>0?'<span data-textarea-count="'+esc(w.id)+'" style="font-size:11px;font-family:monospace;opacity:0.65;">'+strVal.length+' / '+maxLen+'</span>':'')+'</div>'
+        : '';
+      return '<div class="field'+anim+'" style="'+cs+'">'+headerHtml+'<textarea data-testid="runtime-textarea" data-bind="'+esc(bp)+'" data-input-widget="'+w.id+'" rows="'+rows+'"'+maxAttr+' placeholder="'+esc(p.placeholder||'')+'" style="caret-color:var(--sc-text,inherit);cursor:text;user-select:text;resize:vertical;">'+esc(strVal)+'</textarea></div>';
     }
     if (w.type === 'checkbox') {
       const bp = normBindPath(p.bindPath);
@@ -3780,6 +3920,8 @@ ${
     activeIntervals.forEach(clearInterval);
     activeIntervals = [];
     countdownRemaining = {};
+    countdownTotals = {};
+    countdownRunning = {};
     countdownFired = {};
     const rules = (scene.events || []).concat(PROJECT.globalEvents || []).filter(ev => ev.enabled && ev.trigger.type === 'on_timer');
     rules.forEach(ev => {
@@ -3795,14 +3937,19 @@ ${
     flat.filter(w => w.type === 'countdown_timer').forEach(w => {
       const total = Math.max(1, Number(w.props && w.props.durationSec) || 30);
       countdownRemaining[w.id] = total;
-      if (w.props && w.props.autoStart === false) return;
+      countdownTotals[w.id] = total;
+      countdownRunning[w.id] = !(w.props && w.props.autoStart === false);
       activeIntervals.push(setInterval(() => {
+        if (!countdownRunning[w.id]) return;
         if (countdownRemaining[w.id] > 0) {
           countdownRemaining[w.id] -= 1;
-          if (countdownRemaining[w.id] <= 0 && !countdownFired[w.id]) {
-            countdownFired[w.id] = true;
-            const sc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
-            fireEvents(sc, 'on_countdown_end', { widgetId: w.id }, {});
+          if (countdownRemaining[w.id] <= 0) {
+            countdownRunning[w.id] = false;
+            if (!countdownFired[w.id]) {
+              countdownFired[w.id] = true;
+              const sc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+              fireEvents(sc, 'on_countdown_end', { widgetId: w.id }, {});
+            }
           }
           render();
         }
@@ -4612,6 +4759,11 @@ ${
         const nextVal = isDateInput ? toDdMmYyyy(el.value) : el.value;
         if (bp) setPath(bp, nextVal);
         else if (wid) localInputs[wid] = nextVal;
+        const maxL = Number(el.getAttribute('data-max-len') || 0);
+        if (wid && maxL > 0) {
+          const cntEl = Array.from(document.querySelectorAll('[data-textarea-count]')).find(x => x.getAttribute('data-textarea-count') === wid);
+          if (cntEl) cntEl.textContent = String(el.value.length) + ' / ' + String(maxL);
+        }
       });
       el.addEventListener('change', () => {
         const nextVal = isDateInput ? toDdMmYyyy(el.value) : el.value;
@@ -4619,6 +4771,15 @@ ${
         else if (wid) localInputs[wid] = nextVal;
         if (wid) fireEvents(scene, 'on_input_change', { widgetId: wid }, { inputValue: nextVal });
         render();
+      });
+    });
+    qAll('[data-countdown-start]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const wid = btn.getAttribute('data-countdown-start');
+        if (wid) {
+          countdownRunning[wid] = true;
+          render();
+        }
       });
     });
     qAll('[data-bind-bool]').forEach(el => {

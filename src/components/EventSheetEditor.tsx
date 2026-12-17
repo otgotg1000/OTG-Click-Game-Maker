@@ -40,6 +40,7 @@ import { flattenWidgets, resolveSceneWidgetsWithPrefabs } from '../engine/treeUt
 import type {
   ConditionOperator,
   CustomEventRecipe,
+  DataFilterOperator,
   EventAction,
   EventActionType,
   EventCondition,
@@ -107,12 +108,15 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   go_back_scene: 'Go Back to Previous Scene (History)',
   confirm_dialog: 'Ask Confirmation Popup (Confirm / Cancel)',
   set_value: 'Set Variable / Dictionary Value',
+  toggle_boolean: 'Toggle Boolean (True ↔ False)',
   add_number: 'Add / Subtract Number',
   compute_math: 'Math Formula (e.g. a + b * 2)',
   set_random_number: 'Set Random Number (Min..Max)',
   weighted_choice: 'Weighted Random Roll / Gacha',
   for_each_array: 'For-Each Array Loop (Update All Items)',
   update_array_items: 'Update Matching Array Items (by ID or Filter)',
+  filter_array: 'Filter Array → Save Matching Rows to New Array',
+  remove_matching_array_items: 'Remove All Matching Rows from Array',
   sort_array: 'Sort Array (A–Z / Highest / Lowest)',
   shuffle_array: 'Shuffle Array (Randomize Order)',
   clear_array: 'Clear Array (Empty All Items)',
@@ -129,6 +133,8 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   delete_dict_entry: 'Delete Key from Dictionary',
   append_record_to_array: 'Append New Record to Array',
   set_widget_prop: 'Change Widget Property (Text / Photo / Color / Card Style / Visible)',
+  scroll_to_widget: 'Smooth Scroll to Widget / Top of Scene',
+  control_countdown: 'Control Countdown Timer (Start / Pause / Reset / Restart)',
   open_modal: 'Open Modal / Popup Box',
   close_modal: 'Close Modal / Popup Box',
   open_sidebar: 'Open Sidebar Drawer',
@@ -160,6 +166,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   show_notice: 'Show Notification Message',
   show_toast: 'Show Achievement / Reward Toast',
   floating_text: 'Spawn Floating Click Text (+10 Gold!)',
+  copy_to_clipboard: 'Copy Text / Code to Clipboard',
   set_game_theme: 'Switch Game Color Theme',
 };
 
@@ -528,6 +535,27 @@ export function EventSheetEditor({
                       defaults.floatingSize = act.floatingSize || 'md';
                     } else if (nextType === 'set_game_theme') {
                       defaults.themeId = act.themeId || project.gameThemes?.[0]?.id || 'dark';
+                    } else if (nextType === 'toggle_boolean') {
+                      defaults.targetPath = act.targetPath || 'variables.isEnabled';
+                    } else if (nextType === 'filter_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.targetArrayName = act.targetArrayName || 'filteredItems';
+                      defaults.matchField = act.matchField || 'status';
+                      defaults.filterOperator = act.filterOperator || 'equals';
+                      defaults.matchValueExpr = act.matchValueExpr ?? 'active';
+                    } else if (nextType === 'remove_matching_array_items') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.matchField = act.matchField || 'status';
+                      defaults.filterOperator = act.filterOperator || 'equals';
+                      defaults.matchValueExpr = act.matchValueExpr ?? 'eliminated';
+                    } else if (nextType === 'scroll_to_widget') {
+                      defaults.targetWidgetId = act.targetWidgetId || '__top__';
+                    } else if (nextType === 'copy_to_clipboard') {
+                      defaults.valueExpr = act.valueExpr || '{{variables.shareCode}}';
+                      defaults.messageExpr = act.messageExpr ?? 'Copied to clipboard!';
+                    } else if (nextType === 'control_countdown') {
+                      defaults.targetWidgetId = act.targetWidgetId || countdownWidgets[0]?.id || '';
+                      defaults.countdownAction = act.countdownAction || 'start';
                     } else if (nextType === 'save_slot' || nextType === 'load_slot') {
                       defaults.slotId = act.slotId ?? 1;
                     }
@@ -3149,6 +3177,388 @@ export function EventSheetEditor({
                     ))}
                   </optgroup>
                 </select>
+              </div>
+            )}
+
+            {act.type === 'toggle_boolean' && (
+              <div className="space-y-1.5" data-testid="toggle-boolean-editor">
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Boolean Variable / Dictionary Path to Flip
+                </label>
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="text"
+                    aria-label="Boolean path to toggle"
+                    value={act.targetPath ?? ''}
+                    onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                    placeholder="variables.isDarkMode or dictionaries.flags.seenIntro"
+                    className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                  <InsertVariableButton
+                    project={project}
+                    compact
+                    mode="path"
+                    ariaLabel="Insert path into Toggle Boolean"
+                    testId="action-insert-toggle-boolean-path"
+                    onInsert={(path) => updateAction(act.id, { targetPath: path })}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Flips <code className="font-mono">true → false</code> and <code className="font-mono">false → true</code> in one click—no need for separate IF/ELSE branches.
+                </p>
+              </div>
+            )}
+
+            {act.type === 'filter_array' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const fieldListId = `filter-arr-fields-${act.id}`;
+              const destListId = `filter-arr-dest-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="filter-array-editor">
+                  <datalist id={fieldListId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <datalist id={destListId}>
+                    {arrayNames.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Source Array
+                      </label>
+                      <select
+                        aria-label="Filter source array"
+                        value={chosenArr}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Save Matching Rows to Array
+                      </label>
+                      <input
+                        type="text"
+                        list={destListId}
+                        aria-label="Filter destination array"
+                        value={act.targetArrayName ?? ''}
+                        onChange={(e) => updateAction(act.id, { targetArrayName: e.target.value })}
+                        placeholder="e.g. ssrPool or activeQuests"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Where Field
+                      </label>
+                      <input
+                        type="text"
+                        list={fieldListId}
+                        aria-label="Filter match field"
+                        value={act.matchField ?? ''}
+                        onChange={(e) => updateAction(act.id, { matchField: e.target.value })}
+                        placeholder="e.g. rarity, status, score"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Operator
+                      </label>
+                      <select
+                        aria-label="Filter operator"
+                        value={act.filterOperator ?? 'equals'}
+                        onChange={(e) =>
+                          updateAction(act.id, { filterOperator: e.target.value as DataFilterOperator })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="equals">Equals (=)</option>
+                        <option value="not_equals">Not Equals (≠)</option>
+                        <option value="contains">Contains</option>
+                        <option value="not_contains">Does Not Contain</option>
+                        <option value="gte">Greater or Equal (≥)</option>
+                        <option value="lte">Less or Equal (≤)</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Match Value
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          aria-label="Filter match value"
+                          value={act.matchValueExpr ?? ''}
+                          onChange={(e) => updateAction(act.id, { matchValueExpr: e.target.value })}
+                          placeholder="e.g. SSR or {{variables.tier}}"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="template"
+                          includeEventSyntax
+                          ariaLabel="Insert variable into Filter Match Value"
+                          testId="action-insert-filter-match-value"
+                          onInsert={(tok) =>
+                            updateAction(act.id, { matchValueExpr: `${act.matchValueExpr ?? ''}${tok}` })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {act.type === 'remove_matching_array_items' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const fieldListId = `remove-match-fields-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="remove-matching-editor">
+                  <datalist id={fieldListId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Target Array
+                      </label>
+                      <select
+                        aria-label="Remove matching target array"
+                        value={chosenArr}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Where Field
+                      </label>
+                      <input
+                        type="text"
+                        list={fieldListId}
+                        aria-label="Remove matching field"
+                        value={act.matchField ?? ''}
+                        onChange={(e) => updateAction(act.id, { matchField: e.target.value })}
+                        placeholder="e.g. hp, status"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Operator
+                      </label>
+                      <select
+                        aria-label="Remove matching operator"
+                        value={act.filterOperator ?? 'equals'}
+                        onChange={(e) =>
+                          updateAction(act.id, { filterOperator: e.target.value as DataFilterOperator })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="equals">Equals (=)</option>
+                        <option value="not_equals">Not Equals (≠)</option>
+                        <option value="contains">Contains</option>
+                        <option value="not_contains">Does Not Contain</option>
+                        <option value="gte">Greater or Equal (≥)</option>
+                        <option value="lte">Less or Equal (≤)</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Match Value
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          aria-label="Remove matching value"
+                          value={act.matchValueExpr ?? ''}
+                          onChange={(e) => updateAction(act.id, { matchValueExpr: e.target.value })}
+                          placeholder="e.g. 0 or eliminated"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="template"
+                          includeEventSyntax
+                          ariaLabel="Insert variable into Remove Matching value"
+                          testId="action-insert-remove-match-value"
+                          onInsert={(tok) =>
+                            updateAction(act.id, { matchValueExpr: `${act.matchValueExpr ?? ''}${tok}` })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Removes every row matching this rule (e.g., <code className="font-mono">hp ≤ 0</code> or <code className="font-mono">status = eliminated</code>).
+                  </p>
+                </div>
+              );
+            })()}
+
+            {act.type === 'scroll_to_widget' && (
+              <div className="flex flex-wrap items-center gap-2" data-testid="scroll-to-widget-editor">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  Scroll Target:
+                </label>
+                <select
+                  aria-label="Scroll target widget"
+                  value={act.targetWidgetId ?? '__top__'}
+                  onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                  className="flex-1 min-w-[220px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <option value="__top__">↑ Top of Scene (Scroll to Top)</option>
+                  {allWidgets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} ({w.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {act.type === 'copy_to_clipboard' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="copy-clipboard-editor">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Text / Code to Copy
+                  </label>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      aria-label="Text to copy to clipboard"
+                      value={act.valueExpr ?? ''}
+                      onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                      placeholder="e.g. Score: {{variables.score}} | Code: {{variables.seed}}"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable into Copy to Clipboard text"
+                      testId="action-insert-clipboard-text"
+                      onInsert={(tok) =>
+                        updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Optional Notice Feedback
+                  </label>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      aria-label="Clipboard copied feedback message"
+                      value={act.messageExpr ?? ''}
+                      onChange={(e) => updateAction(act.id, { messageExpr: e.target.value })}
+                      placeholder="Copied to clipboard! (optional)"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable into Clipboard feedback message"
+                      testId="action-insert-clipboard-feedback"
+                      onInsert={(tok) =>
+                        updateAction(act.id, { messageExpr: `${act.messageExpr ?? ''}${tok}` })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {act.type === 'control_countdown' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" data-testid="control-countdown-editor">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Countdown Timer Widget
+                  </label>
+                  <select
+                    aria-label="Target countdown timer widget"
+                    value={act.targetWidgetId ?? ''}
+                    onChange={(e) => updateAction(act.id, { targetWidgetId: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    <option value="">-- Select Countdown Timer --</option>
+                    {(countdownWidgets.length > 0 ? countdownWidgets : allWidgets).map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({w.type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Action
+                  </label>
+                  <select
+                    aria-label="Countdown control action"
+                    value={act.countdownAction ?? 'start'}
+                    onChange={(e) =>
+                      updateAction(act.id, {
+                        countdownAction: e.target.value as 'start' | 'pause' | 'reset' | 'restart',
+                      })
+                    }
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    <option value="start">Start / Resume</option>
+                    <option value="pause">Pause</option>
+                    <option value="reset">Reset (and Pause)</option>
+                    <option value="restart">Restart (Reset & Start Now)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Override Duration (sec, opt)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={86400}
+                    aria-label="Optional override duration in seconds"
+                    value={act.durationSec ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const num = raw === '' ? undefined : Math.max(1, Number(raw) || 1);
+                      updateAction(act.id, { durationSec: num });
+                    }}
+                    placeholder="Keep widget default"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                  />
+                </div>
               </div>
             )}
 

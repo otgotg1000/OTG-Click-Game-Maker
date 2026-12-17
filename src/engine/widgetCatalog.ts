@@ -557,6 +557,27 @@ export const WIDGET_CATALOG: WidgetTemplate[] = [
     }),
   },
   {
+    type: 'textarea',
+    label: 'Text Area (Multi-Line)',
+    category: 'Inputs & Controls',
+    description: 'Multi-line text box for character bios, journals, notes, or custom prompts bound to any variable.',
+    isContainer: false,
+    create: () => ({
+      id: uid('txtarea'),
+      type: 'textarea',
+      name: 'Text Area',
+      props: {
+        fieldLabel: 'Notes / Bio',
+        placeholder: 'Write here...',
+        bindPath: 'variables.playerNotes',
+        textareaRows: 4,
+        maxLength: 0,
+        opacity: 100,
+        visible: true,
+      },
+    }),
+  },
+  {
     type: 'date_input',
     label: 'Date Picker',
     category: 'Inputs & Controls',

@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.72.0';
-export const ENGINE_SHORT_VERSION = 'v2.72';
-export const ENGINE_RELEASE_SUMMARY = 'Lookup/Reset/Clone Array, Repeat Event Loop, Array Empty Conditions, Number Stepper, Star Rating & Copy/Paste Style';
+export const ENGINE_VERSION = '2.73.0';
+export const ENGINE_SHORT_VERSION = 'v2.73';
+export const ENGINE_RELEASE_SUMMARY = 'Filter & Bulk Remove Array Rows, Toggle Boolean, Scroll to Widget, Copy to Clipboard, Control Countdown & Multi-Line Text Area';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,28 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.73.0',
+    shortVersion: 'v2.73',
+    title: 'Filter & Bulk Remove Array Rows, Toggle Boolean, Scroll to Widget, Copy to Clipboard, Control Countdown & Multi-Line Text Area',
+    titleId: 'Filter & Hapus Massal Baris Array, Toggle Boolean, Scroll ke Widget, Salin ke Clipboard, Kontrol Countdown & Text Area Multi-Baris',
+    highlights: [
+      '2 New Array Filtering Actions — Filter Array → New Array & Remove All Matching Rows: build filtered subsets (equals, not equals, contains, >=, <=) into a target array or purge all rows matching a rule (e.g. hp <= 0 or status = eliminated) in one step.',
+      'New Action — Toggle Boolean (True ↔ False): flip any boolean variable or dictionary flag in one click without writing separate IF/ELSE branches.',
+      'New Action — Smooth Scroll to Widget / Top of Scene: smoothly scroll directly to any widget or back to the top of long scenes.',
+      'New Action — Copy Text / Code to Clipboard: copy resolved text or share codes with {{variables.*}} and optional toast notice feedback, with full iframe fallback support.',
+      'New Action — Control Countdown Timer: Start, Pause, Reset, or Restart any Countdown Timer widget from the Event Sheet, with optional duration override.',
+      'New Widget — Text Area (Multi-Line): multi-line input box with configurable visible rows, optional live character counter (max length), On Value Change events, and full Playtest & HTML5 Export parity.',
+    ],
+    highlightsId: [
+      '2 Aksi Filter Array Baru — Filter Array → Array Baru & Hapus Semua Baris Cocok: salin baris yang memenuhi aturan (=, !=, berisi, >=, <=) ke array tujuan baru atau hapus massal semua baris cocok (mis. hp <= 0 atau status = eliminated) dalam 1 langkah.',
+      'Aksi Baru — Toggle Boolean (True ↔ False): balik nilai variabel boolean atau flag dictionary dalam satu klik tanpa perlu membuat cabang IF/ELSE terpisah.',
+      'Aksi Baru — Smooth Scroll ke Widget / Atas Scene: gulir layar secara halus langsung menuju widget tertentu atau kembali ke bagian paling atas scene.',
+      'Aksi Baru — Salin Teks / Kode ke Clipboard: salin teks dinamis atau kode share dengan {{variables.*}} beserta notifikasi opsional dan fallback aman di iframe.',
+      'Aksi Baru — Kontrol Countdown Timer: jalankan Start, Pause, Reset, atau Restart pada widget Countdown Timer langsung dari Event Sheet, lengkap dengan opsi ubah durasi detik.',
+      'Widget Baru — Text Area (Multi-Baris): kotak ketik multi-baris untuk bio, catatan, atau jurnal dengan pengaturan jumlah baris, batas & penghitung karakter otomatis, event On Value Change, serta dukungan penuh di Playtest dan Export HTML5.',
+    ],
+  },
   {
     version: '2.72.0',
     shortVersion: 'v2.72',

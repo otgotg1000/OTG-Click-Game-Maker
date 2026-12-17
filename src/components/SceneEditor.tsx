@@ -494,6 +494,7 @@ export function SceneEditor({
   ) => {
     const isInputWidget =
       widget.type === 'input' ||
+      widget.type === 'textarea' ||
       widget.type === 'date_input' ||
       widget.type === 'select' ||
       widget.type === 'slider' ||
@@ -2125,6 +2126,30 @@ export function SceneEditor({
             >
               <span className={`min-w-0 flex-1 ${resolveTextWrapClass(effectiveTextWrap, 'truncate')}`}>{firstLabel}</span>
               <ChevronDown className="h-3.5 w-3.5 opacity-55 shrink-0" aria-hidden="true" />
+            </div>
+          </div>
+        );
+      }
+
+      if (w.type === 'textarea') {
+        const rows = Math.max(2, Math.min(12, Number(p.textareaRows ?? 4) || 4));
+        const maxLen = Number(p.maxLength ?? 0) || 0;
+        return (
+          <div className="space-y-1 rounded p-1" style={customStyle} data-testid="canvas-textarea">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+              <span>{p.fieldLabel || w.name}</span>
+              <span className="text-[10px] font-normal text-slate-400 font-mono">
+                {rows} rows{maxLen > 0 ? ` · max ${maxLen}` : ''}
+              </span>
+            </div>
+            <div
+              className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-[11px] text-slate-500 dark:text-slate-400"
+              style={{ minHeight: `${Math.min(120, Math.max(48, rows * 18))}px` }}
+            >
+              <div className="opacity-70">{p.placeholder || 'Write here...'}</div>
+              <div className="mt-1 text-[10px] font-mono opacity-60">
+                textarea → {p.bindPath || 'unbound'}
+              </div>
             </div>
           </div>
         );
@@ -4642,6 +4667,7 @@ export function SceneEditor({
                           selectedWidget.type === 'data_table'
                             ? 'On Item / Row Click'
                             : selectedWidget.type === 'input' ||
+                                selectedWidget.type === 'textarea' ||
                                 selectedWidget.type === 'date_input' ||
                                 selectedWidget.type === 'select' ||
                                 selectedWidget.type === 'slider' ||
@@ -8350,6 +8376,7 @@ export function SceneEditor({
                 )}
 
                 {(selectedWidget.type === 'input' ||
+                  selectedWidget.type === 'textarea' ||
                   selectedWidget.type === 'date_input' ||
                   selectedWidget.type === 'select' ||
                   selectedWidget.type === 'slider' ||
@@ -8371,7 +8398,7 @@ export function SceneEditor({
                         className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm"
                       />
                     </div>
-                    {selectedWidget.type === 'input' && (
+                    {(selectedWidget.type === 'input' || selectedWidget.type === 'textarea') && (
                       <div>
                         <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Placeholder Text
@@ -8382,9 +8409,57 @@ export function SceneEditor({
                           onChange={(e) =>
                             updateSelectedWidget((w) => ({ ...w, props: { ...w.props, placeholder: e.target.value } }))
                           }
-                          placeholder="Enter text..."
+                          placeholder={selectedWidget.type === 'textarea' ? 'Write here...' : 'Enter text...'}
                           className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
                         />
+                      </div>
+                    )}
+                    {selectedWidget.type === 'textarea' && (
+                      <div className="grid grid-cols-2 gap-2" data-testid="insp-textarea-section">
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Visible Rows
+                          </label>
+                          <input
+                            type="number"
+                            min={2}
+                            max={12}
+                            aria-label="Text area visible rows"
+                            value={selectedWidget.props.textareaRows ?? 4}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  textareaRows: Math.max(2, Math.min(12, Number(e.target.value) || 4)),
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Max Chars (0 = ∞)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={20000}
+                            aria-label="Text area maximum character length"
+                            value={selectedWidget.props.maxLength ?? 0}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: {
+                                  ...w.props,
+                                  maxLength: Math.max(0, Number(e.target.value) || 0),
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-mono"
+                          />
+                        </div>
                       </div>
                     )}
                     <div>

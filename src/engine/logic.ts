@@ -2036,6 +2036,58 @@ export interface PendingConfirmPrompt {
   cancelEventName?: string;
 }
 
+export interface ScrollCommand {
+  targetWidgetId?: string;
+}
+
+export interface ClipboardCommand {
+  text: string;
+  feedback?: string;
+}
+
+export interface CountdownControlCommand {
+  widgetId: string;
+  action: 'start' | 'pause' | 'reset' | 'restart';
+  durationSec?: number;
+}
+
+export function matchesArrayFieldFilter(
+  item: DataRecord,
+  field: string,
+  operator: DataFilterOperator | undefined,
+  expected: string,
+): boolean {
+  const key = (field ?? '').trim();
+  if (!key) return false;
+  const rawVal = item[key];
+  const actualStr = rawVal === undefined || rawVal === null ? '' : String(rawVal);
+  const expectedStr = String(expected ?? '');
+  const op: DataFilterOperator = operator ?? 'equals';
+
+  switch (op) {
+    case 'equals':
+      return actualStr.trim().toLowerCase() === expectedStr.trim().toLowerCase();
+    case 'not_equals':
+      return actualStr.trim().toLowerCase() !== expectedStr.trim().toLowerCase();
+    case 'contains':
+      return actualStr.toLowerCase().includes(expectedStr.toLowerCase());
+    case 'not_contains':
+      return !actualStr.toLowerCase().includes(expectedStr.toLowerCase());
+    case 'gte': {
+      const a = Number(rawVal);
+      const b = Number(expectedStr);
+      return Number.isFinite(a) && Number.isFinite(b) && a >= b;
+    }
+    case 'lte': {
+      const a = Number(rawVal);
+      const b = Number(expectedStr);
+      return Number.isFinite(a) && Number.isFinite(b) && a <= b;
+    }
+    default:
+      return actualStr.trim().toLowerCase() === expectedStr.trim().toLowerCase();
+  }
+}
+
 export interface EventExecutionResult {
   nextState: GameRuntimeState;
   notices: string[];
@@ -2044,6 +2096,9 @@ export interface EventExecutionResult {
   audioCommand?: { type: 'play'; trackId: string } | { type: 'stop' };
   sfxCommands: SfxCommand[];
   screenEffects: ScreenEffectCommand[];
+  scrollCommands: ScrollCommand[];
+  clipboardCommands: ClipboardCommand[];
+  countdownCommands: CountdownControlCommand[];
   saveSlotId?: number;
   autoSave?: boolean;
   loadSlotId?: number;
@@ -2527,6 +2582,18 @@ function summarizeAction(action: EventAction): string {
       return `Floating Text: ${action.floatingTextExpr ?? '+1'}`;
     case 'set_game_theme':
       return `Switch Theme → ${action.themeId ?? 'default'}`;
+    case 'toggle_boolean':
+      return `Toggle ${action.targetPath || 'variable'} (true ↔ false)`;
+    case 'filter_array':
+      return `Filter arrays.${action.arrayName ?? ''} (${action.matchField || 'field'} ${action.filterOperator ?? 'equals'} ${action.matchValueExpr ?? ''}) → arrays.${action.targetArrayName ?? ''}`;
+    case 'remove_matching_array_items':
+      return `Remove matching from arrays.${action.arrayName ?? ''} (${action.matchField || 'field'} ${action.filterOperator ?? 'equals'} ${action.matchValueExpr ?? ''})`;
+    case 'scroll_to_widget':
+      return action.targetWidgetId ? `Scroll to widget (${action.targetWidgetId})` : `Scroll to Top`;
+    case 'copy_to_clipboard':
+      return `Copy to Clipboard: ${action.valueExpr ?? ''}`;
+    case 'control_countdown':
+      return `Countdown (${action.countdownAction ?? 'start'})${action.durationSec ? ` ${action.durationSec}s` : ''}`;
     default:
       return action.type;
   }
@@ -2598,6 +2665,9 @@ export function executeEventActions(
       floatingTexts: [],
       sfxCommands: [],
       screenEffects: [],
+      scrollCommands: [],
+      clipboardCommands: [],
+      countdownCommands: [],
       traces: [],
       delayedContinuations: [],
     };
@@ -2609,6 +2679,9 @@ export function executeEventActions(
   const floatingTexts: FloatingTextCommand[] = [];
   const sfxCommands: SfxCommand[] = [];
   const screenEffects: ScreenEffectCommand[] = [];
+  const scrollCommands: ScrollCommand[] = [];
+  const clipboardCommands: ClipboardCommand[] = [];
+  const countdownCommands: CountdownControlCommand[] = [];
   const traces: EventTraceEntry[] = [];
   const delayedContinuations: DelayedContinuation[] = [];
   let audioCommand: EventExecutionResult['audioCommand'];
@@ -2641,6 +2714,9 @@ export function executeEventActions(
           audioCommand,
           sfxCommands,
           screenEffects,
+          scrollCommands,
+          clipboardCommands,
+          countdownCommands,
           saveSlotId,
           autoSave,
           loadSlotId,
@@ -2699,6 +2775,9 @@ export function executeEventActions(
           audioCommand,
           sfxCommands,
           screenEffects,
+          scrollCommands,
+          clipboardCommands,
+          countdownCommands,
           saveSlotId,
           autoSave,
           loadSlotId,
@@ -2770,6 +2849,19 @@ export function executeEventActions(
             }
           }
           nextState = setPathValue(nextState, action.targetPath, resolved);
+        }
+        break;
+      }
+
+      case 'toggle_boolean': {
+        if (action.targetPath) {
+          const cur = resolvePathValue(action.targetPath, nextState, project, ctx);
+          const isTruthy =
+            cur === true ||
+            cur === 1 ||
+            String(cur ?? '').trim().toLowerCase() === 'true' ||
+            String(cur ?? '').trim() === '1';
+          nextState = setPathValue(nextState, action.targetPath, !isTruthy);
         }
         break;
       }
@@ -2947,6 +3039,49 @@ export function executeEventActions(
             arrays: {
               ...nextState.data.arrays,
               [arrName]: updatedList,
+            },
+          },
+        };
+        break;
+      }
+
+      case 'filter_array': {
+        const srcName = (action.arrayName ?? '').trim();
+        const dstName = (action.targetArrayName ?? '').trim();
+        const matchField = (action.matchField ?? '').trim();
+        if (!srcName || !dstName || !matchField) break;
+        const srcList = nextState.data.arrays[srcName] ?? [];
+        const expected = String(resolveExpression(action.matchValueExpr ?? '', nextState, project, ctx) ?? '');
+        const filtered = srcList
+          .filter((row) => matchesArrayFieldFilter(row, matchField, action.filterOperator, expected))
+          .map((row) => JSON.parse(JSON.stringify(row)) as DataRecord);
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [dstName]: filtered,
+            },
+          },
+        };
+        break;
+      }
+
+      case 'remove_matching_array_items': {
+        const arrName = (action.arrayName ?? '').trim();
+        const matchField = (action.matchField ?? '').trim();
+        if (!arrName || !matchField) break;
+        const list = nextState.data.arrays[arrName] ?? [];
+        const expected = String(resolveExpression(action.matchValueExpr ?? '', nextState, project, ctx) ?? '');
+        const kept = list.filter((row) => !matchesArrayFieldFilter(row, matchField, action.filterOperator, expected));
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: kept,
             },
           },
         };
@@ -3590,6 +3725,9 @@ export function executeEventActions(
           floatingTexts.push(...chained.floatingTexts);
           sfxCommands.push(...chained.sfxCommands);
           screenEffects.push(...chained.screenEffects);
+          scrollCommands.push(...chained.scrollCommands);
+          clipboardCommands.push(...chained.clipboardCommands);
+          countdownCommands.push(...chained.countdownCommands);
           traces.push(...chained.traces);
           delayedContinuations.push(...chained.delayedContinuations);
           if (chained.audioCommand) audioCommand = chained.audioCommand;
@@ -3630,6 +3768,9 @@ export function executeEventActions(
             floatingTexts.push(...chained.floatingTexts);
             sfxCommands.push(...chained.sfxCommands);
             screenEffects.push(...chained.screenEffects);
+            scrollCommands.push(...chained.scrollCommands);
+            clipboardCommands.push(...chained.clipboardCommands);
+            countdownCommands.push(...chained.countdownCommands);
             traces.push(...chained.traces);
             delayedContinuations.push(...chained.delayedContinuations);
             if (chained.audioCommand) audioCommand = chained.audioCommand;
@@ -3670,6 +3811,9 @@ export function executeEventActions(
           floatingTexts.push(...chained.floatingTexts);
           sfxCommands.push(...chained.sfxCommands);
           screenEffects.push(...chained.screenEffects);
+          scrollCommands.push(...chained.scrollCommands);
+          clipboardCommands.push(...chained.clipboardCommands);
+          countdownCommands.push(...chained.countdownCommands);
           traces.push(...chained.traces);
           delayedContinuations.push(...chained.delayedContinuations);
           if (chained.audioCommand) audioCommand = chained.audioCommand;
@@ -3709,6 +3853,9 @@ export function executeEventActions(
           floatingTexts.push(...chained.floatingTexts);
           sfxCommands.push(...chained.sfxCommands);
           screenEffects.push(...chained.screenEffects);
+          scrollCommands.push(...chained.scrollCommands);
+          clipboardCommands.push(...chained.clipboardCommands);
+          countdownCommands.push(...chained.countdownCommands);
           traces.push(...chained.traces);
           delayedContinuations.push(...chained.delayedContinuations);
           if (chained.audioCommand) audioCommand = chained.audioCommand;
@@ -3889,6 +4036,45 @@ export function executeEventActions(
         };
         break;
       }
+
+      case 'scroll_to_widget': {
+        const targetId = (action.targetWidgetId ?? '').trim();
+        scrollCommands.push({
+          targetWidgetId: targetId && targetId !== '__top__' ? targetId : undefined,
+        });
+        break;
+      }
+
+      case 'copy_to_clipboard': {
+        const text = resolveTemplateString(action.valueExpr ?? '', nextState, project, ctx);
+        const feedback = action.messageExpr
+          ? resolveTemplateString(action.messageExpr, nextState, project, ctx).trim()
+          : '';
+        clipboardCommands.push({
+          text,
+          feedback: feedback || undefined,
+        });
+        if (feedback) {
+          notices.push(feedback);
+        }
+        break;
+      }
+
+      case 'control_countdown': {
+        const widgetId = (action.targetWidgetId ?? '').trim();
+        if (widgetId) {
+          const dur =
+            typeof action.durationSec === 'number' && Number.isFinite(action.durationSec) && action.durationSec > 0
+              ? Math.floor(action.durationSec)
+              : undefined;
+          countdownCommands.push({
+            widgetId,
+            action: action.countdownAction ?? 'start',
+            durationSec: dur,
+          });
+        }
+        break;
+      }
     }
   }
 
@@ -3900,6 +4086,9 @@ export function executeEventActions(
     audioCommand,
     sfxCommands,
     screenEffects,
+    scrollCommands,
+    clipboardCommands,
+    countdownCommands,
     saveSlotId,
     autoSave,
     loadSlotId,
@@ -3969,6 +4158,9 @@ export function triggerAllEvents(
   const floatingTexts: FloatingTextCommand[] = [];
   const sfxCommands: SfxCommand[] = [];
   const screenEffects: ScreenEffectCommand[] = [];
+  const scrollCommands: ScrollCommand[] = [];
+  const clipboardCommands: ClipboardCommand[] = [];
+  const countdownCommands: CountdownControlCommand[] = [];
   const traces: EventTraceEntry[] = [];
   const delayedContinuations: DelayedContinuation[] = [];
   let audioCommand: EventExecutionResult['audioCommand'];
@@ -4066,6 +4258,9 @@ export function triggerAllEvents(
     floatingTexts.push(...res.floatingTexts);
     sfxCommands.push(...res.sfxCommands);
     screenEffects.push(...res.screenEffects);
+    scrollCommands.push(...res.scrollCommands);
+    clipboardCommands.push(...res.clipboardCommands);
+    countdownCommands.push(...res.countdownCommands);
     traces.push(...res.traces);
     delayedContinuations.push(...res.delayedContinuations);
     if (res.audioCommand) audioCommand = res.audioCommand;
@@ -4093,6 +4288,9 @@ export function triggerAllEvents(
     audioCommand,
     sfxCommands,
     screenEffects,
+    scrollCommands,
+    clipboardCommands,
+    countdownCommands,
     saveSlotId,
     autoSave,
     loadSlotId,

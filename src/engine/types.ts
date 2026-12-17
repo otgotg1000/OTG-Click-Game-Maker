@@ -256,6 +256,7 @@ export type UniversalWidgetType =
   | 'spacer'
   // Inputs & Controls
   | 'input'
+  | 'textarea'
   | 'date_input'
   | 'select'
   | 'slider'
@@ -549,6 +550,8 @@ export interface WidgetProps {
   bindPath?: string;
   fieldLabel?: string;
   placeholder?: string;
+  textareaRows?: number;
+  maxLength?: number;
   min?: number;
   max?: number;
   step?: number;
@@ -784,12 +787,15 @@ export type EventActionType =
   | 'go_back_scene'
   | 'confirm_dialog'
   | 'set_value'
+  | 'toggle_boolean'
   | 'add_number'
   | 'compute_math'
   | 'set_random_number'
   | 'weighted_choice'
   | 'for_each_array'
   | 'update_array_items'
+  | 'filter_array'
+  | 'remove_matching_array_items'
   | 'sort_array'
   | 'shuffle_array'
   | 'clear_array'
@@ -806,6 +812,8 @@ export type EventActionType =
   | 'delete_dict_entry'
   | 'append_record_to_array'
   | 'set_widget_prop'
+  | 'scroll_to_widget'
+  | 'control_countdown'
   | 'open_modal'
   | 'close_modal'
   | 'open_sidebar'
@@ -837,6 +845,7 @@ export type EventActionType =
   | 'show_toast'
   | 'show_notice'
   | 'floating_text'
+  | 'copy_to_clipboard'
   | 'set_game_theme';
 
 export interface EventAction {
@@ -934,6 +943,10 @@ export interface EventAction {
   excludeArrayName?: string;
   removeFromSource?: boolean;
   repeatCountExpr?: string;
+  filterOperator?: DataFilterOperator;
+  // Countdown Timer control
+  countdownAction?: 'start' | 'pause' | 'reset' | 'restart';
+  durationSec?: number;
 }
 
 export interface GameEvent {

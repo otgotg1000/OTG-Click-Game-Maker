@@ -361,7 +361,14 @@ function getThemeRadiusPx(radius?: string): string {
   return '12px';
 }
 
+interface CountdownControlSignal {
+  nonce: number;
+  action: 'start' | 'pause' | 'reset' | 'restart';
+  durationSec?: number;
+}
+
 interface CountdownTimerWidgetProps {
+  widgetId?: string;
   label: string;
   durationSec: number;
   autoStart: boolean;
@@ -371,10 +378,12 @@ interface CountdownTimerWidgetProps {
   customStyle: React.CSSProperties;
   animClass: string;
   timerScale?: 0 | 1 | 2;
+  controlSignal?: CountdownControlSignal;
   onComplete: () => void;
 }
 
 function CountdownTimerWidget({
+  widgetId,
   label,
   durationSec,
   autoStart,
@@ -384,20 +393,53 @@ function CountdownTimerWidget({
   customStyle,
   animClass,
   timerScale = 1,
+  controlSignal,
   onComplete,
 }: CountdownTimerWidgetProps) {
-  const total = Math.max(1, durationSec);
-  const [remaining, setRemaining] = useState<number>(total);
+  const baseTotal = Math.max(1, durationSec);
+  const [activeTotal, setActiveTotal] = useState<number>(baseTotal);
+  const [remaining, setRemaining] = useState<number>(baseTotal);
   const [running, setRunning] = useState<boolean>(autoStart);
   const firedRef = useRef<boolean>(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
   useEffect(() => {
-    setRemaining(total);
+    setActiveTotal(baseTotal);
+    setRemaining(baseTotal);
     setRunning(autoStart);
     firedRef.current = false;
-  }, [total, autoStart]);
+  }, [baseTotal, autoStart]);
+
+  useEffect(() => {
+    if (!controlSignal) return;
+    const overrideDur =
+      typeof controlSignal.durationSec === 'number' && controlSignal.durationSec > 0
+        ? Math.max(1, Math.floor(controlSignal.durationSec))
+        : undefined;
+    if (controlSignal.action === 'start') {
+      if (overrideDur) {
+        setActiveTotal(overrideDur);
+        setRemaining(overrideDur);
+        firedRef.current = false;
+      }
+      setRunning(true);
+    } else if (controlSignal.action === 'pause') {
+      setRunning(false);
+    } else if (controlSignal.action === 'reset') {
+      const nextDur = overrideDur ?? baseTotal;
+      setActiveTotal(nextDur);
+      setRemaining(nextDur);
+      setRunning(false);
+      firedRef.current = false;
+    } else if (controlSignal.action === 'restart') {
+      const nextDur = overrideDur ?? baseTotal;
+      setActiveTotal(nextDur);
+      setRemaining(nextDur);
+      setRunning(true);
+      firedRef.current = false;
+    }
+  }, [controlSignal, baseTotal]);
 
   useEffect(() => {
     if (!running || timerScale === 0) return;
@@ -423,10 +465,12 @@ function CountdownTimerWidget({
 
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
   const ss = String(remaining % 60).padStart(2, '0');
-  const pct = Math.max(0, Math.min(100, (remaining / total) * 100));
+  const pct = Math.max(0, Math.min(100, (remaining / Math.max(1, activeTotal)) * 100));
 
   return (
     <div
+      data-widget-id={widgetId}
+      data-testid={widgetId ? `runtime-countdown-${widgetId}` : 'runtime-countdown'}
       className={`w-full rounded-xl border border-slate-200 px-4 py-3 space-y-2 ${animClass}`}
       style={{ backgroundColor: surfaceColor, ...customStyle }}
     >
@@ -651,6 +695,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const [saveCodeBoxOpen, setSaveCodeBoxOpen] = useState<boolean>(false);
   const [saveCodeDraft, setSaveCodeDraft] = useState<string>('');
   const [copiedSaveCode, setCopiedSaveCode] = useState<boolean>(false);
+  const [countdownSignals, setCountdownSignals] = useState<Record<string, CountdownControlSignal>>({});
   const [hideToolbar, setHideToolbar] = useState<boolean>(false);
   const [fullscreenHintVisible, setFullscreenHintVisible] = useState<boolean>(false);
 
@@ -1062,6 +1107,70 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
             }, fx.durationMs + 1400);
           }
         }
+      }
+
+      if (res.scrollCommands && res.scrollCommands.length > 0) {
+        const lastScroll = res.scrollCommands[res.scrollCommands.length - 1];
+        window.requestAnimationFrame(() => {
+          const root = stageFrameRef.current;
+          if (!lastScroll.targetWidgetId) {
+            if (root) {
+              root.scrollTo({ top: 0, behavior: 'smooth' });
+            } else {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            return;
+          }
+          const safeId = lastScroll.targetWidgetId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+          const el =
+            (root?.querySelector(`[data-widget-id="${safeId}"]`) as HTMLElement | null) ??
+            (document.querySelector(`[data-widget-id="${safeId}"]`) as HTMLElement | null);
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      }
+
+      if (res.clipboardCommands && res.clipboardCommands.length > 0) {
+        for (const clip of res.clipboardCommands) {
+          const textToCopy = clip.text ?? '';
+          const fallbackCopy = () => {
+            try {
+              const ta = document.createElement('textarea');
+              ta.value = textToCopy;
+              ta.setAttribute('readonly', '');
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              ta.style.pointerEvents = 'none';
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              document.body.removeChild(ta);
+            } catch {
+              // ignore clipboard sandbox restriction
+            }
+          };
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(textToCopy).catch(() => fallbackCopy());
+          } else {
+            fallbackCopy();
+          }
+        }
+      }
+
+      if (res.countdownCommands && res.countdownCommands.length > 0) {
+        const baseNonce = Date.now();
+        setCountdownSignals((prev) => {
+          const next = { ...prev };
+          res.countdownCommands.forEach((cmd, idx) => {
+            next[cmd.widgetId] = {
+              nonce: baseNonce + idx + Math.random(),
+              action: cmd.action,
+              durationSec: cmd.durationSec,
+            };
+          });
+          return next;
+        });
       }
 
       if (res.saveSlotId) {
@@ -1657,6 +1766,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         return (
           <div
             key={child.id}
+            data-widget-id={child.id}
             className={`shrink-0${isContainerChild ? ' min-w-[260px]' : ''}`}
           >
             {renderedChild}
@@ -1688,6 +1798,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       return (
         <div
           key={child.id}
+          data-widget-id={child.id}
           data-sticky-position={
             childStickyStyle
               ? (state.widgetOverrides[child.id]?.stickyPosition ?? child.props.stickyPosition)
@@ -2404,6 +2515,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       return (
         <CountdownTimerWidget
           key={`${currentScene?.id ?? 'sc'}-${widget.id}`}
+          widgetId={widget.id}
           label={resolveTemplateString(p.fieldLabel || widget.name, state, project)}
           durationSec={p.durationSec ?? 30}
           autoStart={p.autoStart !== false}
@@ -2413,6 +2525,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           customStyle={customStyle}
           animClass={animClass}
           timerScale={timerScale}
+          controlSignal={countdownSignals[widget.id]}
           onComplete={() => handleCountdownEnd(widget.id)}
         />
       );
@@ -2909,6 +3022,62 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               userSelect: 'text',
             }}
             className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+      );
+    }
+
+    if (widget.type === 'textarea') {
+      const normPath = normalizeBindPath(p.bindPath);
+      const currentVal = normPath
+        ? resolvePathValue(normPath, state, project)
+        : (localInputValues[widget.id] ?? '');
+      const strVal = String(currentVal ?? '');
+      const rows = Math.max(2, Math.min(12, Number(p.textareaRows ?? 4) || 4));
+      const maxLen = Number(p.maxLength ?? 0) || 0;
+      const inputId = `rt-${widget.id}`;
+      return (
+        <div className={`w-full space-y-1 ${animClass}`} style={customStyle} data-widget-id={widget.id}>
+          {(p.fieldLabel || maxLen > 0) && (
+            <div className="flex items-center justify-between gap-2">
+              {p.fieldLabel ? (
+                <label htmlFor={inputId} className="block text-xs font-semibold opacity-80">
+                  {p.fieldLabel}
+                </label>
+              ) : (
+                <span />
+              )}
+              {maxLen > 0 && (
+                <span
+                  data-testid={`runtime-textarea-count-${widget.id}`}
+                  className="text-[11px] font-mono opacity-65 tabular-nums"
+                >
+                  {strVal.length} / {maxLen}
+                </span>
+              )}
+            </div>
+          )}
+          <textarea
+            id={inputId}
+            data-testid="runtime-textarea"
+            data-textarea-widget={widget.id}
+            rows={rows}
+            maxLength={maxLen > 0 ? maxLen : undefined}
+            placeholder={p.placeholder}
+            value={strVal}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => handleInputChange(widget, e.target.value)}
+            style={{
+              backgroundColor: p.bgColor ? applyBackgroundOpacity(p.bgColor, p.bgOpacity) : theme.surfaceColor,
+              color: p.textColor || theme.textColor,
+              caretColor: p.textColor || theme.textColor,
+              borderColor: themeBorder,
+              cursor: 'text',
+              pointerEvents: 'auto',
+              userSelect: 'text',
+            }}
+            className="w-full rounded-lg border px-3 py-2 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
       );
@@ -8078,6 +8247,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
                       return (
                         <div
                           key={w.id}
+                          data-widget-id={w.id}
                           data-testid={`runtime-widget-${w.id}`}
                           data-sticky-position={
                             rootStickyStyle
