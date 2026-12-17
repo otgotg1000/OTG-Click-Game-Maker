@@ -1804,6 +1804,88 @@ export function SceneEditor({
         );
       }
 
+      if (w.type === 'divider') {
+        const lineStyle = p.dividerStyle ?? 'solid';
+        const label = (p.dividerLabel ?? '').trim();
+        const lineColor = p.borderColor || 'rgba(148, 163, 184, 0.45)';
+        return (
+          <div
+            data-testid="canvas-divider"
+            className="flex items-center gap-2.5 py-2 w-full"
+            style={customStyle}
+          >
+            <div
+              className="flex-1"
+              style={{ borderTopWidth: 1, borderTopStyle: lineStyle, borderTopColor: lineColor }}
+            />
+            {label && (
+              <span
+                className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0"
+                style={p.textColor ? { color: p.textColor } : undefined}
+              >
+                {label}
+              </span>
+            )}
+            {label && (
+              <div
+                className="flex-1"
+                style={{ borderTopWidth: 1, borderTopStyle: lineStyle, borderTopColor: lineColor }}
+              />
+            )}
+          </div>
+        );
+      }
+
+      if (w.type === 'callout') {
+        const tone = p.calloutTone ?? 'info';
+        const palette =
+          tone === 'success'
+            ? { accent: '#16a34a', bg: 'rgba(22, 163, 74, 0.10)', border: 'rgba(22, 163, 74, 0.35)', icon: '✓' }
+            : tone === 'warning'
+              ? { accent: '#d97706', bg: 'rgba(217, 119, 6, 0.12)', border: 'rgba(217, 119, 6, 0.40)', icon: '!' }
+              : tone === 'danger'
+                ? { accent: '#dc2626', bg: 'rgba(220, 38, 38, 0.10)', border: 'rgba(220, 38, 38, 0.35)', icon: '✕' }
+                : { accent: '#2563eb', bg: 'rgba(37, 99, 235, 0.10)', border: 'rgba(37, 99, 235, 0.35)', icon: 'i' };
+        return (
+          <div
+            data-testid="canvas-callout"
+            data-callout-tone={tone}
+            className="rounded-lg px-3.5 py-2.5 flex items-start gap-2.5 text-left"
+            style={{
+              backgroundColor: p.bgColor || palette.bg,
+              border: `1px solid ${p.borderColor || palette.border}`,
+              borderLeftWidth: 4,
+              borderLeftColor: p.borderColor || palette.accent,
+              ...customStyle,
+            }}
+          >
+            <span
+              className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+              style={{ backgroundColor: palette.accent }}
+              aria-hidden="true"
+            >
+              {palette.icon}
+            </span>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              {p.calloutTitle && (
+                <div
+                  className="text-xs font-bold leading-snug"
+                  style={{ color: p.textColor || palette.accent }}
+                >
+                  {p.calloutTitle}
+                </div>
+              )}
+              <div
+                className="text-xs leading-relaxed whitespace-pre-line text-slate-700 dark:text-slate-200"
+                style={p.textColor ? { color: p.textColor } : undefined}
+              >
+                {p.text || 'Callout message text...'}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       if (w.type === 'checkbox') {
         return (
           <div className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 px-1 py-1 rounded" style={customStyle}>
@@ -3280,6 +3362,77 @@ export function SceneEditor({
             ) : (
               <div className="text-xs text-slate-400">Select a Dialogue Script in the Inspector.</div>
             )}
+          </div>
+        );
+      }
+
+      if (w.type === 'activity_log') {
+        const srcName = (p.dataSource || '').replace(/^arrays\./, '').trim();
+        const rawArr = srcName ? project.data.arrays?.[srcName] : undefined;
+        const previewRows = Array.isArray(rawArr) && rawArr.length > 0
+          ? (p.logNewestFirst !== false ? [...rawArr].reverse() : rawArr).slice(0, 3)
+          : [
+              {
+                [p.itemTitleKey || 'title']: 'Scouted a new trainee',
+                [p.itemSubtitleKey || 'detail']: 'Hana joined your agency roster.',
+                [p.itemBadgeKey || 'tag']: 'Recruitment',
+                [p.logTimestampKey || 'date']: 'Day 1',
+              },
+              {
+                [p.itemTitleKey || 'title']: 'Milestone reached',
+                [p.itemSubtitleKey || 'detail']: 'Earned +$500 bonus from debut single.',
+                [p.itemBadgeKey || 'tag']: 'Reward',
+                [p.logTimestampKey || 'date']: 'Day 2',
+              },
+            ];
+        const titleKey = p.itemTitleKey || 'title';
+        const subKey = p.itemSubtitleKey || 'detail';
+        const badgeKey = p.itemBadgeKey || 'tag';
+        const tsKey = p.logTimestampKey || 'date';
+        return (
+          <div
+            data-testid="canvas-activity-log"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5"
+            style={customStyle}
+          >
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1.5">
+                <ListTree className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />
+                {p.fieldLabel || 'Activity Log'}
+              </span>
+              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                {srcName ? `arrays.${srcName}` : 'Built-in History'}
+              </span>
+            </div>
+            <div className="relative pl-4 border-l-2 border-slate-200 dark:border-slate-700 space-y-2">
+              {previewRows.map((row, idx) => (
+                <div key={idx} className="relative">
+                  <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-white dark:ring-slate-900" />
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                      {String(row[titleKey] ?? row.text ?? row.name ?? 'Log entry')}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {row[badgeKey] ? (
+                        <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[9px] font-semibold">
+                          {String(row[badgeKey])}
+                        </span>
+                      ) : null}
+                      {row[tsKey] ? (
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {String(row[tsKey])}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  {row[subKey] ? (
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      {String(row[subKey])}
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
           </div>
         );
       }
@@ -5512,6 +5665,9 @@ export function SceneEditor({
                           <option value="not_equals">not equals (≠)</option>
                           <option value="contains">contains text</option>
                           <option value="not_contains">does NOT contain</option>
+                          <option value="starts_with">starts with text</option>
+                          <option value="ends_with">ends with text</option>
+                          <option value="between">is between (min..max)</option>
                           <option value="gte">≥ at least</option>
                           <option value="gt">&gt; greater</option>
                           <option value="lte">≤ at most</option>
@@ -5522,6 +5678,11 @@ export function SceneEditor({
                           <option value="array_length_lte">array length ≤</option>
                           <option value="array_is_empty">array is empty</option>
                           <option value="array_not_empty">array is NOT empty</option>
+                          <option value="array_contains_field">array has field=value</option>
+                          <option value="array_not_contains_field">array has NO field=value</option>
+                          <option value="dict_has_key">dict has key</option>
+                          <option value="dict_not_has_key">dict missing key</option>
+                          <option value="achievement_unlocked">achievement unlocked (ID)</option>
                           <option value="is_desktop_landscape">playing on Desktop / Landscape</option>
                           <option value="is_mobile_portrait">playing on Mobile / Portrait</option>
                         </select>
@@ -5534,10 +5695,12 @@ export function SceneEditor({
                               selectedWidget.props.visibleCondition?.operator === 'not_empty' ||
                               selectedWidget.props.visibleCondition?.operator === 'is_empty' ||
                               selectedWidget.props.visibleCondition?.operator === 'array_is_empty' ||
-                              selectedWidget.props.visibleCondition?.operator === 'array_not_empty'
+                              selectedWidget.props.visibleCondition?.operator === 'array_not_empty' ||
+                              selectedWidget.props.visibleCondition?.operator === 'achievement_unlocked'
                             }
                             value={
-                              isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)
+                              isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator) ||
+                              selectedWidget.props.visibleCondition?.operator === 'achievement_unlocked'
                                 ? ''
                                 : (selectedWidget.props.visibleCondition?.rightValue ?? '')
                             }
@@ -5556,7 +5719,9 @@ export function SceneEditor({
                             placeholder={
                               isViewportConditionOperator(selectedWidget.props.visibleCondition?.operator)
                                 ? 'Auto-detected'
-                                : 'Value or var path'
+                                : selectedWidget.props.visibleCondition?.operator === 'achievement_unlocked'
+                                  ? 'Put Achievement ID in Left Path'
+                                  : 'Value or var path'
                             }
                             className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono disabled:opacity-55 disabled:cursor-not-allowed"
                           />
@@ -5564,7 +5729,8 @@ export function SceneEditor({
                             selectedWidget.props.visibleCondition?.operator !== 'not_empty' &&
                             selectedWidget.props.visibleCondition?.operator !== 'is_empty' &&
                             selectedWidget.props.visibleCondition?.operator !== 'array_is_empty' &&
-                            selectedWidget.props.visibleCondition?.operator !== 'array_not_empty' && (
+                            selectedWidget.props.visibleCondition?.operator !== 'array_not_empty' &&
+                            selectedWidget.props.visibleCondition?.operator !== 'achievement_unlocked' && (
                               <InsertVariableButton
                                 project={project}
                                 compact
@@ -6446,6 +6612,163 @@ export function SceneEditor({
                     </div>
                   );
                 })()}
+
+                {selectedWidget.type === 'divider' && (
+                  <div data-testid="insp-divider-section" className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Section Divider Settings</div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="font-semibold text-slate-700 dark:text-slate-300">
+                          Center Label (Optional)
+                        </label>
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          ariaLabel="Insert variable into divider label"
+                          onInsert={(tok) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, dividerLabel: `${w.props.dividerLabel ?? ''}${tok}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        aria-label="Divider section label"
+                        data-testid="insp-divider-label"
+                        value={selectedWidget.props.dividerLabel ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, dividerLabel: e.target.value },
+                          }))
+                        }
+                        placeholder="Leave blank for a clean horizontal rule"
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Line Style
+                      </label>
+                      <select
+                        aria-label="Divider line style"
+                        data-testid="insp-divider-style"
+                        value={selectedWidget.props.dividerStyle ?? 'solid'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              dividerStyle: e.target.value as 'solid' | 'dashed' | 'dotted',
+                            },
+                          }))
+                        }
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="solid">Solid Line</option>
+                        <option value="dashed">Dashed Line</option>
+                        <option value="dotted">Dotted Line</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {selectedWidget.type === 'callout' && (
+                  <div data-testid="insp-callout-section" className={INSPECTOR_SECTION_WRAP}>
+                    <div className={INSPECTOR_SECTION_HEADING}>Callout / Alert Box Settings</div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Alert Tone
+                      </label>
+                      <select
+                        aria-label="Callout alert tone"
+                        data-testid="insp-callout-tone"
+                        value={selectedWidget.props.calloutTone ?? 'info'}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: {
+                              ...w.props,
+                              calloutTone: e.target.value as 'info' | 'success' | 'warning' | 'danger',
+                            },
+                          }))
+                        }
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="info">Info (Blue)</option>
+                        <option value="success">Success (Green)</option>
+                        <option value="warning">Warning (Amber)</option>
+                        <option value="danger">Danger / Alert (Red)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="font-semibold text-slate-700 dark:text-slate-300">
+                          Heading / Title
+                        </label>
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          ariaLabel="Insert variable into callout title"
+                          onInsert={(tok) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, calloutTitle: `${w.props.calloutTitle ?? ''}${tok}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        aria-label="Callout title"
+                        data-testid="insp-callout-title"
+                        value={selectedWidget.props.calloutTitle ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, calloutTitle: e.target.value },
+                          }))
+                        }
+                        placeholder="e.g. Tip, Quest Update, Warning"
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="font-semibold text-slate-700 dark:text-slate-300">
+                          Message Body
+                        </label>
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          ariaLabel="Insert variable into callout message"
+                          onInsert={(tok) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, text: `${w.props.text ?? ''}${tok}` },
+                            }))
+                          }
+                        />
+                      </div>
+                      <textarea
+                        rows={3}
+                        aria-label="Callout body text"
+                        data-testid="insp-callout-body"
+                        value={selectedWidget.props.text ?? ''}
+                        onChange={(e) =>
+                          updateSelectedWidget((w) => ({
+                            ...w,
+                            props: { ...w.props, text: e.target.value },
+                          }))
+                        }
+                        placeholder="Supports {{variables.hp}} and {{t:key}}..."
+                        className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {selectedWidget.type === 'dialogue_box' && (
                   <div className={INSPECTOR_SECTION_WRAP}>
@@ -7730,6 +8053,9 @@ export function SceneEditor({
                               <option value="not_equals">not equals</option>
                               <option value="contains">contains text</option>
                               <option value="not_contains">does NOT contain</option>
+                              <option value="starts_with">starts with text</option>
+                              <option value="ends_with">ends with text</option>
+                              <option value="between">is between (min..max)</option>
                               <option value="gte">&gt;= (at least)</option>
                               <option value="gt">&gt; (greater than)</option>
                               <option value="is_empty">is empty</option>
@@ -7738,6 +8064,11 @@ export function SceneEditor({
                               <option value="array_length_lte">array length &lt;=</option>
                               <option value="array_is_empty">array is empty</option>
                               <option value="array_not_empty">array is NOT empty</option>
+                              <option value="array_contains_field">array has field=value</option>
+                              <option value="array_not_contains_field">array has NO field=value</option>
+                              <option value="dict_has_key">dict has key</option>
+                              <option value="dict_not_has_key">dict missing key</option>
+                              <option value="achievement_unlocked">achievement unlocked (ID)</option>
                             </select>
                             <input
                               type="text"
@@ -9850,11 +10181,19 @@ export function SceneEditor({
                             <option value="gte">&gt;=</option>
                             <option value="equals">==</option>
                             <option value="lte">&lt;=</option>
+                            <option value="between">min..max</option>
+                            <option value="starts_with">starts</option>
+                            <option value="ends_with">ends</option>
                             <option value="not_empty">!= empty</option>
                             <option value="array_length_gte">arr &gt;=</option>
                             <option value="array_length_lte">arr &lt;=</option>
                             <option value="array_is_empty">arr empty</option>
                             <option value="array_not_empty">arr !empty</option>
+                            <option value="array_contains_field">arr field=</option>
+                            <option value="array_not_contains_field">arr !field=</option>
+                            <option value="dict_has_key">dict key</option>
+                            <option value="dict_not_has_key">dict !key</option>
+                            <option value="achievement_unlocked">ach unlocked</option>
                           </select>
                           <input
                             type="text"
@@ -13835,6 +14174,213 @@ export function SceneEditor({
                     </button>
                   </div>
                 )}
+
+                {selectedWidget.type === 'activity_log' && (() => {
+                  const dsRaw = (selectedWidget.props.dataSource || '').trim();
+                  const arrKey = dsRaw.replace(/^arrays\./, '');
+                  const fieldKeys = arrKey ? getArrayFieldKeys(project.data.arrays, arrKey) : [];
+                  const fieldListId = `insp-activity-log-fields-${selectedWidget.id}`;
+                  return (
+                    <div className={INSPECTOR_SECTION_WRAP} data-testid="insp-activity-log-section">
+                      <div className={INSPECTOR_SECTION_HEADING}>Activity Feed / News Log</div>
+                      <datalist id={fieldListId}>
+                        {fieldKeys.map((fk) => (
+                          <option key={fk} value={fk} />
+                        ))}
+                      </datalist>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Feed Title
+                        </label>
+                        <input
+                          type="text"
+                          aria-label="Activity log feed title"
+                          value={selectedWidget.props.fieldLabel ?? 'Activity Log'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, fieldLabel: e.target.value },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Data Source
+                        </label>
+                        <select
+                          aria-label="Activity log data source"
+                          value={selectedWidget.props.dataSource ?? ''}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, dataSource: e.target.value },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="">Built-in Game History (Notifications &amp; Events)</option>
+                          {arrayNames.map((n) => (
+                            <option key={n} value={`arrays.${n}`}>
+                              arrays.{n}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {dsRaw && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              Title Field
+                            </label>
+                            <input
+                              type="text"
+                              list={fieldListId}
+                              aria-label="Activity log title field"
+                              value={selectedWidget.props.itemTitleKey ?? 'title'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, itemTitleKey: e.target.value },
+                                }))
+                              }
+                              placeholder="title"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              Detail / Subtitle Field
+                            </label>
+                            <input
+                              type="text"
+                              list={fieldListId}
+                              aria-label="Activity log detail field"
+                              value={selectedWidget.props.itemSubtitleKey ?? 'detail'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, itemSubtitleKey: e.target.value },
+                                }))
+                              }
+                              placeholder="detail"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              Tag / Category Field
+                            </label>
+                            <input
+                              type="text"
+                              list={fieldListId}
+                              aria-label="Activity log tag field"
+                              value={selectedWidget.props.itemBadgeKey ?? 'tag'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, itemBadgeKey: e.target.value },
+                                }))
+                              }
+                              placeholder="tag"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              Timestamp / Date Field
+                            </label>
+                            <input
+                              type="text"
+                              list={fieldListId}
+                              aria-label="Activity log timestamp field"
+                              value={selectedWidget.props.logTimestampKey ?? 'date'}
+                              onChange={(e) =>
+                                updateSelectedWidget((w) => ({
+                                  ...w,
+                                  props: { ...w.props, logTimestampKey: e.target.value },
+                                }))
+                              }
+                              placeholder="date"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                            Max Height (px)
+                          </label>
+                          <input
+                            type="number"
+                            min={100}
+                            max={900}
+                            aria-label="Activity log max height"
+                            value={selectedWidget.props.maxHeight ?? 240}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, maxHeight: Math.max(100, Number(e.target.value) || 240) },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                            Max Entries
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={200}
+                            aria-label="Activity log max entries"
+                            value={selectedWidget.props.maxItems ?? 20}
+                            onChange={(e) =>
+                              updateSelectedWidget((w) => ({
+                                ...w,
+                                props: { ...w.props, maxItems: Math.max(1, Number(e.target.value) || 20) },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedWidget.props.logNewestFirst !== false}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, logNewestFirst: e.target.checked },
+                            }))
+                          }
+                        />
+                        Show newest entries at the top
+                      </label>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          Empty State Text
+                        </label>
+                        <input
+                          type="text"
+                          aria-label="Activity log empty text"
+                          value={selectedWidget.props.emptyText ?? 'No activity recorded yet.'}
+                          onChange={(e) =>
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              props: { ...w.props, emptyText: e.target.value },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {selectedWidget.type === 'achievements_list' && (
                   <div className={INSPECTOR_SECTION_WRAP}>

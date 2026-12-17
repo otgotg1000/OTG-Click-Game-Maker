@@ -48,6 +48,7 @@ import type {
   GameEvent,
   GameProject,
   GameScene,
+  TextTransformOp,
   WeightedChoiceDef,
 } from '../engine/types';
 import { InsertVariableButton } from './InsertVariableButton';
@@ -74,8 +75,11 @@ const TRIGGER_LABELS: Record<EventTriggerType, string> = {
   on_key_press: 'When Keyboard Key is Pressed',
   on_timer: 'Every X Seconds (Periodic Timer)',
   on_scene_start: 'When Scene Starts',
+  on_game_start: 'When New Game Starts (Runs Once)',
   on_date_change: 'When Calendar Date Changes',
+  on_achievement_unlock: 'When Achievement is Unlocked',
   on_viewport_change: 'When Screen / Orientation Changes (Desktop ↔ Mobile)',
+  on_variable_change: 'When Variable Changes (Reactive Watcher)',
   on_custom_event: 'When Linked Custom Event is Triggered',
 };
 
@@ -84,6 +88,9 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   not_equals: 'does not equal',
   contains: 'contains text (case-insensitive)',
   not_contains: 'does NOT contain text',
+  starts_with: 'starts with text',
+  ends_with: 'ends with text',
+  between: 'is between (min..max)',
   gte: '>= (at least)',
   lte: '<= (at most)',
   gt: '> (greater than)',
@@ -92,11 +99,15 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   is_empty: 'is empty',
   array_contains_id: 'array contains id',
   array_not_contains_id: 'array does NOT contain id',
+  array_contains_field: 'array has item matching field = value',
+  array_not_contains_field: 'array has NO item matching field = value',
   array_length_gte: 'array length >=',
   array_length_lte: 'array length <=',
   array_is_empty: 'array is empty (0 items)',
   array_not_empty: 'array is NOT empty (> 0 items)',
   dict_has_key: 'dictionary has key',
+  dict_not_has_key: 'dictionary does NOT have key',
+  achievement_unlocked: 'achievement is unlocked (ID)',
   is_birthday_today: 'is birthday today (DD-MM-YYYY)',
   array_has_birthday_today: 'array has birthday today (DOB field)',
   is_desktop_landscape: 'playing on Desktop / Landscape',
@@ -107,16 +118,21 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   go_to_scene: 'Go to Scene',
   go_back_scene: 'Go Back to Previous Scene (History)',
   confirm_dialog: 'Ask Confirmation Popup (Confirm / Cancel)',
+  prompt_input_dialog: 'Ask Text Input Popup (Prompt & Save to Variable)',
   set_value: 'Set Variable / Dictionary Value',
   toggle_boolean: 'Toggle Boolean (True ↔ False)',
   add_number: 'Add / Subtract Number',
   compute_math: 'Math Formula (e.g. a + b * 2)',
+  transform_text: 'Transform Text / Join Array into Text',
   set_random_number: 'Set Random Number (Min..Max)',
   weighted_choice: 'Weighted Random Roll / Gacha',
+  chance_branch: 'Probability Chance Roll (% → Success / Fail Event)',
   for_each_array: 'For-Each Array Loop (Update All Items)',
   update_array_items: 'Update Matching Array Items (by ID or Filter)',
   filter_array: 'Filter Array → Save Matching Rows to New Array',
   remove_matching_array_items: 'Remove All Matching Rows from Array',
+  slice_array: 'Slice / Trim Array (Keep First N / Last N / Range)',
+  deduplicate_array: 'Deduplicate Array (Remove Duplicate Items by Field)',
   sort_array: 'Sort Array (A–Z / Highest / Lowest)',
   shuffle_array: 'Shuffle Array (Randomize Order)',
   clear_array: 'Clear Array (Empty All Items)',
@@ -131,6 +147,7 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   remove_item_from_array: 'Remove Item from Array',
   set_dict_entry: 'Store Entry in Dictionary',
   delete_dict_entry: 'Delete Key from Dictionary',
+  clear_dictionary: 'Clear Dictionary (Empty All Keys)',
   append_record_to_array: 'Append New Record to Array',
   set_widget_prop: 'Change Widget Property (Text / Photo / Color / Card Style / Visible)',
   scroll_to_widget: 'Smooth Scroll to Widget / Top of Scene',
@@ -162,12 +179,14 @@ const ACTION_LABELS: Record<EventActionType, string> = {
   auto_save: 'Auto-Save Game (Silent Slot)',
   load_slot: 'Load Game from Slot',
   load_auto_save: 'Load Auto-Save Game (Silent Slot)',
+  delete_save_slot: 'Delete Save Slot / Clear Auto-Save',
   reset_game: 'Reset Game State (Restart)',
   show_notice: 'Show Notification Message',
   show_toast: 'Show Achievement / Reward Toast',
   floating_text: 'Spawn Floating Click Text (+10 Gold!)',
   copy_to_clipboard: 'Copy Text / Code to Clipboard',
   set_game_theme: 'Switch Game Color Theme',
+  set_language: 'Switch Game Language (Localization)',
 };
 
 const COMMON_KEYS = [
@@ -558,6 +577,39 @@ export function EventSheetEditor({
                       defaults.countdownAction = act.countdownAction || 'start';
                     } else if (nextType === 'save_slot' || nextType === 'load_slot') {
                       defaults.slotId = act.slotId ?? 1;
+                    } else if (nextType === 'prompt_input_dialog') {
+                      defaults.confirmTitle = act.confirmTitle || 'Enter Name';
+                      defaults.confirmMessage = act.confirmMessage || 'Type your answer below:';
+                      defaults.promptPlaceholder = act.promptPlaceholder || 'Type here...';
+                      defaults.confirmOkLabel = act.confirmOkLabel || 'Submit';
+                      defaults.confirmCancelLabel = act.confirmCancelLabel || 'Cancel';
+                      defaults.targetPath = act.targetPath || 'variables.playerInput';
+                    } else if (nextType === 'slice_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.sliceMode = act.sliceMode || 'first';
+                      defaults.sliceCountExpr = act.sliceCountExpr || '5';
+                      defaults.sliceStartExpr = act.sliceStartExpr || '0';
+                    } else if (nextType === 'transform_text') {
+                      defaults.targetPath = act.targetPath || 'variables.formattedText';
+                      defaults.textOp = act.textOp || 'uppercase';
+                      defaults.valueExpr = act.valueExpr || '{{variables.playerName}}';
+                      defaults.separator = act.separator ?? ', ';
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.itemField = act.itemField || 'name';
+                    } else if (nextType === 'chance_branch') {
+                      defaults.chancePctExpr = act.chancePctExpr || '50';
+                      defaults.eventName = act.eventName || customEventNames[0] || '';
+                      defaults.failEventName = act.failEventName || '';
+                    } else if (nextType === 'deduplicate_array') {
+                      defaults.arrayName = act.arrayName || arrayNames[0] || '';
+                      defaults.matchField = act.matchField || 'id';
+                      defaults.dedupeKeep = act.dedupeKeep || 'first';
+                    } else if (nextType === 'clear_dictionary') {
+                      defaults.dictName = act.dictName || dictNames[0] || '';
+                    } else if (nextType === 'set_language') {
+                      defaults.languageCode = act.languageCode || project.localization?.languages?.[0]?.code || 'en';
+                    } else if (nextType === 'delete_save_slot') {
+                      defaults.slotId = act.slotId ?? 1;
                     }
                     updateAction(act.id, defaults);
                   }}
@@ -725,6 +777,153 @@ export function EventSheetEditor({
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Pauses all remaining actions below until the player clicks Confirm. Clicking Cancel stops cleanly.
+                </p>
+              </div>
+            )}
+
+            {act.type === 'prompt_input_dialog' && (
+              <div className="space-y-2" data-testid="prompt-dialog-editor">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Popup Title
+                    </label>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <input
+                        type="text"
+                        aria-label="Prompt dialog title"
+                        data-testid="action-prompt-title-input"
+                        value={act.confirmTitle ?? ''}
+                        onChange={(e) => updateAction(act.id, { confirmTitle: e.target.value })}
+                        placeholder="Title (e.g. Name Your Agency)"
+                        className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        mode="template"
+                        includeEventSyntax
+                        ariaLabel="Insert variable into Prompt Title"
+                        testId="action-insert-prompt-title"
+                        onInsert={(tok) =>
+                          updateAction(act.id, { confirmTitle: `${act.confirmTitle ?? ''}${tok}` })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Save Answer To Variable Path
+                    </label>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <input
+                        type="text"
+                        aria-label="Prompt target variable path"
+                        data-testid="action-prompt-target-path"
+                        value={act.targetPath ?? ''}
+                        onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                        placeholder="variables.agencyName"
+                        className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        mode="path"
+                        includeEventSyntax
+                        ariaLabel="Pick target variable for Prompt answer"
+                        testId="action-insert-prompt-target"
+                        onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Prompt Question / Instructions
+                    </label>
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      label="Insert Variable"
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable into Prompt Message"
+                      testId="action-insert-prompt-message"
+                      onInsert={(tok) =>
+                        updateAction(act.id, { confirmMessage: `${act.confirmMessage ?? ''}${tok}` })
+                      }
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    aria-label="Prompt dialog message"
+                    data-testid="action-prompt-message-input"
+                    value={act.confirmMessage ?? ''}
+                    onChange={(e) => updateAction(act.id, { confirmMessage: e.target.value })}
+                    placeholder="Enter a name or redeem code..."
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    aria-label="Prompt input placeholder"
+                    value={act.promptPlaceholder ?? ''}
+                    onChange={(e) => updateAction(act.id, { promptPlaceholder: e.target.value })}
+                    placeholder="Input placeholder (e.g. Starlight Studio)"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  />
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="text"
+                      aria-label="Prompt default value"
+                      value={act.valueExpr ?? ''}
+                      onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                      placeholder="Default value (optional, supports {{...}})"
+                      className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                    <InsertVariableButton
+                      project={project}
+                      compact
+                      mode="template"
+                      includeEventSyntax
+                      ariaLabel="Insert variable into Prompt Default Value"
+                      testId="action-insert-prompt-default"
+                      onInsert={(tok) =>
+                        updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    aria-label="Prompt submit button label"
+                    value={act.confirmOkLabel ?? ''}
+                    onChange={(e) => updateAction(act.id, { confirmOkLabel: e.target.value })}
+                    placeholder="Submit"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Prompt cancel button label"
+                    value={act.confirmCancelLabel ?? ''}
+                    onChange={(e) => updateAction(act.id, { confirmCancelLabel: e.target.value })}
+                    placeholder="Cancel"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Optional cancel custom event"
+                    value={act.cancelEventName ?? ''}
+                    onChange={(e) => updateAction(act.id, { cancelEventName: e.target.value })}
+                    placeholder="On Cancel Event (optional)"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Shows a themed input popup, saves the typed answer to the variable path (and <code className="font-mono">@inputValue</code>), then runs all actions below.
                 </p>
               </div>
             )}
@@ -3422,6 +3621,287 @@ export function EventSheetEditor({
               );
             })()}
 
+            {act.type === 'slice_array' && (() => {
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const sliceMode = act.sliceMode ?? 'first';
+              const targetArrListId = `slice-target-arr-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="slice-array-editor">
+                  <datalist id={targetArrListId}>
+                    {arrayNames.map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Source Array
+                      </label>
+                      <select
+                        aria-label="Slice source array"
+                        value={chosenArr}
+                        onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        {arrayNames.map((name) => (
+                          <option key={name} value={name}>
+                            arrays.{name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Destination Array (blank = update in place)
+                      </label>
+                      <input
+                        type="text"
+                        list={targetArrListId}
+                        aria-label="Slice destination array"
+                        value={act.targetArrayName ?? ''}
+                        onChange={(e) => updateAction(act.id, { targetArrayName: e.target.value })}
+                        placeholder="e.g. top5Leaderboard (optional)"
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Slice Mode
+                      </label>
+                      <select
+                        aria-label="Slice mode"
+                        value={sliceMode}
+                        onChange={(e) =>
+                          updateAction(act.id, {
+                            sliceMode: e.target.value as 'first' | 'last' | 'range',
+                          })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="first">Keep First N Items (Top N)</option>
+                        <option value="last">Keep Last N Items (Latest N)</option>
+                        <option value="range">Range (Start Index + Count)</option>
+                      </select>
+                    </div>
+                    {sliceMode === 'range' && (
+                      <div className="space-y-1">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          Start Index (0-based)
+                        </label>
+                        <div className="flex items-center gap-1 min-w-0">
+                          <input
+                            type="text"
+                            aria-label="Slice start index"
+                            value={act.sliceStartExpr ?? '0'}
+                            onChange={(e) => updateAction(act.id, { sliceStartExpr: e.target.value })}
+                            placeholder="0"
+                            className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                          />
+                          <InsertVariableButton
+                            project={project}
+                            compact
+                            mode="template"
+                            includeEventSyntax
+                            ariaLabel="Insert variable into Slice Start Index"
+                            onInsert={(tok) =>
+                              updateAction(act.id, { sliceStartExpr: `${act.sliceStartExpr ?? ''}${tok}` })
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Count (N items)
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          aria-label="Slice item count"
+                          value={act.sliceCountExpr ?? '5'}
+                          onChange={(e) => updateAction(act.id, { sliceCountExpr: e.target.value })}
+                          placeholder="5"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="template"
+                          includeEventSyntax
+                          ariaLabel="Insert variable into Slice Count"
+                          onInsert={(tok) =>
+                            updateAction(act.id, { sliceCountExpr: `${act.sliceCountExpr ?? ''}${tok}` })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Great for keeping Top 5 leaderboards, capping activity logs to the latest 20 entries, or paginating rosters.
+                  </p>
+                </div>
+              );
+            })()}
+
+            {act.type === 'transform_text' && (() => {
+              const op = act.textOp ?? 'uppercase';
+              const chosenArr = act.arrayName || arrayNames[0] || '';
+              const fieldKeys = chosenArr ? getArrayFieldKeys(project.data.arrays, chosenArr) : [];
+              const fieldListId = `join-arr-fields-${act.id}`;
+              return (
+                <div className="space-y-2" data-testid="transform-text-editor">
+                  <datalist id={fieldListId}>
+                    {fieldKeys.map((fk) => (
+                      <option key={fk} value={fk} />
+                    ))}
+                  </datalist>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Operation
+                      </label>
+                      <select
+                        aria-label="Text transform operation"
+                        value={op}
+                        onChange={(e) =>
+                          updateAction(act.id, { textOp: e.target.value as TextTransformOp })
+                        }
+                        className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                      >
+                        <option value="uppercase">UPPERCASE (ABC)</option>
+                        <option value="lowercase">lowercase (abc)</option>
+                        <option value="capitalize">Title Case / Capitalize Words</option>
+                        <option value="trim">Trim Leading &amp; Trailing Spaces</option>
+                        <option value="replace">Find &amp; Replace Text</option>
+                        <option value="join_array">Join Array Items into Text (e.g. A, B, C)</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        Save Result To Path
+                      </label>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <input
+                          type="text"
+                          aria-label="Transform text target path"
+                          value={act.targetPath ?? ''}
+                          onChange={(e) => updateAction(act.id, { targetPath: e.target.value })}
+                          placeholder="variables.formattedText"
+                          className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                        <InsertVariableButton
+                          project={project}
+                          compact
+                          mode="path"
+                          includeEventSyntax
+                          ariaLabel="Pick target path for Transform Text"
+                          onInsert={(tok) => updateAction(act.id, { targetPath: tok })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  {op === 'join_array' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          Source Array
+                        </label>
+                        <select
+                          aria-label="Join source array"
+                          value={chosenArr}
+                          onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                          className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                        >
+                          {arrayNames.map((name) => (
+                            <option key={name} value={name}>
+                              arrays.{name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          Item Field
+                        </label>
+                        <input
+                          type="text"
+                          list={fieldListId}
+                          aria-label="Join array item field"
+                          value={act.itemField ?? 'name'}
+                          onChange={(e) => updateAction(act.id, { itemField: e.target.value })}
+                          placeholder="name"
+                          className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          Separator
+                        </label>
+                        <input
+                          type="text"
+                          aria-label="Join array separator"
+                          value={act.separator ?? ', '}
+                          onChange={(e) => updateAction(act.id, { separator: e.target.value })}
+                          placeholder=", "
+                          className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="space-y-1">
+                        <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          Input Text (supports {'{{variables...}}'})
+                        </label>
+                        <div className="flex items-center gap-1 min-w-0">
+                          <input
+                            type="text"
+                            aria-label="Transform text input"
+                            value={act.valueExpr ?? ''}
+                            onChange={(e) => updateAction(act.id, { valueExpr: e.target.value })}
+                            placeholder="{{variables.playerInput}}"
+                            className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                          />
+                          <InsertVariableButton
+                            project={project}
+                            compact
+                            mode="template"
+                            includeEventSyntax
+                            ariaLabel="Insert variable into Transform Text input"
+                            onInsert={(tok) =>
+                              updateAction(act.id, { valueExpr: `${act.valueExpr ?? ''}${tok}` })
+                            }
+                          />
+                        </div>
+                      </div>
+                      {op === 'replace' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            aria-label="Find text"
+                            value={act.searchText ?? ''}
+                            onChange={(e) => updateAction(act.id, { searchText: e.target.value })}
+                            placeholder="Find text (e.g. -)"
+                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                          />
+                          <input
+                            type="text"
+                            aria-label="Replace with text"
+                            value={act.replaceText ?? ''}
+                            onChange={(e) => updateAction(act.id, { replaceText: e.target.value })}
+                            placeholder="Replace with (e.g. space)"
+                            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {act.type === 'scroll_to_widget' && (
               <div className="flex flex-wrap items-center gap-2" data-testid="scroll-to-widget-editor">
                 <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
@@ -3587,6 +4067,225 @@ export function EventSheetEditor({
                     </option>
                   ))}
                 </select>
+              </div>
+            )}
+
+            {act.type === 'delete_save_slot' && (
+              <div data-testid="delete-save-slot-editor" className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Target Slot to Erase:
+                </span>
+                <select
+                  aria-label="Save slot to delete"
+                  data-testid="action-delete-save-slot"
+                  value={act.slotId ?? 1}
+                  onChange={(e) => updateAction(act.id, { slotId: Number(e.target.value) })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value={0}>Auto-Save Slot (0)</option>
+                  {Array.from({ length: 12 }, (_, idx) => idx + 1).map((n) => (
+                    <option key={n} value={n}>
+                      Save Slot {n}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Great for roguelike permadeath or clearing an old checkpoint.
+                </span>
+              </div>
+            )}
+
+            {act.type === 'chance_branch' && (
+              <div data-testid="chance-branch-editor" className="space-y-2 rounded-lg border border-violet-200 dark:border-violet-800/70 bg-violet-50/40 dark:bg-violet-950/30 p-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                      Success Chance (%)
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        aria-label="Success probability percentage"
+                        data-testid="chance-pct-input"
+                        value={act.chancePctExpr ?? '50'}
+                        onChange={(e) => updateAction(act.id, { chancePctExpr: e.target.value })}
+                        placeholder="50 or {{variables.luck}}"
+                        className="flex-1 min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                      />
+                      <InsertVariableButton
+                        project={project}
+                        compact
+                        includeEventSyntax
+                        ariaLabel="Insert variable into chance percentage"
+                        onInsert={(tok) =>
+                          updateAction(act.id, { chancePctExpr: `${act.chancePctExpr ?? ''}${tok}` })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                      On Success Event
+                    </label>
+                    <input
+                      type="text"
+                      list={`chance-ev-list-${act.id}`}
+                      aria-label="Custom event on success"
+                      data-testid="chance-success-event"
+                      value={act.eventName ?? ''}
+                      onChange={(e) => updateAction(act.id, { eventName: e.target.value })}
+                      placeholder="e.g. CriticalHit"
+                      className="w-full rounded-md border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
+                      On Fail Event (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      list={`chance-ev-list-${act.id}`}
+                      aria-label="Custom event on fail"
+                      data-testid="chance-fail-event"
+                      value={act.failEventName ?? ''}
+                      onChange={(e) => updateAction(act.id, { failEventName: e.target.value })}
+                      placeholder="e.g. AttackMissed"
+                      className="w-full rounded-md border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+                <datalist id={`chance-ev-list-${act.id}`}>
+                  {customEventNames.map((evName) => (
+                    <option key={evName} value={evName} />
+                  ))}
+                </datalist>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Rolls 0–100%. Supports dynamic odds like <code className="font-mono">{'{{variables.critRate}}'}</code>. Triggers linked custom events on Success or Fail.
+                </p>
+              </div>
+            )}
+
+            {act.type === 'deduplicate_array' && (
+              <div data-testid="deduplicate-array-editor" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Target Array
+                  </label>
+                  <select
+                    aria-label="Array to deduplicate"
+                    data-testid="dedupe-array-select"
+                    value={act.arrayName ?? ''}
+                    onChange={(e) => updateAction(act.id, { arrayName: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    <option value="">Select array...</option>
+                    {arrayNames.map((name) => (
+                      <option key={name} value={name}>
+                        arrays.{name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Unique Key Field
+                  </label>
+                  <input
+                    type="text"
+                    aria-label="Unique field name for deduplication"
+                    data-testid="dedupe-field-input"
+                    value={act.matchField ?? 'id'}
+                    onChange={(e) => updateAction(act.id, { matchField: e.target.value })}
+                    placeholder="id (or name, code...)"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Duplicate Strategy
+                  </label>
+                  <select
+                    aria-label="Keep first or last duplicate"
+                    data-testid="dedupe-keep-select"
+                    value={act.dedupeKeep ?? 'first'}
+                    onChange={(e) =>
+                      updateAction(act.id, { dedupeKeep: e.target.value === 'last' ? 'last' : 'first' })
+                    }
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                  >
+                    <option value="first">Keep First Occurrence</option>
+                    <option value="last">Keep Latest (Last) Occurrence</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {act.type === 'clear_dictionary' && (
+              <div data-testid="clear-dict-editor" className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Dictionary to Clear:
+                </span>
+                <select
+                  aria-label="Dictionary to clear"
+                  data-testid="clear-dict-select"
+                  value={act.dictName ?? ''}
+                  onChange={(e) => updateAction(act.id, { dictName: e.target.value })}
+                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Select dictionary...</option>
+                  {dictNames.map((d) => (
+                    <option key={d} value={d}>
+                      dictionaries.{d}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Removes all keys from this dictionary in one step.
+                </span>
+              </div>
+            )}
+
+            {act.type === 'set_language' && (
+              <div data-testid="set-language-editor" className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Switch Active Language To:
+                  </span>
+                  <select
+                    aria-label="Select project language"
+                    data-testid="set-language-select"
+                    value={
+                      (project.localization?.languages ?? []).some((l) => l.code === (act.languageCode ?? ''))
+                        ? (act.languageCode ?? '')
+                        : '__custom__'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom__') {
+                        updateAction(act.id, { languageCode: e.target.value });
+                      }
+                    }}
+                    className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  >
+                    {(project.localization?.languages ?? [{ code: 'en', label: 'English' }]).map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.label} ({lang.code})
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom / Dynamic Code...</option>
+                  </select>
+                  <input
+                    type="text"
+                    aria-label="Language code expression"
+                    data-testid="set-language-input"
+                    value={act.languageCode ?? 'en'}
+                    onChange={(e) => updateAction(act.id, { languageCode: e.target.value })}
+                    placeholder="en, id, ja, or {{variables.lang}}"
+                    className="w-40 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Updates all <code className="font-mono">{'{{t:key}}'}</code> translated texts immediately without leaving the scene.
+                </p>
               </div>
             )}
 
@@ -4431,15 +5130,75 @@ export function EventSheetEditor({
                           </div>
                         )}
 
+                        {ev.trigger.type === 'on_game_start' && (
+                          <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/40 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                            Runs <strong className="font-semibold">once</strong> when a fresh game starts or after <strong className="font-semibold">Reset Game</strong> (never re-fires when loading a save slot or returning to the first scene). Ideal for starter packs, welcome popups, or seeding daily news.
+                          </div>
+                        )}
+
                         {ev.trigger.type === 'on_date_change' && (
                           <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
                             Runs automatically whenever <strong className="font-semibold">Advance Real-Life Date</strong>, <strong className="font-semibold">Sync to Real-World Today</strong>, or the Playtest calendar changes the day. Pair with <code className="font-mono">is birthday today (MM-DD)</code> or <code className="font-mono">array has birthday today</code>.
                           </div>
                         )}
 
+                        {ev.trigger.type === 'on_achievement_unlock' && (
+                          <div className="space-y-1.5">
+                            <select
+                              aria-label={`Achievement trigger filter for ${ev.name}`}
+                              data-testid="trigger-achievement-select"
+                              value={ev.trigger.achievementId ?? ''}
+                              onChange={(e) =>
+                                updateEvent(ev.id, (cur) => ({
+                                  ...cur,
+                                  trigger: { ...cur.trigger, achievementId: e.target.value || undefined },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/40 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                            >
+                              <option value="">Any Achievement Unlocked</option>
+                              {(project.achievements ?? []).map((ach) => (
+                                <option key={ach.id} value={ach.id}>
+                                  {ach.title} ({ach.id})
+                                </option>
+                              ))}
+                            </select>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Use <code className="font-mono">{'{{@achievementId}}'}</code> or <code className="font-mono">{'{{@achievementTitle}}'}</code> inside actions to grant bonus rewards, confetti, or news log entries.
+                            </p>
+                          </div>
+                        )}
+
                         {ev.trigger.type === 'on_viewport_change' && (
                           <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/40 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
                             Runs automatically whenever the player switches between <strong className="font-semibold">Desktop / Landscape</strong> and <strong className="font-semibold">Mobile / Portrait</strong> (e.g. rotating a phone, resizing the window, or changing Playtest device frame). Pair with a <code className="font-mono">Desktop / Landscape</code> or <code className="font-mono">Mobile / Portrait</code> condition + an <strong className="font-semibold">ELSE</strong> branch!
+                          </div>
+                        )}
+
+                        {ev.trigger.type === 'on_variable_change' && (
+                          <div className="space-y-1.5">
+                            <select
+                              aria-label={`Variable watcher filter for ${ev.name}`}
+                              data-testid="trigger-variable-select"
+                              value={ev.trigger.variablePath ?? ''}
+                              onChange={(e) =>
+                                updateEvent(ev.id, (cur) => ({
+                                  ...cur,
+                                  trigger: { ...cur.trigger, variablePath: e.target.value || undefined },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/40 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                            >
+                              <option value="">Any Variable Changes</option>
+                              {Object.keys(project.data.variables ?? {}).map((varKey) => (
+                                <option key={varKey} value={`variables.${varKey}`}>
+                                  variables.{varKey}
+                                </option>
+                              ))}
+                            </select>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Runs reactively whenever a variable changes value (e.g. HP reaches 0 or XP levels up). Use <code className="font-mono">{'{{@changedVar}}'}</code>, <code className="font-mono">{'{{@previousValue}}'}</code>, and <code className="font-mono">{'{{@newValue}}'}</code> in actions!
+                            </p>
                           </div>
                         )}
 
@@ -4484,8 +5243,10 @@ export function EventSheetEditor({
 
                         {ev.conditions.map((cond, ci) => {
                           const isViewportCond = isViewportConditionOperator(cond.operator);
+                          const isAchCond = cond.operator === 'achievement_unlocked';
                           const isUnaryCond =
                             isViewportCond ||
+                            isAchCond ||
                             cond.operator === 'is_birthday_today' ||
                             cond.operator === 'not_empty' ||
                             cond.operator === 'is_empty' ||
@@ -4512,23 +5273,50 @@ export function EventSheetEditor({
                               </button>
                             </div>
                             <div className="flex items-center gap-1 min-w-0">
-                              <input
-                                type="text"
-                                aria-label={`Condition ${ci + 1} left path`}
-                                disabled={isViewportCond}
-                                value={isViewportCond ? 'system.viewport' : cond.leftPath}
-                                onChange={(e) =>
-                                  updateEvent(ev.id, (cur) => ({
-                                    ...cur,
-                                    conditions: cur.conditions.map((c) =>
-                                      c.id === cond.id ? { ...c, leftPath: e.target.value } : c,
-                                    ),
-                                  }))
-                                }
-                                placeholder="variables.money or arrays.playerGroup"
-                                className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono disabled:opacity-60 disabled:cursor-not-allowed"
-                              />
-                              {!isViewportCond && (
+                              {isAchCond && (project.achievements ?? []).length > 0 ? (
+                                <select
+                                  aria-label={`Condition ${ci + 1} achievement`}
+                                  value={cond.leftPath}
+                                  onChange={(e) =>
+                                    updateEvent(ev.id, (cur) => ({
+                                      ...cur,
+                                      conditions: cur.conditions.map((c) =>
+                                        c.id === cond.id ? { ...c, leftPath: e.target.value } : c,
+                                      ),
+                                    }))
+                                  }
+                                  className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono"
+                                >
+                                  <option value="">Choose achievement ID...</option>
+                                  {(project.achievements ?? []).map((ach) => (
+                                    <option key={ach.id} value={ach.id}>
+                                      {ach.title} ({ach.id})
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type="text"
+                                  aria-label={`Condition ${ci + 1} left path`}
+                                  disabled={isViewportCond}
+                                  value={isViewportCond ? 'system.viewport' : cond.leftPath}
+                                  onChange={(e) =>
+                                    updateEvent(ev.id, (cur) => ({
+                                      ...cur,
+                                      conditions: cur.conditions.map((c) =>
+                                        c.id === cond.id ? { ...c, leftPath: e.target.value } : c,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder={
+                                    isAchCond
+                                      ? 'Achievement ID (e.g. ach_first_gold)'
+                                      : 'variables.money or arrays.playerGroup'
+                                  }
+                                  className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono disabled:opacity-60 disabled:cursor-not-allowed"
+                                />
+                              )}
+                              {!isViewportCond && !isAchCond && (
                                 <InsertVariableButton
                                   project={project}
                                   compact
@@ -4562,6 +5350,9 @@ export function EventSheetEditor({
                                       if (isViewportConditionOperator(nextOp)) {
                                         nextLeft = 'system.viewport';
                                         nextRight = '';
+                                      } else if (nextOp === 'achievement_unlocked') {
+                                        nextLeft = (project.achievements ?? [])[0]?.id ?? '';
+                                        nextRight = '';
                                       } else {
                                         if (c.leftPath === 'system.viewport') {
                                           nextLeft = 'variables.money';
@@ -4593,7 +5384,7 @@ export function EventSheetEditor({
                                   aria-label={`Condition ${ci + 1} comparison value`}
                                   disabled={isUnaryCond}
                                   value={
-                                    isViewportCond || cond.operator === 'is_birthday_today'
+                                    isViewportCond || cond.operator === 'is_birthday_today' || isAchCond
                                       ? ''
                                       : cond.rightValue
                                   }
@@ -4612,9 +5403,22 @@ export function EventSheetEditor({
                                         ? 'Auto-detects Mobile / Portrait screen'
                                         : cond.operator === 'is_birthday_today'
                                           ? "Auto-matches today's day & month (DD-MM-YYYY)"
-                                          : cond.operator === 'array_has_birthday_today'
-                                            ? 'DOB field name (default: dob)'
-                                            : 'Value or @clickedItem.id'
+                                          : cond.operator === 'achievement_unlocked'
+                                            ? 'Checks if achievement above is unlocked'
+                                            : cond.operator === 'array_has_birthday_today'
+                                              ? 'DOB field name (default: dob)'
+                                              : cond.operator === 'array_contains_field' ||
+                                                  cond.operator === 'array_not_contains_field'
+                                                ? 'field=value (e.g. role=Leader)'
+                                                : cond.operator === 'between'
+                                                  ? 'Min..Max (e.g. 80..100)'
+                                                  : cond.operator === 'starts_with' ||
+                                                      cond.operator === 'ends_with'
+                                                    ? 'Text prefix or suffix'
+                                                    : cond.operator === 'dict_has_key' ||
+                                                        cond.operator === 'dict_not_has_key'
+                                                      ? 'Dictionary key name'
+                                                      : 'Value or @clickedItem.id'
                                   }
                                   className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono disabled:opacity-55 disabled:cursor-not-allowed"
                                 />

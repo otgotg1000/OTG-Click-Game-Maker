@@ -254,6 +254,8 @@ export type UniversalWidgetType =
   | 'progress_bar'
   | 'status_badge'
   | 'spacer'
+  | 'divider'
+  | 'callout'
   // Inputs & Controls
   | 'input'
   | 'textarea'
@@ -269,6 +271,7 @@ export type UniversalWidgetType =
   | 'data_list'
   | 'item_grid'
   | 'data_table'
+  | 'activity_log'
   | 'stat_chart'
   | 'achievements_list'
   | 'cg_gallery'
@@ -459,6 +462,11 @@ export interface WidgetProps {
   spacerHeight?: number;
   spacerWidth?: number;
   showDivider?: boolean;
+  // Section Divider & Callout Box
+  dividerStyle?: 'solid' | 'dashed' | 'dotted';
+  dividerLabel?: string;
+  calloutTone?: 'info' | 'success' | 'warning' | 'danger';
+  calloutTitle?: string;
 
   // Text & Heading & Dialogue Box & Stat Counter
   text?: string;
@@ -602,6 +610,10 @@ export interface WidgetProps {
   excludeArrayName?: string;
   /** Optional max number of items/rows to show after filtering and sorting (e.g. Top 10 Leaderboard). */
   maxItems?: number;
+  /** Optional timestamp field key for Activity Feed / News Log widget. */
+  logTimestampKey?: string;
+  /** Display newest entries at top of Activity Feed / News Log (default true). */
+  logNewestFirst?: boolean;
   filterKey?: string;
   filterOperator?: DataFilterOperator;
   filterEqualsExpr?: string;
@@ -735,9 +747,12 @@ export type EventTriggerType =
   | 'on_hotspot_click'
   | 'on_key_press'
   | 'on_timer'
+  | 'on_game_start'
   | 'on_scene_start'
   | 'on_date_change'
+  | 'on_achievement_unlock'
   | 'on_viewport_change'
+  | 'on_variable_change'
   | 'on_custom_event';
 
 export interface EventTrigger {
@@ -748,6 +763,8 @@ export interface EventTrigger {
   key?: string; // keyboard key for on_key_press (e.g. 'Space', 'Enter', 'Escape', 'KeyH')
   intervalSec?: number; // periodic interval in seconds for on_timer
   eventName?: string; // for on_custom_event (linked events)
+  achievementId?: string; // for on_achievement_unlock (empty = any achievement)
+  variablePath?: string; // for on_variable_change (e.g. 'variables.hp', blank = any variable)
 }
 
 export type ConditionOperator =
@@ -755,6 +772,9 @@ export type ConditionOperator =
   | 'not_equals'
   | 'contains'
   | 'not_contains'
+  | 'starts_with'
+  | 'ends_with'
+  | 'between'
   | 'gte'
   | 'lte'
   | 'gt'
@@ -763,11 +783,15 @@ export type ConditionOperator =
   | 'is_empty'
   | 'array_contains_id'
   | 'array_not_contains_id'
+  | 'array_contains_field'
+  | 'array_not_contains_field'
   | 'array_length_gte'
   | 'array_length_lte'
   | 'array_is_empty'
   | 'array_not_empty'
   | 'dict_has_key'
+  | 'dict_not_has_key'
+  | 'achievement_unlocked'
   | 'is_birthday_today'
   | 'array_has_birthday_today'
   | 'is_desktop_landscape'
@@ -786,16 +810,21 @@ export type EventActionType =
   | 'go_to_scene'
   | 'go_back_scene'
   | 'confirm_dialog'
+  | 'prompt_input_dialog'
   | 'set_value'
   | 'toggle_boolean'
+  | 'transform_text'
   | 'add_number'
   | 'compute_math'
   | 'set_random_number'
   | 'weighted_choice'
+  | 'chance_branch'
   | 'for_each_array'
   | 'update_array_items'
   | 'filter_array'
   | 'remove_matching_array_items'
+  | 'slice_array'
+  | 'deduplicate_array'
   | 'sort_array'
   | 'shuffle_array'
   | 'clear_array'
@@ -810,6 +839,7 @@ export type EventActionType =
   | 'remove_item_from_array'
   | 'set_dict_entry'
   | 'delete_dict_entry'
+  | 'clear_dictionary'
   | 'append_record_to_array'
   | 'set_widget_prop'
   | 'scroll_to_widget'
@@ -841,12 +871,22 @@ export type EventActionType =
   | 'auto_save'
   | 'load_slot'
   | 'load_auto_save'
+  | 'delete_save_slot'
   | 'reset_game'
   | 'show_toast'
   | 'show_notice'
   | 'floating_text'
   | 'copy_to_clipboard'
-  | 'set_game_theme';
+  | 'set_game_theme'
+  | 'set_language';
+
+export type TextTransformOp =
+  | 'uppercase'
+  | 'lowercase'
+  | 'trim'
+  | 'capitalize'
+  | 'replace'
+  | 'join_array';
 
 export interface EventAction {
   id: string;
@@ -947,6 +987,24 @@ export interface EventAction {
   // Countdown Timer control
   countdownAction?: 'start' | 'pause' | 'reset' | 'restart';
   durationSec?: number;
+  // Ask Text Input Popup
+  promptPlaceholder?: string;
+  // Slice / Trim Array
+  sliceMode?: 'first' | 'last' | 'range';
+  sliceStartExpr?: string;
+  sliceCountExpr?: string;
+  // Transform Text / Join Array
+  textOp?: TextTransformOp;
+  searchText?: string;
+  replaceText?: string;
+  separator?: string;
+  // Probability Chance Branch
+  chancePctExpr?: string;
+  failEventName?: string;
+  // Deduplicate Array
+  dedupeKeep?: 'first' | 'last';
+  // Switch Language
+  languageCode?: string;
 }
 
 export interface GameEvent {

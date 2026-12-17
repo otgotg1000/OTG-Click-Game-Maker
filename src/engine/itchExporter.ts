@@ -849,6 +849,7 @@ ${
   let lightboxItem = null;
   let openSelectMenu = null;
   let pendingConfirm = null;
+  let pendingPrompt = null;
   let renderedSelectConfigs = {};
   let autoPlayDialogue = false;
   let skipDialogue = false;
@@ -861,6 +862,7 @@ ${
   let countdownRunning = {};
   let countdownFired = {};
   let lastSceneId = null;
+  let gameStartFired = false;
   let isSceneEnterRender = true;
   let prevOpenSidebarIds = {};
   let prevOpenModalIds = {};
@@ -1173,7 +1175,13 @@ ${
     if (c === '@choiceId') return (ctx && ctx.choiceId) || '';
     if (c === '@choiceLabel') return (ctx && ctx.choiceLabel) || '';
     if (c === '@choiceValue') return (ctx && ctx.choiceValue) || '';
+    if (c === '@inputValue') return (ctx && ctx.inputValue !== undefined) ? ctx.inputValue : '';
     if (c === '@repeatIndex') return (ctx && ctx.repeatIndex) || 0;
+    if (c === '@achievementId') return (ctx && ctx.achievementId) || '';
+    if (c === '@achievementTitle') return (ctx && ctx.achievementTitle) || '';
+    if (c === '@changedVar') return (ctx && ctx.changedVariablePath) || '';
+    if (c === '@previousValue') return (ctx && ctx.previousValue !== undefined) ? ctx.previousValue : '';
+    if (c === '@newValue') return (ctx && ctx.newValue !== undefined) ? ctx.newValue : '';
     if (c.startsWith('t:')) {
       const tKey = c.slice(2).trim();
       const loc = PROJECT.localization;
@@ -1280,6 +1288,31 @@ ${
     return Number.isFinite(n) ? Math.max(200, Math.min(600, Math.round(n))) : fb;
   }
 
+  function arrayHasMatchingField(leftPath, rightVal) {
+    const lp = String(leftPath || '').trim();
+    const rv = String(rightVal || '').trim();
+    let arrName = '';
+    let field = '';
+    let expected = '';
+    const dotMatch = /^arrays\\.([^.]+)\\.(.+)$/.exec(lp);
+    if (dotMatch) {
+      arrName = dotMatch[1];
+      field = dotMatch[2];
+      expected = rv;
+    } else {
+      const arrMatch = /^arrays\\.([^.]+)$/.exec(lp);
+      arrName = arrMatch ? arrMatch[1] : lp;
+      const eqIdx = rv.indexOf('=');
+      if (eqIdx === -1) return false;
+      field = rv.slice(0, eqIdx).trim();
+      expected = rv.slice(eqIdx + 1).trim();
+    }
+    const list = state.data.arrays[arrName];
+    if (!Array.isArray(list) || !field) return false;
+    const expLower = expected.toLowerCase();
+    return list.some(row => row && typeof row === 'object' && String(row[field] ?? '').trim().toLowerCase() === expLower);
+  }
+
   function evalSingleCond(c, ctx) {
     const l = resolvePath(c.leftPath, ctx);
     const rTrim = String(c.rightValue || '').trim();
@@ -1290,6 +1323,24 @@ ${
     if (c.operator === 'not_equals') return String(l ?? '') !== r;
     if (c.operator === 'contains') return String(l ?? '').toLowerCase().includes(r.toLowerCase());
     if (c.operator === 'not_contains') return !String(l ?? '').toLowerCase().includes(r.toLowerCase());
+    if (c.operator === 'starts_with') return String(l ?? '').trim().toLowerCase().startsWith(r.trim().toLowerCase());
+    if (c.operator === 'ends_with') return String(l ?? '').trim().toLowerCase().endsWith(r.trim().toLowerCase());
+    if (c.operator === 'between') {
+      const num = Number(l);
+      if (!Number.isFinite(num)) return false;
+      const rawR = r.trim();
+      let aS = '', bS = '';
+      const m1 = rawR.match(/^(.+?)\\s*(?:\\.\\.|,)\\s*(.+)$/);
+      if (m1) { aS = m1[1].trim(); bS = m1[2].trim(); }
+      else {
+        const m2 = rawR.match(/^(-?\\d+(?:\\.\\d+)?)\\s*-\\s*(-?\\d+(?:\\.\\d+)?)$/);
+        if (!m2) return false;
+        aS = m2[1]; bS = m2[2];
+      }
+      const aN = Number(aS), bN = Number(bS);
+      if (!Number.isFinite(aN) || !Number.isFinite(bN)) return false;
+      return num >= Math.min(aN, bN) && num <= Math.max(aN, bN);
+    }
     if (c.operator === 'gte') return Number(l ?? 0) >= Number(r);
     if (c.operator === 'lte') return Number(l ?? 0) <= Number(r);
     if (c.operator === 'gt') return Number(l ?? 0) > Number(r);
@@ -1298,11 +1349,18 @@ ${
     if (c.operator === 'is_empty') return !l || String(l).trim() === '';
     if (c.operator === 'array_not_contains_id') return !Array.isArray(l) || !l.some(x => String(x.id) === r);
     if (c.operator === 'array_contains_id') return Array.isArray(l) && l.some(x => String(x.id) === r);
+    if (c.operator === 'array_contains_field') return arrayHasMatchingField(c.leftPath, r);
+    if (c.operator === 'array_not_contains_field') return !arrayHasMatchingField(c.leftPath, r);
     if (c.operator === 'array_length_gte') return Array.isArray(l) && l.length >= Number(r);
     if (c.operator === 'array_length_lte') return Array.isArray(l) && l.length <= Number(r);
     if (c.operator === 'array_is_empty') return !Array.isArray(l) || l.length === 0;
     if (c.operator === 'array_not_empty') return Array.isArray(l) && l.length > 0;
     if (c.operator === 'dict_has_key') return !!(l && typeof l === 'object' && r in l);
+    if (c.operator === 'dict_not_has_key') return !(l && typeof l === 'object' && r in l);
+    if (c.operator === 'achievement_unlocked') {
+      const achId = String(c.leftPath || '').trim() || r;
+      return !!(state.unlockedAchievements && state.unlockedAchievements[achId]);
+    }
     if (c.operator === 'is_birthday_today') return isBirthdayOnDate(l, state.currentDateIso);
     if (c.operator === 'array_has_birthday_today') return findBirthdayItems(Array.isArray(l) ? l : [], state.currentDateIso, r || 'dob').length > 0;
     if (c.operator === 'is_desktop_landscape') return getRuntimeViewportMode() === 'desktop_landscape';
@@ -1468,6 +1526,35 @@ ${
           },
           onCancel: () => {
             pendingConfirm = null;
+            if (a.cancelEventName) {
+              const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+              fireEvents(activeSc, 'on_custom_event', { eventName: a.cancelEventName }, ctx, (depth || 0) + 1);
+            }
+            render();
+          }
+        };
+        return;
+      }
+      if (a.type === 'prompt_input_dialog') {
+        const rest = list.slice(idx + 1);
+        const defVal = a.valueExpr ? tpl(a.valueExpr, ctx) : '';
+        pendingPrompt = {
+          title: tpl(a.confirmTitle || 'Enter Value', ctx) || 'Enter Value',
+          message: tpl(a.confirmMessage || '', ctx) || '',
+          placeholder: tpl(a.promptPlaceholder || 'Type here...', ctx) || 'Type here...',
+          defaultValue: defVal,
+          okLabel: tpl(a.confirmOkLabel || 'Submit', ctx) || 'Submit',
+          cancelLabel: tpl(a.confirmCancelLabel || 'Cancel', ctx) || 'Cancel',
+          onSubmit: (typedVal) => {
+            pendingPrompt = null;
+            if (a.targetPath) setPath(a.targetPath, typedVal);
+            const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+            runActions(rest, activeSc, Object.assign({}, ctx || {}, { inputValue: typedVal }), (depth || 0) + 1);
+            evalAutoAchievements();
+            render();
+          },
+          onCancel: () => {
+            pendingPrompt = null;
             if (a.cancelEventName) {
               const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
               fireEvents(activeSc, 'on_custom_event', { eventName: a.cancelEventName }, ctx, (depth || 0) + 1);
@@ -1893,7 +1980,7 @@ ${
         }
       }
       if (a.type === 'reset_game') {
-        state = freshState(); lastSceneId = null; notice = 'Game reset.';
+        state = freshState(); lastSceneId = null; gameStartFired = false; pendingPrompt = null; pendingConfirm = null; notice = 'Game reset.';
       }
       if (a.type === 'show_notice') { notice = tpl(a.messageExpr || '', ctx); pushHistory('notice', notice, 'Notice'); }
       if (a.type === 'show_toast') {
@@ -1940,6 +2027,7 @@ ${
           });
           setTimeout(() => { toasts = toasts.filter(x => x.id !== tid); render(); }, 4500);
           playSfxTrack(null, (def && def.sfxPreset) || 'sfx_levelup');
+          fireAchievementUnlockedEvents(a.achievementId, depth);
         }
       }
       if (a.type === 'start_dialogue' && a.targetWidgetId && a.scriptId) {
@@ -2000,6 +2088,47 @@ ${
             return !matched;
           });
         }
+      }
+      if (a.type === 'slice_array' && a.arrayName) {
+        const srcName = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+        const dstName = String(a.targetArrayName || '').trim().replace(/^arrays\\./, '') || srcName;
+        if (srcName && dstName) {
+          const srcList = Array.isArray(state.data.arrays[srcName]) ? state.data.arrays[srcName] : [];
+          const mode = a.sliceMode || 'first';
+          const cnt = Math.max(0, Math.floor(Number(tpl(a.sliceCountExpr || '5', ctx)) || 0));
+          const st = Math.max(0, Math.floor(Number(tpl(a.sliceStartExpr || '0', ctx)) || 0));
+          let sliced = [];
+          if (mode === 'last') sliced = cnt === 0 ? [] : srcList.slice(-cnt);
+          else if (mode === 'range') sliced = srcList.slice(st, st + cnt);
+          else sliced = srcList.slice(0, cnt);
+          state.data.arrays[dstName] = sliced.map(row => JSON.parse(JSON.stringify(row)));
+        }
+      }
+      if (a.type === 'transform_text' && a.targetPath) {
+        const op = a.textOp || 'uppercase';
+        let out = '';
+        if (op === 'join_array') {
+          const arrName = String(a.arrayName || '').trim().replace(/^arrays\\./, '');
+          const field = String(a.itemField || 'name').trim() || 'name';
+          const sep = a.separator !== undefined ? String(a.separator) : ', ';
+          const list = Array.isArray(state.data.arrays[arrName]) ? state.data.arrays[arrName] : [];
+          out = list.map(row => {
+            if (row && typeof row === 'object') return row[field] == null ? '' : String(row[field]);
+            return row == null ? '' : String(row);
+          }).filter(s => s.length > 0).join(sep);
+        } else {
+          const raw = String(tpl(a.valueExpr || '', ctx) ?? '');
+          if (op === 'uppercase') out = raw.toUpperCase();
+          else if (op === 'lowercase') out = raw.toLowerCase();
+          else if (op === 'trim') out = raw.trim();
+          else if (op === 'capitalize') out = raw.toLowerCase().replace(/(^|\\s)\\S/g, ch => ch.toUpperCase());
+          else if (op === 'replace') {
+            const findS = String(tpl(a.searchText || '', ctx) ?? '');
+            const replS = String(tpl(a.replaceText || '', ctx) ?? '');
+            out = findS ? raw.split(findS).join(replS) : raw;
+          } else out = raw;
+        }
+        setPath(a.targetPath, out);
       }
       if (a.type === 'scroll_to_widget') {
         const targetId = String(a.targetWidgetId || '').trim();
@@ -2071,18 +2200,93 @@ ${
           countdownFired[wid] = false;
         }
       }
+      if (a.type === 'chance_branch' && (depth || 0) < 6) {
+        const rawPct = Number(tpl(a.chancePctExpr || '50', ctx));
+        const pct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+        const passed = pct >= 100 ? true : pct <= 0 ? false : (Math.random() * 100 < pct);
+        const targetEv = String((passed ? a.eventName : a.failEventName) || '').trim();
+        if (targetEv) {
+          fireEvents(scene, 'on_custom_event', { eventName: targetEv }, ctx, (depth || 0) + 1);
+        }
+      }
+      if (a.type === 'deduplicate_array' && a.arrayName) {
+        const arrName = String(a.arrayName).trim().replace(/^arrays\\./, '');
+        if (arrName && Array.isArray(state.data.arrays[arrName])) {
+          const fld = String(a.matchField || 'id').trim() || 'id';
+          const list = state.data.arrays[arrName];
+          const seen = new Set();
+          if (a.dedupeKeep === 'last') {
+            const rev = [];
+            for (let k = list.length - 1; k >= 0; k--) {
+              const row = list[k];
+              const rawKey = row && typeof row === 'object' ? row[fld] : undefined;
+              const key = rawKey == null ? '' : String(rawKey).trim();
+              if (!key || !seen.has(key)) {
+                if (key) seen.add(key);
+                rev.push(JSON.parse(JSON.stringify(row)));
+              }
+            }
+            state.data.arrays[arrName] = rev.reverse();
+          } else {
+            const out = [];
+            for (const row of list) {
+              const rawKey = row && typeof row === 'object' ? row[fld] : undefined;
+              const key = rawKey == null ? '' : String(rawKey).trim();
+              if (!key || !seen.has(key)) {
+                if (key) seen.add(key);
+                out.push(JSON.parse(JSON.stringify(row)));
+              }
+            }
+            state.data.arrays[arrName] = out;
+          }
+        }
+      }
+      if (a.type === 'clear_dictionary' && a.dictName) {
+        const dName = String(a.dictName).trim().replace(/^dictionaries\\./, '');
+        if (dName) state.data.dictionaries[dName] = {};
+      }
+      if (a.type === 'set_language') {
+        const lang = String(tpl(a.languageCode || '', ctx) || '').trim();
+        if (lang) state.settings.language = lang;
+      }
+      if (a.type === 'delete_save_slot') {
+        const rawSlot = Number(a.slotId != null ? a.slotId : 1);
+        if (rawSlot === 0) {
+          try { localStorage.removeItem(SAVE_KEY + '_auto'); } catch(e){}
+          notice = 'Deleted Auto-Save slot.';
+        } else {
+          const sid = Math.max(1, Math.min(12, Math.floor(rawSlot) || 1));
+          const slots = loadSlots(Math.max(6, sid));
+          slots[sid - 1] = null;
+          try { localStorage.setItem(SAVE_KEY, JSON.stringify(slots)); } catch(e){}
+          notice = 'Deleted Save Slot ' + sid + '.';
+        }
+      }
     }
+  }
+
+  function fireAchievementUnlockedEvents(achId, depth) {
+    if ((depth || 0) >= 4) return;
+    const def = (PROJECT.achievements || []).find(x => x.id === achId);
+    const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+    if (!activeSc) return;
+    fireEvents(activeSc, 'on_achievement_unlock', { achievementId: achId }, {
+      achievementId: achId,
+      achievementTitle: (def && def.title) || achId
+    }, (depth || 0) + 1);
   }
 
   function evalAutoAchievements() {
     const defs = PROJECT.achievements || [];
     if (!defs.length) return;
     if (!state.unlockedAchievements) state.unlockedAchievements = {};
+    const unlockedNow = [];
     for (const def of defs) {
       if (state.unlockedAchievements[def.id]) continue;
-      if (!def.condition || !def.condition.leftPath) continue;
+      if (!def.condition || (!def.condition.leftPath && !isViewportCondOp(def.condition.operator))) continue;
       if (evalSingleCond(def.condition, {})) {
         state.unlockedAchievements[def.id] = new Date().toISOString();
+        unlockedNow.push(def.id);
         const tid = 'ach_' + Date.now() + Math.random();
         toasts.push({
           id: tid,
@@ -2093,9 +2297,15 @@ ${
         playSfxTrack(null, def.sfxPreset || 'sfx_levelup');
       }
     }
+    for (const aid of unlockedNow) {
+      fireAchievementUnlockedEvents(aid, 1);
+    }
   }
 
   function fireEvents(scene, triggerType, matcher, ctx, depth) {
+    const prevVarsSnap = (!depth && triggerType !== 'on_variable_change')
+      ? Object.assign({}, (state.data && state.data.variables) || {})
+      : null;
     const combined = (scene.events || []).concat(PROJECT.globalEvents || []);
     const matchWid = (targetWid) => {
       if (!targetWid) return false;
@@ -2110,9 +2320,30 @@ ${
       if (triggerType === 'on_hotspot_click' && ev.trigger.hotspotId && ev.trigger.hotspotId !== matcher.hotspotId) continue;
       if (triggerType === 'on_choice_click' && ev.trigger.choiceId && ev.trigger.choiceId !== matcher.choiceId) continue;
       if (triggerType === 'on_key_press' && String(ev.trigger.key || '').toLowerCase() !== String(matcher.key || '').toLowerCase()) continue;
+      if (triggerType === 'on_achievement_unlock' && ev.trigger.achievementId && ev.trigger.achievementId !== matcher.achievementId) continue;
+      if (triggerType === 'on_variable_change') {
+        const targetVar = String(ev.trigger.variablePath || '').trim().replace(/^variables\\./, '');
+        const changedVar = String((matcher && matcher.variablePath) || '').trim().replace(/^variables\\./, '');
+        if (targetVar && targetVar !== changedVar) continue;
+      }
       if (matcher.eventName && ev.trigger.eventName !== matcher.eventName) continue;
       if (evalConds(ev.conditions, ctx, ev.conditionLogic)) runActions(ev.actions, scene, ctx, depth);
       else if (ev.elseActions) runActions(ev.elseActions, scene, ctx, depth);
+    }
+    if (prevVarsSnap) {
+      const nextVars = (state.data && state.data.variables) || {};
+      const allKeys = new Set(Object.keys(prevVarsSnap).concat(Object.keys(nextVars)));
+      for (const key of allKeys) {
+        if (prevVarsSnap[key] !== nextVars[key]) {
+          const vp = 'variables.' + key;
+          const activeSc = PROJECT.scenes.find(s => s.id === state.currentSceneId) || scene;
+          fireEvents(activeSc, 'on_variable_change', { variablePath: vp }, Object.assign({}, ctx || {}, {
+            changedVariablePath: vp,
+            previousValue: prevVarsSnap[key],
+            newValue: nextVars[key]
+          }), (depth || 0) + 1);
+        }
+      }
     }
     if (!depth) evalAutoAchievements();
   }
@@ -2780,6 +3011,40 @@ ${
       }
       const divColH = p.borderColor ? esc(p.borderColor) : '#e2e8f0';
       return '<div data-spacer-direction="horizontal" aria-hidden="true" style="width:100%;height:'+(p.spacerHeight||20)+'px;display:flex;align-items:center;'+cs+'">'+(p.showDivider?'<hr style="width:100%;border:none;border-top:1px solid '+divColH+';"/>':'')+'</div>';
+    }
+    if (w.type === 'divider') {
+      const lStyle = p.dividerStyle === 'dashed' ? 'dashed' : p.dividerStyle === 'dotted' ? 'dotted' : 'solid';
+      const lbl = esc(tpl(p.dividerLabel || '').trim());
+      const lCol = esc(p.borderColor || 'rgba(148,163,184,0.45)');
+      const tCol = esc(p.textColor || THEME.textColor || '#64748b');
+      const tOp = p.textColor ? '1' : '0.72';
+      return '<div data-testid="runtime-divider" role="separator" class="'+anim+'" style="width:100%;display:flex;align-items:center;gap:12px;padding:8px 0;'+cs+'">'+
+        '<div style="flex:1;border-top:1px '+lStyle+' '+lCol+';"></div>'+
+        (lbl ? '<span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:'+tCol+';opacity:'+tOp+';flex-shrink:0;">'+lbl+'</span><div style="flex:1;border-top:1px '+lStyle+' '+lCol+';"></div>' : '')+
+        '</div>';
+    }
+    if (w.type === 'callout') {
+      const tone = p.calloutTone || 'info';
+      const pal = tone === 'success'
+        ? { accent: '#16a34a', bg: 'rgba(22,163,74,0.10)', border: 'rgba(22,163,74,0.35)', icon: '✓' }
+        : tone === 'warning'
+          ? { accent: '#d97706', bg: 'rgba(217,119,6,0.12)', border: 'rgba(217,119,6,0.40)', icon: '!' }
+          : tone === 'danger'
+            ? { accent: '#dc2626', bg: 'rgba(220,38,38,0.10)', border: 'rgba(220,38,38,0.35)', icon: '✕' }
+            : { accent: '#2563eb', bg: 'rgba(37,99,235,0.10)', border: 'rgba(37,99,235,0.35)', icon: 'i' };
+      const titleTxt = esc(tpl(p.calloutTitle || '').trim());
+      const bodyTxt = esc(tpl(p.text || ''));
+      const bgCol = esc(p.bgColor || pal.bg);
+      const bdCol = esc(p.borderColor || pal.border);
+      const acCol = esc(p.borderColor || pal.accent);
+      const titleCol = esc(p.textColor || pal.accent);
+      const bodyCol = esc(p.textColor || THEME.textColor || '#1e293b');
+      return '<div data-testid="runtime-callout" data-callout-tone="'+esc(tone)+'" role="note" class="'+anim+'" style="width:100%;border-radius:10px;padding:12px 16px;display:flex;align-items:flex-start;gap:12px;text-align:left;background:'+bgCol+';border:1px solid '+bdCol+';border-left:4px solid '+acCol+';'+cs+'">'+
+        '<span aria-hidden="true" style="margin-top:2px;display:inline-flex;width:20px;height:20px;flex-shrink:0;align-items:center;justify-content:center;border-radius:9999px;font-size:12px;font-weight:700;color:#ffffff;background:'+pal.accent+';">'+pal.icon+'</span>'+
+        '<div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;">'+
+          (titleTxt ? '<div style="font-size:14px;font-weight:700;line-height:1.35;color:'+titleCol+';">'+titleTxt+'</div>' : '')+
+          (bodyTxt ? '<div style="font-size:14px;line-height:1.5;white-space:pre-line;color:'+bodyCol+';">'+bodyTxt+'</div>' : '')+
+        '</div></div>';
     }
     if (w.type === 'text') {
       const t = esc(tpl(p.text));
@@ -3823,6 +4088,58 @@ ${
         '</div></div>'+
         '<p style="font-size:14px;line-height:1.6;">'+esc(tpl(node.text))+'</p></div></div>'+footer+'</div>';
     }
+    if (w.type === 'activity_log') {
+      const dsRaw = String(p.dataSource || '').trim();
+      const newestFirst = p.logNewestFirst !== false;
+      const maxEntries = Math.max(1, Number(p.maxItems ?? 20) || 20);
+      const maxH = Math.max(100, Number(p.maxHeight ?? 240) || 240);
+      const titleKey = p.itemTitleKey || 'title';
+      const subKey = p.itemSubtitleKey || 'detail';
+      const badgeKey = p.itemBadgeKey || 'tag';
+      const tsKey = p.logTimestampKey || 'date';
+      let rows = [];
+      if (dsRaw) {
+        const arrVal = resolvePath(dsRaw);
+        const list = Array.isArray(arrVal) ? arrVal : [];
+        const ordered = newestFirst ? list.slice().reverse() : list;
+        rows = ordered.slice(0, maxEntries).map((item, idx) => {
+          const rec = (item && typeof item === 'object') ? item : { title: String(item ?? '') };
+          return {
+            title: String(rec[titleKey] ?? rec.text ?? rec.name ?? ''),
+            detail: String(rec[subKey] ?? ''),
+            tag: String(rec[badgeKey] ?? ''),
+            ts: String(rec[tsKey] ?? '')
+          };
+        });
+      } else {
+        const list = state.historyLog || [];
+        const ordered = newestFirst ? list.slice().reverse() : list;
+        rows = ordered.slice(0, maxEntries).map(h => ({
+          title: h.speaker ? (h.speaker + ': ' + h.text) : h.text,
+          detail: h.sceneName ? ('Scene: ' + h.sceneName) : '',
+          tag: h.kind === 'achievement' ? 'Achievement' : h.kind === 'dialogue' ? 'Dialogue' : 'Event',
+          ts: h.timestamp || ''
+        }));
+      }
+      const railBorder = IS_DARK_THEME ? '#334155' : '#e2e8f0';
+      const entriesHtml = rows.length
+        ? '<div style="position:relative;padding-left:16px;border-left:2px solid '+railBorder+';display:flex;flex-direction:column;gap:10px;">' + rows.map(row =>
+            '<div style="position:relative;" data-testid="runtime-activity-log-entry">' +
+            '<span style="position:absolute;left:-21px;top:5px;width:9px;height:9px;border-radius:99px;background:'+THEME.accentColor+';box-shadow:0 0 0 2px '+THEME.surfaceColor+';"></span>' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-size:12px;">' +
+            '<span style="font-weight:600;line-height:1.35;">'+esc(row.title)+'</span>' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+            (row.tag ? '<span style="padding:1px 6px;border-radius:5px;font-size:10px;font-weight:600;background:'+THEME.accentColor+'22;color:'+THEME.accentColor+';">'+esc(row.tag)+'</span>' : '') +
+            (row.ts ? '<span style="font-size:10px;opacity:0.6;font-family:monospace;">'+esc(row.ts)+'</span>' : '') +
+            '</div></div>' +
+            (row.detail ? '<div style="font-size:11px;opacity:0.75;margin-top:2px;line-height:1.4;">'+esc(row.detail)+'</div>' : '') +
+            '</div>'
+          ).join('') + '</div>'
+        : '<div style="padding:18px 8px;text-align:center;font-size:12px;opacity:0.6;">'+esc(tpl(p.emptyText || 'No activity recorded yet.'))+'</div>';
+      return '<div class="panel'+anim+'" data-testid="runtime-activity-log" style="padding:16px;gap:10px;background:'+THEME.surfaceColor+';color:'+THEME.textColor+';border-radius:'+THEME_RADIUS+';'+cs+'">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong style="font-size:14px;">'+esc(tpl(p.fieldLabel||w.name||'Activity Log'))+'</strong><span style="font-size:11px;opacity:0.65;font-family:monospace;">'+rows.length+'</span></div>'+
+        '<div style="max-height:'+maxH+'px;overflow-y:auto;padding-left:6px;padding-right:4px;">'+entriesHtml+'</div></div>';
+    }
     if (w.type === 'achievements_list') {
       const allAch = PROJECT.achievements || [];
       const unlocked = state.unlockedAchievements || {};
@@ -4315,6 +4632,15 @@ ${
     root.style.fontSize = 'calc(16px * var(--sc-font-scale, 1))';
     root.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
     const scene = PROJECT.scenes.find(s => s.id === state.currentSceneId) || PROJECT.scenes[0];
+    if (!gameStartFired) {
+      gameStartFired = true;
+      fireEvents(scene, 'on_game_start', {}, {});
+      const afterStart = PROJECT.scenes.find(s => s.id === state.currentSceneId) || scene;
+      if (afterStart.id !== scene.id) {
+        render();
+        return;
+      }
+    }
     const sceneChanged = lastSceneId !== scene.id;
     isSceneEnterRender = sceneChanged;
 
@@ -4456,7 +4782,18 @@ ${
         '<button type="button" class="btn btn-primary" data-testid="runtime-confirm-ok" data-confirm-ok="1" style="width:100%;justify-content:center;border-radius:'+THEME_RADIUS+';background:'+THEME.accentColor+';color:'+ACCENT_INK+';">' + esc(pendingConfirm.okLabel) + '</button>' +
         '</div></div></div>'
       : '';
-    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml + confirmModalHtml;
+    const promptModalHtml = pendingPrompt
+      ? '<div class="modal-backdrop" role="dialog" aria-modal="true" data-testid="runtime-prompt-dialog" style="z-index:10025;align-items:center;">' +
+        '<form class="modal-card sc-anim-pop" data-prompt-form="1" style="max-width:380px;padding:24px;gap:14px;display:flex;flex-direction:column;" onclick="event.stopPropagation()">' +
+        '<div style="font-size:18px;font-weight:700;text-align:center;">' + esc(pendingPrompt.title) + '</div>' +
+        (pendingPrompt.message ? '<div style="font-size:13px;opacity:0.85;line-height:1.55;white-space:pre-wrap;text-align:center;">' + esc(pendingPrompt.message) + '</div>' : '') +
+        '<input type="text" data-testid="runtime-prompt-input" data-prompt-input="1" value="' + esc(pendingPrompt.defaultValue || '') + '" placeholder="' + esc(pendingPrompt.placeholder || '') + '" style="width:100%;padding:10px 12px;border-radius:'+THEME_RADIUS+';border:1px solid '+(IS_DARK_THEME?'#475569':'#cbd5e1')+';background:'+(IS_DARK_THEME?'rgba(15,23,42,0.8)':'#ffffff')+';color:'+THEME.textColor+';font-size:14px;outline:none;box-sizing:border-box;" />' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px;">' +
+        '<button type="button" class="btn btn-secondary" data-testid="runtime-prompt-cancel" data-prompt-cancel="1" style="width:100%;justify-content:center;border-radius:'+THEME_RADIUS+';">' + esc(pendingPrompt.cancelLabel) + '</button>' +
+        '<button type="submit" class="btn btn-primary" data-testid="runtime-prompt-ok" style="width:100%;justify-content:center;border-radius:'+THEME_RADIUS+';background:'+THEME.accentColor+';color:'+ACCENT_INK+';">' + esc(pendingPrompt.okLabel) + '</button>' +
+        '</div></form></div>'
+      : '';
+    const allModalsHtml = sceneModalsHtml + historyModalHtml + a11yModalHtml + lightboxModalHtml + selectModalHtml + confirmModalHtml + promptModalHtml;
     if (modalLayer) {
       modalLayer.style.fontFamily = "'" + state.settings.fontFamily + "', system-ui, sans-serif";
       modalLayer.style.setProperty('--sc-accent', THEME.accentColor);
@@ -4498,6 +4835,30 @@ ${
         const cb = pendingConfirm && pendingConfirm.onCancel;
         if (cb) cb();
         else { pendingConfirm = null; render(); }
+      });
+    });
+    qAll('[data-prompt-form]').forEach(formEl => {
+      const inp = formEl.querySelector('[data-prompt-input]');
+      if (inp && typeof inp.focus === 'function') {
+        setTimeout(() => { try { inp.focus(); } catch (e) {} }, 20);
+      }
+      formEl.addEventListener('submit', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const val = inp ? String(inp.value ?? '') : '';
+        const cb = pendingPrompt && pendingPrompt.onSubmit;
+        if (cb) cb(val);
+        else { pendingPrompt = null; render(); }
+      });
+    });
+    qAll('[data-prompt-cancel]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playSfxTrack(null, 'sfx_click');
+        const cb = pendingPrompt && pendingPrompt.onCancel;
+        if (cb) cb();
+        else { pendingPrompt = null; render(); }
       });
     });
     qAll('[data-toggle-switch-widget]').forEach(el => {

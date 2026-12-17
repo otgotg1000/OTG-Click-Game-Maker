@@ -1400,6 +1400,11 @@ export interface EventContext {
   choiceLabel?: string;
   choiceValue?: string;
   repeatIndex?: number;
+  achievementId?: string;
+  achievementTitle?: string;
+  changedVariablePath?: string;
+  previousValue?: unknown;
+  newValue?: unknown;
 }
 
 export const WIDGET_STYLE_PROP_KEYS = [
@@ -1634,6 +1639,11 @@ function resolvePathValueInternal(
   if (clean === '@choiceLabel') return ctx?.choiceLabel ?? '';
   if (clean === '@choiceValue') return ctx?.choiceValue ?? '';
   if (clean === '@repeatIndex') return ctx?.repeatIndex ?? 0;
+  if (clean === '@achievementId') return ctx?.achievementId ?? '';
+  if (clean === '@achievementTitle') return ctx?.achievementTitle ?? '';
+  if (clean === '@changedVar') return ctx?.changedVariablePath ?? '';
+  if (clean === '@previousValue') return ctx?.previousValue ?? '';
+  if (clean === '@newValue') return ctx?.newValue ?? '';
 
   // Localization helper: t:key
   if (clean.startsWith('t:')) {
@@ -1924,6 +1934,12 @@ export function evaluateSingleCondition(
       return String(leftVal ?? '').toLowerCase().includes(rightStr.toLowerCase());
     case 'not_contains':
       return !String(leftVal ?? '').toLowerCase().includes(rightStr.toLowerCase());
+    case 'starts_with':
+      return String(leftVal ?? '').trim().toLowerCase().startsWith(rightStr.trim().toLowerCase());
+    case 'ends_with':
+      return String(leftVal ?? '').trim().toLowerCase().endsWith(rightStr.trim().toLowerCase());
+    case 'between':
+      return isNumberBetweenRange(leftVal, rightStr);
     case 'gte':
       return Number(leftVal ?? 0) >= Number(rightStr);
     case 'lte':
@@ -1943,6 +1959,27 @@ export function evaluateSingleCondition(
     case 'array_not_contains_id': {
       const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
       return !arr.some((item) => String(item.id ?? '') === rightStr);
+    }
+    case 'array_contains_field':
+    case 'array_not_contains_field': {
+      const rawLeft = (cond.leftPath ?? '').trim();
+      let arr: DataRecord[] = [];
+      let field = '';
+      let expected = rightStr;
+      const parts = rawLeft.split('.');
+      if (parts[0] === 'arrays' && parts.length >= 3) {
+        arr = Array.isArray(state.data.arrays[parts[1]]) ? state.data.arrays[parts[1]] : [];
+        field = parts.slice(2).join('.');
+      } else if (Array.isArray(leftVal)) {
+        arr = leftVal as DataRecord[];
+        const eqIdx = rightStr.indexOf('=');
+        if (eqIdx > 0) {
+          field = rightStr.slice(0, eqIdx).trim();
+          expected = rightStr.slice(eqIdx + 1).trim();
+        }
+      }
+      const found = arrayHasMatchingField(arr, field, expected);
+      return cond.operator === 'array_contains_field' ? found : !found;
     }
     case 'array_length_gte': {
       const arr = Array.isArray(leftVal) ? (leftVal as DataRecord[]) : [];
@@ -1964,6 +2001,15 @@ export function evaluateSingleCondition(
       const dict =
         leftVal && typeof leftVal === 'object' ? (leftVal as Record<string, unknown>) : {};
       return rightStr in dict;
+    }
+    case 'dict_not_has_key': {
+      const dict =
+        leftVal && typeof leftVal === 'object' ? (leftVal as Record<string, unknown>) : {};
+      return !(rightStr in dict);
+    }
+    case 'achievement_unlocked': {
+      const achId = (rightStr.trim() || (cond.leftPath ?? '').trim());
+      return Boolean(achId && state.unlockedAchievements?.[achId]);
     }
     case 'is_birthday_today': {
       return isBirthdayOnDate(String(leftVal ?? ''), state.currentDateIso);
@@ -2088,6 +2134,176 @@ export function matchesArrayFieldFilter(
   }
 }
 
+export interface PendingPromptDialog {
+  title: string;
+  message: string;
+  placeholder: string;
+  defaultValue: string;
+  okLabel: string;
+  cancelLabel: string;
+  targetPath: string;
+  remainingActions: EventAction[];
+  ctx?: EventContext;
+  eventName: string;
+  scope: 'scene' | 'global';
+  cancelEventName?: string;
+}
+
+export function arrayHasMatchingField(
+  arr: DataRecord[],
+  field: string,
+  expected: string,
+): boolean {
+  if (!Array.isArray(arr) || arr.length === 0) return false;
+  const f = (field ?? '').trim();
+  const exp = String(expected ?? '').trim().toLowerCase();
+  if (!f) {
+    return arr.some((row) =>
+      row && typeof row === 'object'
+        ? Object.values(row).some((v) => String(v ?? '').trim().toLowerCase() === exp)
+        : false,
+    );
+  }
+  return arr.some((row) => {
+    if (!row || typeof row !== 'object') return false;
+    const val = row[f];
+    return String(val ?? '').trim().toLowerCase() === exp;
+  });
+}
+
+export function sliceArrayRecords(
+  items: DataRecord[],
+  mode: 'first' | 'last' | 'range',
+  count: number,
+  start = 0,
+): DataRecord[] {
+  const safeList = Array.isArray(items) ? items : [];
+  const safeCount = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+  let sliced: DataRecord[];
+  if (mode === 'last') {
+    sliced = safeCount === 0 ? [] : safeList.slice(-safeCount);
+  } else if (mode === 'range') {
+    const safeStart = Math.max(0, Math.floor(Number.isFinite(start) ? start : 0));
+    sliced = safeList.slice(safeStart, safeStart + safeCount);
+  } else {
+    sliced = safeList.slice(0, safeCount);
+  }
+  return sliced.map((row) => JSON.parse(JSON.stringify(row)) as DataRecord);
+}
+
+export function applyTextTransform(
+  op: 'uppercase' | 'lowercase' | 'trim' | 'capitalize' | 'replace' | 'join_array',
+  input: string,
+  opts?: {
+    searchText?: string;
+    replaceText?: string;
+    items?: DataRecord[];
+    itemField?: string;
+    separator?: string;
+  },
+): string {
+  const str = String(input ?? '');
+  switch (op) {
+    case 'uppercase':
+      return str.toUpperCase();
+    case 'lowercase':
+      return str.toLowerCase();
+    case 'trim':
+      return str.trim();
+    case 'capitalize':
+      return str.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    case 'replace': {
+      const find = String(opts?.searchText ?? '');
+      if (!find) return str;
+      return str.split(find).join(String(opts?.replaceText ?? ''));
+    }
+    case 'join_array': {
+      const list = Array.isArray(opts?.items) ? opts.items : [];
+      const fld = (opts?.itemField ?? '').trim() || 'name';
+      const sep = opts?.separator !== undefined ? opts.separator : ', ';
+      return list
+        .map((row) => {
+          if (!row || typeof row !== 'object') return '';
+          const v = row[fld];
+          return v === undefined || v === null ? '' : String(v);
+        })
+        .filter((s) => s !== '')
+        .join(sep);
+    }
+    default:
+      return str;
+  }
+}
+
+export function isNumberBetweenRange(value: unknown, rangeExpr: string): boolean {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return false;
+  const raw = String(rangeExpr ?? '').trim();
+  if (!raw) return false;
+  let aStr = '';
+  let bStr = '';
+  const dotOrComma = raw.match(/^(.+?)\s*(?:\.\.|,)\s*(.+)$/);
+  if (dotOrComma) {
+    aStr = dotOrComma[1].trim();
+    bStr = dotOrComma[2].trim();
+  } else {
+    const hyphen = raw.match(/^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)$/);
+    if (!hyphen) return false;
+    aStr = hyphen[1];
+    bStr = hyphen[2];
+  }
+  const a = Number(aStr);
+  const b = Number(bStr);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return num >= lo && num <= hi;
+}
+
+export function clampChancePercent(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, n));
+}
+
+export function deduplicateArrayRecords(
+  items: DataRecord[],
+  field = 'id',
+  keep: 'first' | 'last' = 'first',
+): DataRecord[] {
+  const safeList = Array.isArray(items) ? items : [];
+  const fld = (field ?? '').trim() || 'id';
+  if (keep === 'last') {
+    const seen = new Set<string>();
+    const keptRev: DataRecord[] = [];
+    for (let i = safeList.length - 1; i >= 0; i--) {
+      const row = safeList[i];
+      const rawKey = row && typeof row === 'object' ? row[fld] : undefined;
+      const key = rawKey === undefined || rawKey === null ? '' : String(rawKey).trim();
+      if (!key) {
+        keptRev.push(JSON.parse(JSON.stringify(row)) as DataRecord);
+      } else if (!seen.has(key)) {
+        seen.add(key);
+        keptRev.push(JSON.parse(JSON.stringify(row)) as DataRecord);
+      }
+    }
+    return keptRev.reverse();
+  }
+  const seen = new Set<string>();
+  const kept: DataRecord[] = [];
+  for (const row of safeList) {
+    const rawKey = row && typeof row === 'object' ? row[fld] : undefined;
+    const key = rawKey === undefined || rawKey === null ? '' : String(rawKey).trim();
+    if (!key) {
+      kept.push(JSON.parse(JSON.stringify(row)) as DataRecord);
+    } else if (!seen.has(key)) {
+      seen.add(key);
+      kept.push(JSON.parse(JSON.stringify(row)) as DataRecord);
+    }
+  }
+  return kept;
+}
+
 export interface EventExecutionResult {
   nextState: GameRuntimeState;
   notices: string[];
@@ -2104,10 +2320,14 @@ export interface EventExecutionResult {
   loadSlotId?: number;
   loadAutoSave?: boolean;
   loadAfterSceneId?: string;
+  deleteSlotId?: number;
+  deleteAutoSave?: boolean;
   resetGame?: boolean;
   traces: EventTraceEntry[];
   delayedContinuations: DelayedContinuation[];
   pendingConfirm?: PendingConfirmPrompt;
+  pendingPrompt?: PendingPromptDialog;
+  newlyUnlockedAchievementIds?: string[];
 }
 
 function resolveExpression(
@@ -2121,6 +2341,9 @@ function resolveExpression(
   if (trimmed === '@clickedItem') return ctx?.clickedItem;
   if (trimmed === '@inputValue') return ctx?.inputValue;
   if (trimmed === '@item') return ctx?.loopItem;
+  if (trimmed === '@changedVar') return ctx?.changedVariablePath ?? '';
+  if (trimmed === '@previousValue') return ctx?.previousValue ?? '';
+  if (trimmed === '@newValue') return ctx?.newValue ?? '';
   if (trimmed.startsWith('@clickedItem.') || trimmed.startsWith('@item.') || trimmed.startsWith('lookup:')) {
     return resolvePathValue(trimmed, state, project, ctx);
   }
@@ -2594,6 +2817,22 @@ function summarizeAction(action: EventAction): string {
       return `Copy to Clipboard: ${action.valueExpr ?? ''}`;
     case 'control_countdown':
       return `Countdown (${action.countdownAction ?? 'start'})${action.durationSec ? ` ${action.durationSec}s` : ''}`;
+    case 'prompt_input_dialog':
+      return `Ask Input: "${action.confirmTitle || 'Enter Value'}" → ${action.targetPath || 'variable'}`;
+    case 'slice_array':
+      return `Slice arrays.${action.arrayName ?? ''} (${action.sliceMode ?? 'first'} ${action.sliceCountExpr ?? '5'})${action.targetArrayName ? ` → arrays.${action.targetArrayName}` : ''}`;
+    case 'transform_text':
+      return `Transform Text (${action.textOp ?? 'uppercase'}) → ${action.targetPath || 'variable'}`;
+    case 'chance_branch':
+      return `Chance ${action.chancePctExpr || '50'}% → ${action.eventName || 'success'}${action.failEventName ? ` / else ${action.failEventName}` : ''}`;
+    case 'deduplicate_array':
+      return `Deduplicate arrays.${action.arrayName ?? ''} by ${action.matchField || 'id'} (keep ${action.dedupeKeep === 'last' ? 'last' : 'first'})`;
+    case 'clear_dictionary':
+      return `Clear dictionaries.${action.dictName ?? ''}`;
+    case 'set_language':
+      return `Switch Language → ${action.languageCode || 'en'}`;
+    case 'delete_save_slot':
+      return Number(action.slotId ?? 1) === 0 ? 'Delete Auto-Save Slot' : `Delete Save Slot ${action.slotId ?? 1}`;
     default:
       return action.type;
   }
@@ -2606,21 +2845,24 @@ export function evaluateAutoAchievements(
   nextState: GameRuntimeState;
   toasts: ToastNotification[];
   sfxCommands: SfxCommand[];
+  unlockedIds: string[];
 } {
   const defs = project.achievements ?? [];
-  if (defs.length === 0) return { nextState: state, toasts: [], sfxCommands: [] };
+  if (defs.length === 0) return { nextState: state, toasts: [], sfxCommands: [], unlockedIds: [] };
 
   const currentUnlocked = state.unlockedAchievements ?? {};
   let mutated = false;
   const nextUnlocked: Record<string, string> = { ...currentUnlocked };
   const toasts: ToastNotification[] = [];
   const sfxCommands: SfxCommand[] = [];
+  const unlockedIds: string[] = [];
 
   for (const def of defs) {
     if (nextUnlocked[def.id] || !def.condition || !def.condition.leftPath) continue;
     if (evaluateSingleCondition(def.condition, state, project)) {
       nextUnlocked[def.id] = new Date().toISOString();
       mutated = true;
+      unlockedIds.push(def.id);
       toasts.push({
         id: `ach_toast_${def.id}_${Date.now().toString(36)}`,
         title: `${def.category === 'quest' ? 'Quest Complete' : 'Achievement Unlocked'}: ${def.title}`,
@@ -2631,7 +2873,7 @@ export function evaluateAutoAchievements(
     }
   }
 
-  if (!mutated) return { nextState: state, toasts: [], sfxCommands: [] };
+  if (!mutated) return { nextState: state, toasts: [], sfxCommands: [], unlockedIds: [] };
   return {
     nextState: {
       ...state,
@@ -2639,6 +2881,7 @@ export function evaluateAutoAchievements(
     },
     toasts,
     sfxCommands,
+    unlockedIds,
   };
 }
 
@@ -2682,6 +2925,7 @@ export function executeEventActions(
   const scrollCommands: ScrollCommand[] = [];
   const clipboardCommands: ClipboardCommand[] = [];
   const countdownCommands: CountdownControlCommand[] = [];
+  const newlyUnlockedAchievementIds: string[] = [];
   const traces: EventTraceEntry[] = [];
   const delayedContinuations: DelayedContinuation[] = [];
   let audioCommand: EventExecutionResult['audioCommand'];
@@ -2690,6 +2934,8 @@ export function executeEventActions(
   let loadSlotId: number | undefined;
   let loadAutoSave = false;
   let loadAfterSceneId: string | undefined;
+  let deleteSlotId: number | undefined;
+  let deleteAutoSave = false;
   let resetGame = false;
 
   for (let i = 0; i < actions.length; i++) {
@@ -2722,6 +2968,8 @@ export function executeEventActions(
           loadSlotId,
           loadAutoSave,
           loadAfterSceneId,
+          deleteSlotId,
+          deleteAutoSave,
           resetGame,
           traces,
           delayedContinuations,
@@ -2783,6 +3031,8 @@ export function executeEventActions(
           loadSlotId,
           loadAutoSave,
           loadAfterSceneId,
+          deleteSlotId,
+          deleteAutoSave,
           resetGame,
           traces,
           delayedContinuations,
@@ -2794,6 +3044,56 @@ export function executeEventActions(
             remainingActions: remaining,
             ctx,
             eventName: meta?.eventName ?? 'Confirm Action',
+            scope: meta?.scope ?? 'scene',
+            cancelEventName: action.cancelEventName?.trim() || undefined,
+          },
+          newlyUnlockedAchievementIds,
+        };
+      }
+
+      case 'prompt_input_dialog': {
+        const remaining = actions.slice(i + 1);
+        const title = resolveTemplateString(action.confirmTitle || 'Enter Value', nextState, project, ctx);
+        const message = resolveTemplateString(action.confirmMessage || 'Please enter a value below:', nextState, project, ctx);
+        const placeholder = resolveTemplateString(action.promptPlaceholder || 'Type here...', nextState, project, ctx);
+        const defaultValue = action.valueExpr
+          ? resolveTemplateString(action.valueExpr, nextState, project, ctx)
+          : '';
+        const okLabel = resolveTemplateString(action.confirmOkLabel || 'Submit', nextState, project, ctx);
+        const cancelLabel = resolveTemplateString(action.confirmCancelLabel || 'Cancel', nextState, project, ctx);
+        return {
+          nextState,
+          notices,
+          toasts,
+          floatingTexts,
+          audioCommand,
+          sfxCommands,
+          screenEffects,
+          scrollCommands,
+          clipboardCommands,
+          countdownCommands,
+          saveSlotId,
+          autoSave,
+          loadSlotId,
+          loadAutoSave,
+          loadAfterSceneId,
+          deleteSlotId,
+          deleteAutoSave,
+          resetGame,
+          traces,
+          delayedContinuations,
+          newlyUnlockedAchievementIds,
+          pendingPrompt: {
+            title,
+            message,
+            placeholder,
+            defaultValue,
+            okLabel,
+            cancelLabel,
+            targetPath: (action.targetPath || 'variables.playerInput').trim(),
+            remainingActions: remaining,
+            ctx,
+            eventName: meta?.eventName ?? 'Ask Input',
             scope: meta?.scope ?? 'scene',
             cancelEventName: action.cancelEventName?.trim() || undefined,
           },
@@ -3736,6 +4036,8 @@ export function executeEventActions(
           if (chained.loadSlotId) loadSlotId = chained.loadSlotId;
           if (chained.loadAutoSave) loadAutoSave = true;
           if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
+          if (chained.deleteSlotId) deleteSlotId = chained.deleteSlotId;
+          if (chained.deleteAutoSave) deleteAutoSave = true;
           if (chained.resetGame) resetGame = true;
         }
         break;
@@ -3779,6 +4081,8 @@ export function executeEventActions(
             if (chained.loadSlotId) loadSlotId = chained.loadSlotId;
             if (chained.loadAutoSave) loadAutoSave = true;
             if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
+            if (chained.deleteSlotId) deleteSlotId = chained.deleteSlotId;
+            if (chained.deleteAutoSave) deleteAutoSave = true;
             if (chained.resetGame) resetGame = true;
           }
         }
@@ -3962,6 +4266,7 @@ export function executeEventActions(
               icon: def?.icon ?? 'trophy',
             });
             sfxCommands.push({ preset: def?.sfxPreset ?? 'sfx_levelup' });
+            newlyUnlockedAchievementIds.push(action.achievementId);
           }
         }
         break;
@@ -4075,6 +4380,164 @@ export function executeEventActions(
         }
         break;
       }
+
+      case 'slice_array': {
+        const srcName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!srcName) break;
+        const dstName = (action.targetArrayName ?? '').trim().replace(/^arrays\./, '') || srcName;
+        const list = nextState.data.arrays[srcName] ?? [];
+        const rawCount = Number(resolveExpression(action.sliceCountExpr ?? '5', nextState, project, ctx) ?? 0);
+        const rawStart = Number(resolveExpression(action.sliceStartExpr ?? '0', nextState, project, ctx) ?? 0);
+        const sliced = sliceArrayRecords(
+          list,
+          action.sliceMode ?? 'first',
+          rawCount,
+          rawStart,
+        );
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [dstName]: sliced,
+            },
+          },
+        };
+        break;
+      }
+
+      case 'transform_text': {
+        const target = (action.targetPath ?? '').trim();
+        if (!target) break;
+        const op = action.textOp ?? 'uppercase';
+        const srcText = resolveTemplateString(action.valueExpr ?? '', nextState, project, ctx);
+        const searchResolved = action.searchText
+          ? resolveTemplateString(action.searchText, nextState, project, ctx)
+          : '';
+        const replaceResolved = action.replaceText
+          ? resolveTemplateString(action.replaceText, nextState, project, ctx)
+          : '';
+        const arrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        const items = arrName ? (nextState.data.arrays[arrName] ?? []) : [];
+        const transformed = applyTextTransform(op, srcText, {
+          searchText: searchResolved,
+          replaceText: replaceResolved,
+          items,
+          itemField: action.itemField,
+          separator: action.separator,
+        });
+        nextState = setPathValue(nextState, target, transformed);
+        break;
+      }
+
+      case 'chance_branch': {
+        if (depth < 6) {
+          const rawPct = resolveExpression(action.chancePctExpr ?? '50', nextState, project, ctx);
+          const pct = clampChancePercent(rawPct);
+          const passed = pct >= 100 ? true : pct <= 0 ? false : rng() * 100 < pct;
+          const targetEvent = (passed ? action.eventName : action.failEventName)?.trim();
+          if (targetEvent) {
+            const chained = triggerAllEvents(
+              sceneEvents,
+              project.globalEvents ?? [],
+              'on_custom_event',
+              { eventName: targetEvent },
+              nextState,
+              project,
+              ctx,
+              depth + 1,
+              rng,
+            );
+            nextState = chained.nextState;
+            notices.push(...chained.notices);
+            toasts.push(...chained.toasts);
+            floatingTexts.push(...chained.floatingTexts);
+            sfxCommands.push(...chained.sfxCommands);
+            screenEffects.push(...chained.screenEffects);
+            scrollCommands.push(...chained.scrollCommands);
+            clipboardCommands.push(...chained.clipboardCommands);
+            countdownCommands.push(...chained.countdownCommands);
+            if (chained.newlyUnlockedAchievementIds?.length) {
+              newlyUnlockedAchievementIds.push(...chained.newlyUnlockedAchievementIds);
+            }
+            traces.push(...chained.traces);
+            delayedContinuations.push(...chained.delayedContinuations);
+            if (chained.audioCommand) audioCommand = chained.audioCommand;
+            if (chained.saveSlotId) saveSlotId = chained.saveSlotId;
+            if (chained.autoSave) autoSave = true;
+            if (chained.loadSlotId) loadSlotId = chained.loadSlotId;
+            if (chained.loadAutoSave) loadAutoSave = true;
+            if (chained.loadAfterSceneId) loadAfterSceneId = chained.loadAfterSceneId;
+            if (chained.deleteSlotId) deleteSlotId = chained.deleteSlotId;
+            if (chained.deleteAutoSave) deleteAutoSave = true;
+            if (chained.resetGame) resetGame = true;
+          }
+        }
+        break;
+      }
+
+      case 'deduplicate_array': {
+        const arrName = (action.arrayName ?? '').trim().replace(/^arrays\./, '');
+        if (!arrName) break;
+        const field = (action.matchField ?? '').trim() || 'id';
+        const keep = action.dedupeKeep === 'last' ? 'last' : 'first';
+        const deduped = deduplicateArrayRecords(nextState.data.arrays[arrName] ?? [], field, keep);
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            arrays: {
+              ...nextState.data.arrays,
+              [arrName]: deduped,
+            },
+          },
+        };
+        break;
+      }
+
+      case 'clear_dictionary': {
+        const dictName = (action.dictName ?? '').trim().replace(/^dictionaries\./, '');
+        if (!dictName) break;
+        nextState = {
+          ...nextState,
+          data: {
+            ...nextState.data,
+            dictionaries: {
+              ...nextState.data.dictionaries,
+              [dictName]: {},
+            },
+          },
+        };
+        break;
+      }
+
+      case 'set_language': {
+        const lang = resolveTemplateString(action.languageCode ?? '', nextState, project, ctx).trim();
+        if (lang) {
+          nextState = {
+            ...nextState,
+            settings: {
+              ...nextState.settings,
+              language: lang,
+            },
+          };
+        }
+        break;
+      }
+
+      case 'delete_save_slot': {
+        const rawSlot = Number(action.slotId ?? 1);
+        if (rawSlot === 0) {
+          deleteAutoSave = true;
+          notices.push('Deleted Auto-Save slot.');
+        } else {
+          const clampedSlot = Math.max(1, Math.min(12, Math.floor(rawSlot) || 1));
+          deleteSlotId = clampedSlot;
+          notices.push(`Deleted Save Slot ${clampedSlot}.`);
+        }
+        break;
+      }
     }
   }
 
@@ -4094,9 +4557,12 @@ export function executeEventActions(
     loadSlotId,
     loadAutoSave,
     loadAfterSceneId,
+    deleteSlotId,
+    deleteAutoSave,
     resetGame,
     traces,
     delayedContinuations,
+    newlyUnlockedAchievementIds,
   };
 }
 
@@ -4108,6 +4574,8 @@ export interface EventMatcher {
   key?: string;
   eventId?: string;
   eventName?: string;
+  achievementId?: string;
+  variablePath?: string;
 }
 
 function triggerDisplayLabel(triggerType: EventTriggerType, matcher: EventMatcher): string {
@@ -4130,14 +4598,20 @@ function triggerDisplayLabel(triggerType: EventTriggerType, matcher: EventMatche
       return `Key (${matcher.key ?? 'any'})`;
     case 'on_timer':
       return `Timer Tick`;
+    case 'on_game_start':
+      return `Game Start (Once)`;
     case 'on_scene_start':
       return `Scene Start`;
     case 'on_date_change':
       return `Calendar Date Changed`;
+    case 'on_achievement_unlock':
+      return `Achievement Unlocked (${matcher.achievementId ?? 'any'})`;
     case 'on_custom_event':
       return `Linked (${matcher.eventName ?? 'event'})`;
     case 'on_viewport_change':
       return `Screen / Orientation Changed`;
+    case 'on_variable_change':
+      return `Variable Changed (${matcher.variablePath ?? 'any'})`;
   }
 }
 
@@ -4161,6 +4635,7 @@ export function triggerAllEvents(
   const scrollCommands: ScrollCommand[] = [];
   const clipboardCommands: ClipboardCommand[] = [];
   const countdownCommands: CountdownControlCommand[] = [];
+  const newlyUnlockedAchievementIds: string[] = [];
   const traces: EventTraceEntry[] = [];
   const delayedContinuations: DelayedContinuation[] = [];
   let audioCommand: EventExecutionResult['audioCommand'];
@@ -4169,8 +4644,14 @@ export function triggerAllEvents(
   let loadSlotId: number | undefined;
   let loadAutoSave = false;
   let loadAfterSceneId: string | undefined;
+  let deleteSlotId: number | undefined;
+  let deleteAutoSave = false;
   let resetGame = false;
   let pendingConfirm: PendingConfirmPrompt | undefined;
+  let pendingPrompt: PendingPromptDialog | undefined;
+
+  const prevVariablesSnapshot: Record<string, PrimitiveValue> =
+    depth === 0 && triggerType !== 'on_variable_change' ? { ...state.data.variables } : {};
 
   const combined: Array<{ ev: GameEvent; scope: 'scene' | 'global' }> = [
     ...sceneEvents.map((ev) => ({ ev, scope: 'scene' as const })),
@@ -4213,6 +4694,14 @@ export function triggerAllEvents(
       const targetKey = (ev.trigger.key ?? '').trim().toLowerCase();
       const pressed = (matcher.key ?? '').trim().toLowerCase();
       if (!targetKey || targetKey !== pressed) return false;
+    }
+    if (triggerType === 'on_achievement_unlock' && ev.trigger.achievementId && ev.trigger.achievementId !== matcher.achievementId) {
+      return false;
+    }
+    if (triggerType === 'on_variable_change') {
+      const targetVar = (ev.trigger.variablePath ?? '').trim().replace(/^variables\./, '');
+      const changedVar = (matcher.variablePath ?? '').trim().replace(/^variables\./, '');
+      if (targetVar && targetVar !== changedVar) return false;
     }
     if (matcher.eventName && ev.trigger.eventName !== matcher.eventName) return false;
     return true;
@@ -4261,6 +4750,9 @@ export function triggerAllEvents(
     scrollCommands.push(...res.scrollCommands);
     clipboardCommands.push(...res.clipboardCommands);
     countdownCommands.push(...res.countdownCommands);
+    if (res.newlyUnlockedAchievementIds?.length) {
+      newlyUnlockedAchievementIds.push(...res.newlyUnlockedAchievementIds);
+    }
     traces.push(...res.traces);
     delayedContinuations.push(...res.delayedContinuations);
     if (res.audioCommand) audioCommand = res.audioCommand;
@@ -4269,8 +4761,61 @@ export function triggerAllEvents(
     if (res.loadSlotId) loadSlotId = res.loadSlotId;
     if (res.loadAutoSave) loadAutoSave = true;
     if (res.loadAfterSceneId) loadAfterSceneId = res.loadAfterSceneId;
+    if (res.deleteSlotId) deleteSlotId = res.deleteSlotId;
+    if (res.deleteAutoSave) deleteAutoSave = true;
     if (res.resetGame) resetGame = true;
     if (res.pendingConfirm && !pendingConfirm) pendingConfirm = res.pendingConfirm;
+    if (res.pendingPrompt && !pendingPrompt) pendingPrompt = res.pendingPrompt;
+  }
+
+  if (depth === 0 && !resetGame && triggerType !== 'on_variable_change') {
+    const allVarKeys = new Set([
+      ...Object.keys(prevVariablesSnapshot),
+      ...Object.keys(nextState.data.variables),
+    ]);
+    for (const key of allVarKeys) {
+      const prevVal = prevVariablesSnapshot[key];
+      const nextVal = nextState.data.variables[key];
+      if (prevVal !== nextVal) {
+        const varPath = `variables.${key}`;
+        const varRes = triggerAllEvents(
+          sceneEvents,
+          globalEvents,
+          'on_variable_change',
+          { variablePath: varPath },
+          nextState,
+          project,
+          { ...(ctx ?? {}), changedVariablePath: varPath, previousValue: prevVal, newValue: nextVal },
+          depth + 1,
+          rng,
+        );
+        nextState = varRes.nextState;
+        notices.push(...varRes.notices);
+        toasts.push(...varRes.toasts);
+        floatingTexts.push(...varRes.floatingTexts);
+        sfxCommands.push(...varRes.sfxCommands);
+        screenEffects.push(...varRes.screenEffects);
+        scrollCommands.push(...varRes.scrollCommands);
+        clipboardCommands.push(...varRes.clipboardCommands);
+        countdownCommands.push(...varRes.countdownCommands);
+        if (varRes.newlyUnlockedAchievementIds?.length) {
+          newlyUnlockedAchievementIds.push(...varRes.newlyUnlockedAchievementIds);
+        }
+        traces.push(...varRes.traces);
+        delayedContinuations.push(...varRes.delayedContinuations);
+        if (varRes.audioCommand) audioCommand = varRes.audioCommand;
+        if (varRes.saveSlotId) saveSlotId = varRes.saveSlotId;
+        if (varRes.autoSave) autoSave = true;
+        if (varRes.loadSlotId) loadSlotId = varRes.loadSlotId;
+        if (varRes.loadAutoSave) loadAutoSave = true;
+        if (varRes.loadAfterSceneId) loadAfterSceneId = varRes.loadAfterSceneId;
+        if (varRes.deleteSlotId) deleteSlotId = varRes.deleteSlotId;
+        if (varRes.deleteAutoSave) deleteAutoSave = true;
+        if (varRes.resetGame) resetGame = true;
+        if (varRes.pendingConfirm && !pendingConfirm) pendingConfirm = varRes.pendingConfirm;
+        if (varRes.pendingPrompt && !pendingPrompt) pendingPrompt = varRes.pendingPrompt;
+      }
+    }
   }
 
   if (depth === 0 && !resetGame) {
@@ -4278,6 +4823,48 @@ export function triggerAllEvents(
     nextState = autoAch.nextState;
     toasts.push(...autoAch.toasts);
     sfxCommands.push(...autoAch.sfxCommands);
+    if (autoAch.unlockedIds.length > 0) {
+      newlyUnlockedAchievementIds.push(...autoAch.unlockedIds);
+    }
+    if (triggerType !== 'on_achievement_unlock' && newlyUnlockedAchievementIds.length > 0) {
+      const uniqueIds = Array.from(new Set(newlyUnlockedAchievementIds));
+      for (const achId of uniqueIds) {
+        const def = (project.achievements ?? []).find((a) => a.id === achId);
+        const achRes = triggerAllEvents(
+          sceneEvents,
+          globalEvents,
+          'on_achievement_unlock',
+          { achievementId: achId },
+          nextState,
+          project,
+          { ...(ctx ?? {}), achievementId: achId, achievementTitle: def?.title ?? achId },
+          depth + 1,
+          rng,
+        );
+        nextState = achRes.nextState;
+        notices.push(...achRes.notices);
+        toasts.push(...achRes.toasts);
+        floatingTexts.push(...achRes.floatingTexts);
+        sfxCommands.push(...achRes.sfxCommands);
+        screenEffects.push(...achRes.screenEffects);
+        scrollCommands.push(...achRes.scrollCommands);
+        clipboardCommands.push(...achRes.clipboardCommands);
+        countdownCommands.push(...achRes.countdownCommands);
+        traces.push(...achRes.traces);
+        delayedContinuations.push(...achRes.delayedContinuations);
+        if (achRes.audioCommand) audioCommand = achRes.audioCommand;
+        if (achRes.saveSlotId) saveSlotId = achRes.saveSlotId;
+        if (achRes.autoSave) autoSave = true;
+        if (achRes.loadSlotId) loadSlotId = achRes.loadSlotId;
+        if (achRes.loadAutoSave) loadAutoSave = true;
+        if (achRes.loadAfterSceneId) loadAfterSceneId = achRes.loadAfterSceneId;
+        if (achRes.deleteSlotId) deleteSlotId = achRes.deleteSlotId;
+        if (achRes.deleteAutoSave) deleteAutoSave = true;
+        if (achRes.resetGame) resetGame = true;
+        if (achRes.pendingConfirm && !pendingConfirm) pendingConfirm = achRes.pendingConfirm;
+        if (achRes.pendingPrompt && !pendingPrompt) pendingPrompt = achRes.pendingPrompt;
+      }
+    }
   }
 
   return {
@@ -4296,10 +4883,14 @@ export function triggerAllEvents(
     loadSlotId,
     loadAutoSave,
     loadAfterSceneId,
+    deleteSlotId,
+    deleteAutoSave,
     resetGame,
     traces,
     delayedContinuations,
     pendingConfirm,
+    pendingPrompt,
+    newlyUnlockedAchievementIds,
   };
 }
 

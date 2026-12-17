@@ -2013,11 +2013,19 @@ export function SystemsAndExport({
                         className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
                       >
                         <option value="gte">&gt;= (at least)</option>
+                        <option value="between">between (min..max)</option>
                         <option value="equals">== (equals)</option>
+                        <option value="starts_with">starts with text</option>
+                        <option value="ends_with">ends with text</option>
                         <option value="array_length_gte">array count &gt;=</option>
                         <option value="array_length_lte">array count &lt;=</option>
                         <option value="array_is_empty">array is empty</option>
                         <option value="array_not_empty">array is not empty</option>
+                        <option value="array_contains_field">array has item matching field=value</option>
+                        <option value="array_not_contains_field">array has no item matching field=value</option>
+                        <option value="dict_has_key">dictionary has key</option>
+                        <option value="dict_not_has_key">dictionary does not have key</option>
+                        <option value="achievement_unlocked">achievement is unlocked</option>
                         <option value="not_empty">is not empty</option>
                         <option value="is_birthday_today">is birthday today (MM-DD)</option>
                         <option value="array_has_birthday_today">array has birthday today</option>

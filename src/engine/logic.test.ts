@@ -8,6 +8,8 @@ import {
   applyActionNumericLimits,
   applyBackgroundOpacity,
   applyOfflineProgressToState,
+  applyTextTransform,
+  arrayHasMatchingField,
   assignArrayRowToFolder,
   BUILT_IN_FONTS,
   buildSplitBannerEyebrow,
@@ -16,6 +18,7 @@ import {
   calculateOfflineProgress,
   captureArrayFieldGroupSnapshot,
   CARD_LAYOUT_STYLE_OPTIONS,
+  clampChancePercent,
   clampHotspotRect,
   clampNumberStepperValue,
   coerceWidgetPropOverride,
@@ -28,6 +31,7 @@ import {
   countStaleFieldGroupRows,
   createArrayRowFolder,
   createInitialRuntimeState,
+  deduplicateArrayRecords,
   DEFAULT_THEME_PRESETS,
   deleteArrayRowFolder,
   duplicateArrayRecordWithNewId,
@@ -80,6 +84,7 @@ import {
   isDarkGameTheme,
   isDynamicCardLayoutExpr,
   isGlassTheme,
+  isNumberBetweenRange,
   isPresetThemeSaved,
   isUnlockableItemUnlocked,
   isValidCardLayoutPreset,
@@ -121,6 +126,7 @@ import {
   SCROLL_BOX_MAX_HEIGHT_MAX,
   SCROLL_BOX_MAX_WIDTH_MAX,
   shuffleArrayCopy,
+  sliceArrayRecords,
   sortArrayRecordFields,
   sortObjectKeys,
   updateMatchingArrayRecords,
@@ -7338,12 +7344,10 @@ test('v2.72: Lookup/Reset/Clone Array, Repeat Event N Times, Array Empty/LTE Con
 });
 
 test('v2.73: Filter Array, Bulk Remove Matching Rows, Toggle Boolean, Scroll to Widget, Copy to Clipboard, Control Countdown, Text Area Widget & HTML5 Export', () => {
-  assert.equal(ENGINE_VERSION, '2.73.0');
-  const latestEn = getLatestEngineChangelog(3, 'en');
-  const latestId = getLatestEngineChangelog(3, 'id');
-  assert.equal(latestEn[0].version, '2.73.0');
-  assert.ok(latestEn[0].title.includes('Filter & Bulk Remove Array Rows'));
-  assert.ok((latestId[0].titleId ?? '').includes('Text Area Multi-Baris'));
+  const v273Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.73.0');
+  assert.ok(v273Entry, 'v2.73.0 changelog entry exists');
+  assert.ok(v273Entry.title.includes('Filter & Bulk Remove Array Rows'));
+  assert.ok((v273Entry.titleId ?? '').includes('Text Area Multi-Baris'));
 
   // 1. Pure matchesArrayFieldFilter helper covers all 6 operators
   const sampleRow = { id: 'r1', name: 'Aiko Star', tier: 'SSR', score: 85 };
@@ -7489,6 +7493,472 @@ test('v2.73: Filter Array, Bulk Remove Matching Rows, Toggle Boolean, Scroll to 
   assert.ok(htmlScripts.length >= 1);
   assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
 });
+
+test('v2.74: Ask Text Input Popup, Slice Array, Transform Text / Join Array, 4 New Condition Operators, on_game_start & on_achievement_unlock Triggers, Activity Feed Widget & HTML5 Export', () => {
+  const v274Entry = ENGINE_CHANGELOG.find((e) => e.version === '2.74.0');
+  assert.ok(v274Entry, 'v2.74 changelog entry should exist');
+  assert.ok(v274Entry.title.includes('Ask Text Input Popup'));
+  assert.ok((v274Entry.titleId ?? '').includes('Popup Input Teks'));
+
+  // 1. Pure helpers: sliceArrayRecords, applyTextTransform, arrayHasMatchingField
+  const items = [
+    { id: '1', name: 'Luna', role: 'Leader' },
+    { id: '2', name: 'Kai', role: 'Vocal' },
+    { id: '3', name: 'Sora', role: 'Dancer' },
+    { id: '4', name: 'Ren', role: 'Rapper' },
+  ];
+  assert.deepEqual(sliceArrayRecords(items, 'first', 2).map((x) => x.id), ['1', '2']);
+  assert.deepEqual(sliceArrayRecords(items, 'last', 2).map((x) => x.id), ['3', '4']);
+  assert.deepEqual(sliceArrayRecords(items, 'range', 2, 1).map((x) => x.id), ['2', '3']);
+  assert.deepEqual(sliceArrayRecords(items, 'last', 0), []);
+
+  assert.equal(applyTextTransform('uppercase', 'starlight'), 'STARLIGHT');
+  assert.equal(applyTextTransform('lowercase', 'STARLIGHT'), 'starlight');
+  assert.equal(applyTextTransform('trim', '  hello world  '), 'hello world');
+  assert.equal(applyTextTransform('capitalize', 'starlight agency'), 'Starlight Agency');
+  assert.equal(
+    applyTextTransform('replace', 'a-b-c', { searchText: '-', replaceText: ' / ' }),
+    'a / b / c',
+  );
+  assert.equal(
+    applyTextTransform('join_array', '', { items, itemField: 'name', separator: ' · ' }),
+    'Luna · Kai · Sora · Ren',
+  );
+
+  assert.equal(arrayHasMatchingField(items, 'role', 'leader'), true);
+  assert.equal(arrayHasMatchingField(items, 'role', 'Manager'), false);
+
+  // 2. Engine execution: prompt_input_dialog, slice_array, transform_text, 4 new conditions, on_game_start, on_achievement_unlock
+  const project = createDefaultProject();
+  project.data.variables.agencyName = '';
+  project.data.variables.agencyUpper = '';
+  project.data.variables.rosterNames = '';
+  project.data.variables.bootCount = 0;
+  project.data.variables.achBonus = 0;
+  project.data.variables.lastAchTitle = '';
+  project.data.dictionaries.flags = { starterPack: true };
+  project.data.arrays.members = [
+    { id: 'm1', name: 'Luna', role: 'Leader' },
+    { id: 'm2', name: 'Kai', role: 'Vocal' },
+    { id: 'm3', name: 'Sora', role: 'Dancer' },
+  ];
+  project.data.arrays.topTwo = [];
+  project.data.arrays.newsLog = [
+    { id: 'n1', title: 'Agency Founded', detail: 'Welcome!', tag: 'System', date: 'Day 1' },
+  ];
+  project.achievements = [
+    {
+      id: 'ach_debut',
+      title: 'First Debut',
+      description: 'Reach boot count >= 1',
+      icon: 'trophy',
+      category: 'achievement',
+      condition: { id: 'ac1', leftPath: 'variables.bootCount', operator: 'gte', rightValue: '1' },
+    },
+  ];
+  project.globalEvents = [
+    {
+      id: 'ev_game_start',
+      name: 'Boot Starter',
+      enabled: true,
+      trigger: { type: 'on_game_start' },
+      conditions: [],
+      actions: [
+        { id: 'a_boot', type: 'add_number', targetPath: 'variables.bootCount', deltaExpr: '1' },
+      ],
+    },
+    {
+      id: 'ev_ach_reward',
+      name: 'Achievement Bonus',
+      enabled: true,
+      trigger: { type: 'on_achievement_unlock', achievementId: 'ach_debut' },
+      conditions: [],
+      actions: [
+        { id: 'a_bonus', type: 'add_number', targetPath: 'variables.achBonus', deltaExpr: '250' },
+        { id: 'a_title', type: 'set_value', targetPath: 'variables.lastAchTitle', valueExpr: '{{@achievementTitle}}' },
+      ],
+    },
+  ];
+
+  let state = createInitialRuntimeState(project);
+
+  // 2a. Trigger on_game_start -> increments bootCount -> auto-unlocks ach_debut -> auto-chains on_achievement_unlock!
+  const bootRes = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents,
+    'on_game_start',
+    {},
+    state,
+    project,
+  );
+  state = bootRes.nextState;
+  assert.equal(state.data.variables.bootCount, 1);
+  assert.ok(state.unlockedAchievements?.ach_debut, 'auto achievement unlocked');
+  assert.equal(state.data.variables.achBonus, 250, 'on_achievement_unlock auto-chained bonus');
+  assert.equal(state.data.variables.lastAchTitle, 'First Debut', '@achievementTitle resolved in trigger');
+
+  // 2b. 4 new condition operators
+  assert.equal(
+    evaluateConditions(
+      [
+        { id: 'c1', leftPath: 'arrays.members', operator: 'array_contains_field', rightValue: 'role=Leader' },
+        { id: 'c2', leftPath: 'arrays.members.role', operator: 'array_contains_field', rightValue: 'Vocal' },
+        { id: 'c3', leftPath: 'arrays.members', operator: 'array_not_contains_field', rightValue: 'role=CEO' },
+        { id: 'c4', leftPath: 'dictionaries.flags', operator: 'dict_not_has_key', rightValue: 'vipPass' },
+        { id: 'c5', leftPath: 'ach_debut', operator: 'achievement_unlocked', rightValue: '' },
+      ],
+      state,
+      project,
+    ),
+    true,
+  );
+  assert.equal(
+    evaluateConditions(
+      [{ id: 'c6', leftPath: 'dictionaries.flags', operator: 'dict_not_has_key', rightValue: 'starterPack' }],
+      state,
+      project,
+    ),
+    false,
+  );
+  assert.equal(
+    evaluateConditions(
+      [{ id: 'c7', leftPath: 'ach_missing', operator: 'achievement_unlocked', rightValue: '' }],
+      state,
+      project,
+    ),
+    false,
+  );
+
+  // 2c. prompt_input_dialog pauses remaining actions and exposes PendingPromptDialog metadata
+  const promptRes = executeEventActions(
+    [
+      {
+        id: 'p1',
+        type: 'prompt_input_dialog',
+        confirmTitle: 'Name Agency',
+        confirmMessage: 'Enter name:',
+        promptPlaceholder: 'Starlight',
+        valueExpr: 'Default Co',
+        targetPath: 'variables.agencyName',
+        confirmOkLabel: 'Save',
+        confirmCancelLabel: 'Skip',
+      },
+      {
+        id: 't1',
+        type: 'transform_text',
+        textOp: 'uppercase',
+        targetPath: 'variables.agencyUpper',
+        valueExpr: '{{@inputValue}}',
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  assert.ok(promptRes.pendingPrompt, 'prompt_input_dialog returns pendingPrompt');
+  assert.equal(promptRes.pendingPrompt.title, 'Name Agency');
+  assert.equal(promptRes.pendingPrompt.targetPath, 'variables.agencyName');
+  assert.equal(promptRes.pendingPrompt.defaultValue, 'Default Co');
+  assert.equal(promptRes.pendingPrompt.remainingActions.length, 1);
+
+  // Continue remaining actions after simulated user typing "starlight"
+  const afterPrompt = executeEventActions(
+    promptRes.pendingPrompt.remainingActions,
+    { ...state, data: { ...state.data, variables: { ...state.data.variables, agencyName: 'starlight' } } },
+    project,
+    [],
+    { inputValue: 'starlight' },
+  );
+  state = afterPrompt.nextState;
+  assert.equal(state.data.variables.agencyUpper, 'STARLIGHT');
+
+  // 2d. slice_array & transform_text (join_array)
+  const arrTextRes = executeEventActions(
+    [
+      {
+        id: 'sl1',
+        type: 'slice_array',
+        arrayName: 'members',
+        targetArrayName: 'topTwo',
+        sliceMode: 'first',
+        sliceCountExpr: '2',
+      },
+      {
+        id: 'jn1',
+        type: 'transform_text',
+        textOp: 'join_array',
+        arrayName: 'topTwo',
+        itemField: 'name',
+        separator: ' & ',
+        targetPath: 'variables.rosterNames',
+      },
+    ],
+    state,
+    project,
+    [],
+  );
+  state = arrTextRes.nextState;
+  assert.deepEqual(state.data.arrays.topTwo.map((x) => x.id), ['m1', 'm2']);
+  assert.equal(state.data.variables.rosterNames, 'Luna & Kai');
+
+  // 3. Activity Feed widget + Standalone HTML5 Export parity & zero JS syntax errors
+  project.scenes[0].widgets.push({
+    id: 'feed_1',
+    type: 'activity_log',
+    name: 'Agency News Feed',
+    props: {
+      fieldLabel: 'Agency News Feed',
+      dataSource: 'arrays.newsLog',
+      itemTitleKey: 'title',
+      itemSubtitleKey: 'detail',
+      itemBadgeKey: 'tag',
+      logTimestampKey: 'date',
+      logNewestFirst: true,
+      maxHeight: 240,
+      maxItems: 20,
+      visible: true,
+    },
+  });
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("if (a.type === 'prompt_input_dialog')"));
+  assert.ok(html.includes("if (a.type === 'slice_array'"));
+  assert.ok(html.includes("if (a.type === 'transform_text'"));
+  assert.ok(html.includes("if (c.operator === 'array_contains_field')"));
+  assert.ok(html.includes("if (c.operator === 'dict_not_has_key')"));
+  assert.ok(html.includes("if (c.operator === 'achievement_unlocked')"));
+  assert.ok(html.includes("fireEvents(scene, 'on_game_start'"));
+  assert.ok(html.includes("fireEvents(activeSc, 'on_achievement_unlock'"));
+  assert.ok(html.includes("if (w.type === 'activity_log')"));
+  assert.ok(html.includes('data-testid="runtime-activity-log"'));
+  assert.ok(html.includes('data-testid="runtime-prompt-dialog"'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
+test('v2.75: On Variable Change Trigger, Chance Branch, Deduplicate Array, Clear Dictionary, Set Language, Delete Save Slot, Between/Starts/Ends Conditions & Divider/Callout Widgets', () => {
+  assert.equal(ENGINE_VERSION, '2.75.0');
+  const latestEn = getLatestEngineChangelog(3, 'en');
+  const latestId = getLatestEngineChangelog(3, 'id');
+  assert.equal(latestEn[0].version, '2.75.0');
+  assert.ok(latestEn[0].title.includes('On Variable Change'));
+  assert.ok((latestId[0].titleId ?? '').includes('Trigger Saat Variabel Berubah'));
+
+  // 1. Pure helpers: isNumberBetweenRange, clampChancePercent, deduplicateArrayRecords
+  assert.equal(isNumberBetweenRange(85, '80..100'), true);
+  assert.equal(isNumberBetweenRange(80, '80..100'), true);
+  assert.equal(isNumberBetweenRange(100, '80..100'), true);
+  assert.equal(isNumberBetweenRange(79, '80..100'), false);
+  assert.equal(isNumberBetweenRange(5, '10,0'), true);
+  assert.equal(isNumberBetweenRange(-5, '-10..10'), true);
+  assert.equal(isNumberBetweenRange(-15, '-10 - 10'), false);
+  assert.equal(isNumberBetweenRange('notnum', '1..10'), false);
+
+  assert.equal(clampChancePercent(45), 45);
+  assert.equal(clampChancePercent(-20), 0);
+  assert.equal(clampChancePercent(150), 100);
+  assert.equal(clampChancePercent('abc'), 0);
+
+  const dupItems = [
+    { id: 'a1', name: 'Sword', lv: 1 },
+    { id: 'a2', name: 'Shield', lv: 1 },
+    { id: 'a1', name: 'Sword+', lv: 2 },
+  ];
+  assert.deepEqual(
+    deduplicateArrayRecords(dupItems, 'id', 'first').map((r) => `${r.id}:${r.lv}`),
+    ['a1:1', 'a2:1'],
+  );
+  assert.deepEqual(
+    deduplicateArrayRecords(dupItems, 'id', 'last').map((r) => `${r.id}:${r.lv}`),
+    ['a2:1', 'a1:2'],
+  );
+
+  // 2. Engine execution: on_variable_change auto-chaining, chance_branch, deduplicate_array, clear_dictionary, set_language, delete_save_slot, 3 new conditions
+  const project = createDefaultProject();
+  project.data.variables.hp = 100;
+  project.data.variables.critRate = 75;
+  project.data.variables.heroTitle = 'Captain Nova';
+  project.data.variables.lastChangedInfo = '';
+  project.data.variables.rollOutcome = '';
+  project.data.arrays.inventory = [
+    { id: 'i1', name: 'Potion', tier: 1 },
+    { id: 'i2', name: 'Elixir', tier: 1 },
+    { id: 'i1', name: 'Potion', tier: 2 },
+  ];
+  project.data.dictionaries.tempFlags = { visitedTown: true, bossAlert: true };
+  project.localization = {
+    defaultLang: 'en',
+    languages: [
+      { code: 'en', label: 'English' },
+      { code: 'id', label: 'Bahasa Indonesia' },
+    ],
+    entries: {
+      greeting: { en: 'Hello!', id: 'Halo!' },
+    },
+  };
+  project.globalEvents = [
+    {
+      id: 'ev_watch_hp',
+      name: 'Watch HP Drop',
+      enabled: true,
+      trigger: { type: 'on_variable_change', variablePath: 'variables.hp' },
+      conditions: [
+        { id: 'c_hp_low', leftPath: 'variables.hp', operator: 'between', rightValue: '0..20' },
+      ],
+      actions: [
+        {
+          id: 'a_log_hp',
+          type: 'set_value',
+          targetPath: 'variables.lastChangedInfo',
+          valueExpr: '{{@changedVar}}:{{@previousValue}}->{{@newValue}}',
+        },
+      ],
+    },
+    {
+      id: 'ev_crit_hit',
+      name: 'Crit Success',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'CritHit' },
+      conditions: [],
+      actions: [{ id: 'a_crit', type: 'set_value', targetPath: 'variables.rollOutcome', valueExpr: 'CRIT' }],
+    },
+    {
+      id: 'ev_crit_miss',
+      name: 'Crit Fail',
+      enabled: true,
+      trigger: { type: 'on_custom_event', eventName: 'CritMiss' },
+      conditions: [],
+      actions: [{ id: 'a_miss', type: 'set_value', targetPath: 'variables.rollOutcome', valueExpr: 'MISS' }],
+    },
+  ];
+  project.scenes[0].events.push({
+    id: 'ev_take_hit',
+    name: 'Take Heavy Hit',
+    enabled: true,
+    trigger: { type: 'on_custom_event', eventName: 'TakeHeavyHit' },
+    conditions: [],
+    actions: [{ id: 'a_sub_hp', type: 'add_number', targetPath: 'variables.hp', deltaExpr: '-90' }],
+  });
+
+  let state = createInitialRuntimeState(project);
+
+  // 2a. Trigger TakeHeavyHit -> hp 100 -> 10 -> triggers on_variable_change with between 0..20!
+  const hpRes = triggerAllEvents(
+    project.scenes[0].events,
+    project.globalEvents,
+    'on_custom_event',
+    { eventName: 'TakeHeavyHit' },
+    state,
+    project,
+  );
+  state = hpRes.nextState;
+  assert.equal(state.data.variables.hp, 10);
+  assert.equal(state.data.variables.lastChangedInfo, 'variables.hp:100->10');
+
+  // 2b. starts_with, ends_with, between conditions
+  assert.equal(
+    evaluateConditions(
+      [
+        { id: 'sw', leftPath: 'variables.heroTitle', operator: 'starts_with', rightValue: 'captain' },
+        { id: 'ew', leftPath: 'variables.heroTitle', operator: 'ends_with', rightValue: 'NOVA' },
+        { id: 'bt', leftPath: 'variables.hp', operator: 'between', rightValue: '5..15' },
+      ],
+      state,
+      project,
+    ),
+    true,
+  );
+  assert.equal(
+    evaluateConditions(
+      [{ id: 'sw2', leftPath: 'variables.heroTitle', operator: 'starts_with', rightValue: 'admiral' }],
+      state,
+      project,
+    ),
+    false,
+  );
+
+  // 2c. chance_branch deterministic rng (0.2 < 0.75 -> CritHit; 0.9 >= 0.75 -> CritMiss)
+  const hitRes = executeEventActions(
+    [{ id: 'ch1', type: 'chance_branch', chancePctExpr: '{{variables.critRate}}', eventName: 'CritHit', failEventName: 'CritMiss' }],
+    state,
+    project,
+    project.scenes[0].events,
+    undefined,
+    0,
+    () => 0.2,
+  );
+  assert.equal(hitRes.nextState.data.variables.rollOutcome, 'CRIT');
+
+  const missRes = executeEventActions(
+    [{ id: 'ch2', type: 'chance_branch', chancePctExpr: '{{variables.critRate}}', eventName: 'CritHit', failEventName: 'CritMiss' }],
+    state,
+    project,
+    project.scenes[0].events,
+    undefined,
+    0,
+    () => 0.9,
+  );
+  assert.equal(missRes.nextState.data.variables.rollOutcome, 'MISS');
+
+  // 2d. deduplicate_array, clear_dictionary, set_language, delete_save_slot (slot & auto-save)
+  const dataSysRes = executeEventActions(
+    [
+      { id: 'dd1', type: 'deduplicate_array', arrayName: 'inventory', matchField: 'id', dedupeKeep: 'last' },
+      { id: 'cd1', type: 'clear_dictionary', dictName: 'tempFlags' },
+      { id: 'sl1', type: 'set_language', languageCode: 'id' },
+      { id: 'ds1', type: 'delete_save_slot', slotId: 2 },
+      { id: 'ds0', type: 'delete_save_slot', slotId: 0 },
+    ],
+    state,
+    project,
+    project.scenes[0].events,
+  );
+  state = dataSysRes.nextState;
+  assert.deepEqual(state.data.arrays.inventory.map((r) => `${r.id}:${r.tier}`), ['i2:1', 'i1:2']);
+  assert.deepEqual(state.data.dictionaries.tempFlags, {});
+  assert.equal(state.settings.language, 'id');
+  assert.equal(resolveTemplateString('{{t:greeting}}', state, project), 'Halo!');
+  assert.equal(dataSysRes.deleteSlotId, 2);
+  assert.equal(dataSysRes.deleteAutoSave, true);
+
+  // 3. Divider & Callout widgets registered in WIDGET_CATALOG + HTML5 Export parity & valid JS
+  assert.ok(WIDGET_CATALOG.some((w) => w.type === 'divider'));
+  assert.ok(WIDGET_CATALOG.some((w) => w.type === 'callout'));
+  project.scenes[0].widgets.push(
+    {
+      id: 'w_div_1',
+      type: 'divider',
+      name: 'Chapter Break',
+      props: { dividerLabel: 'Chapter {{variables.hp}}', dividerStyle: 'dashed', visible: true },
+    },
+    {
+      id: 'w_cal_1',
+      type: 'callout',
+      name: 'Quest Alert',
+      props: { calloutTone: 'warning', calloutTitle: 'Low HP Warning', text: 'HP is {{variables.hp}}!', visible: true },
+    },
+  );
+  const html = generateStandaloneHtml(project);
+  assert.ok(html.includes("if (c === '@changedVar')"));
+  assert.ok(html.includes("if (c.operator === 'starts_with')"));
+  assert.ok(html.includes("if (c.operator === 'ends_with')"));
+  assert.ok(html.includes("if (c.operator === 'between')"));
+  assert.ok(html.includes("if (a.type === 'chance_branch'"));
+  assert.ok(html.includes("if (a.type === 'deduplicate_array'"));
+  assert.ok(html.includes("if (a.type === 'clear_dictionary'"));
+  assert.ok(html.includes("if (a.type === 'set_language')"));
+  assert.ok(html.includes("if (a.type === 'delete_save_slot')"));
+  assert.ok(html.includes("if (triggerType === 'on_variable_change')"));
+  assert.ok(html.includes("if (w.type === 'divider')"));
+  assert.ok(html.includes("if (w.type === 'callout')"));
+  assert.ok(html.includes('data-testid="runtime-divider"'));
+  assert.ok(html.includes('data-testid="runtime-callout"'));
+  const htmlScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(htmlScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(htmlScripts[htmlScripts.length - 1][1]));
+});
+
+
 
 
 

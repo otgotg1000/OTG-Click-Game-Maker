@@ -143,6 +143,11 @@ export function InsertVariableButton({
           { group: 'Event Syntax', label: 'Selected Choice Value', token: '@choiceValue', preview: 'Choice' },
           { group: 'Event Syntax', label: 'Selected Choice Label', token: '@choiceLabel', preview: 'Choice' },
           { group: 'Event Syntax', label: 'Clicked Hotspot ID', token: '@hotspotId', preview: 'Map' },
+          { group: 'Event Syntax', label: 'Unlocked Achievement ID', token: '@achievementId', preview: 'Achievement' },
+          { group: 'Event Syntax', label: 'Unlocked Achievement Title', token: '@achievementTitle', preview: 'Achievement' },
+          { group: 'Event Syntax', label: 'Changed Variable Path', token: '@changedVar', preview: 'Var change' },
+          { group: 'Event Syntax', label: 'Variable Previous Value', token: '@previousValue', preview: 'Var change' },
+          { group: 'Event Syntax', label: 'Variable New Value', token: '@newValue', preview: 'Var change' },
           { group: 'Event Syntax', label: 'Loop Current Item', token: '@item', preview: 'Loop' },
         );
       } else {
@@ -156,6 +161,11 @@ export function InsertVariableButton({
           { group: 'Event Syntax', label: 'Choice Label', token: '{{@choiceLabel}}', preview: 'Choice click' },
           { group: 'Event Syntax', label: 'Choice Value', token: '{{@choiceValue}}', preview: 'Choice click' },
           { group: 'Event Syntax', label: 'Hotspot Label', token: '{{@hotspotLabel}}', preview: 'Image map' },
+          { group: 'Event Syntax', label: 'Unlocked Achievement ID', token: '{{@achievementId}}', preview: 'Achievement' },
+          { group: 'Event Syntax', label: 'Unlocked Achievement Title', token: '{{@achievementTitle}}', preview: 'Achievement' },
+          { group: 'Event Syntax', label: 'Changed Variable Path', token: '{{@changedVar}}', preview: 'Var change' },
+          { group: 'Event Syntax', label: 'Variable Previous Value', token: '{{@previousValue}}', preview: 'Var change' },
+          { group: 'Event Syntax', label: 'Variable New Value', token: '{{@newValue}}', preview: 'Var change' },
           {
             group: 'Event Syntax',
             label: 'Dynamic Dictionary Lookup',

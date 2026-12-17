@@ -1,6 +1,6 @@
-export const ENGINE_VERSION = '2.73.0';
-export const ENGINE_SHORT_VERSION = 'v2.73';
-export const ENGINE_RELEASE_SUMMARY = 'Filter & Bulk Remove Array Rows, Toggle Boolean, Scroll to Widget, Copy to Clipboard, Control Countdown & Multi-Line Text Area';
+export const ENGINE_VERSION = '2.75.0';
+export const ENGINE_SHORT_VERSION = 'v2.75';
+export const ENGINE_RELEASE_SUMMARY = 'On Variable Change Trigger, Probability Chance Branch, Deduplicate Array & Clear Dictionary, Switch Language & Delete Save Slot Actions, Between / Starts / Ends Conditions & Divider / Callout Widgets';
 export const ENGINE_RELEASE_LABEL = `${ENGINE_SHORT_VERSION} · ${ENGINE_RELEASE_SUMMARY}`;
 
 export const ENGINE_LAST_SEEN_VERSION_KEY = 'otg_engine_last_seen_version_v1';
@@ -106,6 +106,50 @@ export function getEngineUpdateModalCopy(
 }
 
 export const ENGINE_CHANGELOG: EngineChangelogEntry[] = [
+  {
+    version: '2.75.0',
+    shortVersion: 'v2.75',
+    title: 'On Variable Change Trigger, Probability Chance Branch, Deduplicate Array & Clear Dictionary, Switch Language & Delete Save Slot Actions, Between / Starts / Ends Conditions & Divider / Callout Widgets',
+    titleId: 'Trigger Saat Variabel Berubah, Cabang Peluang (%), Hapus Duplikat Array & Kosongkan Dictionary, Ganti Bahasa & Hapus Save Slot, Kondisi Between/Starts/Ends & Widget Divider / Callout',
+    highlights: [
+      'New Trigger — When Variable Changes (Reactive Watcher): automatically watch any variable (e.g. variables.hp or Any Variable) and react with {{@changedVar}}, {{@previousValue}}, and {{@newValue}}—ideal for instant Game Over on HP <= 0, auto level-ups, or live stat alerts.',
+      'New Action — Probability Chance Roll (% → Success / Fail Event): roll any static or variable percentage (e.g. {{variables.critRate}}%) and immediately trigger a Success or Fail custom event for critical hits, persuasion checks, and drop rates.',
+      'New Data Actions — Deduplicate Array & Clear Dictionary: remove duplicate records by any key field (keep first or latest occurrence) and wipe all keys from a dictionary in a single step.',
+      'New System Actions — Switch Game Language & Delete Save Slot / Clear Auto-Save: let players toggle localization languages from any button or event, and erase any Save Slot (1–12) or Auto-Save slot (0) for permadeath or checkpoint resets.',
+      '3 New Condition Operators — Between (min..max), Starts With & Ends With: check numeric ranges like 80..100 or -10..10 and case-insensitive text prefixes/suffixes across Event Sheets, widget visibility, disabled rules, choices, and achievements.',
+      '2 New Basic Widgets — Section Divider (Labeled) & Callout / Alert Box: add clean solid/dashed/dotted section rules with optional centered labels and color-coded Info/Success/Warning/Danger callout banners with full Playtest and HTML5 Export parity.',
+    ],
+    highlightsId: [
+      'Trigger Baru — Saat Variabel Berubah (Reactive Watcher): pantau perubahan variabel apa pun (mis. variables.hp atau Semua Variabel) secara otomatis dengan token {{@changedVar}}, {{@previousValue}}, dan {{@newValue}}—cocok untuk Game Over otomatis saat HP <= 0 atau naik level instan.',
+      'Aksi Baru — Cabang Peluang (% → Event Sukses / Gagal): undi persentase tetap atau dinamis (mis. {{variables.critRate}}%) lalu langsung picu custom event Sukses atau Gagal untuk critical hit, peluang gacha, atau negosiasi.',
+      'Aksi Data Baru — Hapus Duplikat Array & Kosongkan Dictionary: bersihkan data ganda berdasarkan field unik (simpan yang pertama atau terbaru) serta hapus semua key dictionary dalam satu langkah.',
+      'Aksi Sistem Baru — Ganti Bahasa Game & Hapus Save Slot / Auto-Save: ubah bahasa lokalisasi langsung dari tombol/event apa pun, serta hapus Save Slot (1–12) atau Auto-Save (0) untuk mode permadeath atau reset checkpoint.',
+      '3 Operator Kondisi Baru — Between (min..max), Starts With & Ends With: cek rentang angka seperti 80..100 atau -10..10 serta awalan/akhiran teks di Event Sheet, visibilitas widget, tombol nonaktif, pilihan, dan achievement.',
+      '2 Widget Dasar Baru — Section Divider (Berlabel) & Callout / Alert Box: tambahkan garis pemisah solid/dashed/dotted dengan label tengah opsional serta kotak informasi Info/Success/Warning/Danger lengkap di Studio, Playtest, dan Export HTML5.',
+    ],
+  },
+  {
+    version: '2.74.0',
+    shortVersion: 'v2.74',
+    title: 'Ask Text Input Popup, Slice Array, Transform Text / Join Array, New Conditions, On Game Start & Achievement Triggers & Activity Feed Widget',
+    titleId: 'Popup Input Teks, Potong Array (Slice), Ubah Teks / Gabung Array, Kondisi Baru, Trigger Game Start & Achievement & Widget Activity Feed',
+    highlights: [
+      'New Action — Ask Text Input Popup (Prompt & Save to Variable): display a themed text input dialog (zero browser prompt()), save the player answer directly to a variable or @inputValue, and continue remaining actions—perfect for naming agencies, redeeming gift codes, or renaming characters.',
+      'New Action — Slice / Trim Array (First N / Last N / Range): keep the Top N leaderboard entries, trim activity logs to the latest N rows, or slice any start+count range in-place or into a new destination array.',
+      'New Action — Transform Text / Join Array into Text: convert text to UPPERCASE, lowercase, Title Case, trim spaces, find & replace, or join any array field into a formatted string (e.g. "Luna, Kai, Sora").',
+      '4 New Condition Operators: check if an array has (or lacks) any item matching field=value, check if a dictionary is missing a key, or check whether a specific achievement ID is unlocked across Event Sheets, widget visibility, disabled rules, and choices.',
+      '2 New Event Triggers — When New Game Starts (Runs Once) & When Achievement is Unlocked: run initialization once on fresh start/reset (never re-firing on save load), and automatically chain bonus rewards, confetti, or news entries with {{@achievementId}} and {{@achievementTitle}} whenever any achievement unlocks.',
+      'New Widget — Activity Feed / News Log: scrollable timeline feed with accent rail, tag badges, timestamps, newest-first ordering, and support for either custom arrays or the built-in game history log across Studio, Playtest, and HTML5 Export.',
+    ],
+    highlightsId: [
+      'Aksi Baru — Popup Input Teks (Prompt & Simpan ke Variabel): tampilkan dialog ketik teks bertema game (tanpa prompt() bawaan browser), simpan jawaban pemain langsung ke variabel atau @inputValue, lalu lanjutkan aksi di bawahnya—cocok untuk ganti nama, kode redeem, atau nama karakter.',
+      'Aksi Baru — Potong Array / Slice (First N / Last N / Rentang): ambil Top N klasemen, batasi log aktivitas ke N entri terbaru, atau ambil rentang indeks tertentu secara langsung maupun ke array tujuan baru.',
+      'Aksi Baru — Ubah Teks / Gabung Array ke Teks: ubah teks ke HURUF BESAR, huruf kecil, Kapital Awal Kata, rapikan spasi, cari & ganti teks, atau gabungkan isi field array menjadi teks rapi (mis. "Luna, Kai, Sora").',
+      '4 Operator Kondisi Baru: cek apakah array memiliki (atau tidak memiliki) item dengan field=value tertentu, cek dictionary tidak memiliki key, atau cek apakah sebuah Achievement sudah terbuka di Event Sheet, visibilitas widget, maupun pilihan.',
+      '2 Trigger Event Baru — Saat Game Baru Dimulai (Sekali) & Saat Achievement Terbuka: jalankan inisialisasi sekali saja saat game baru/reset (tidak terulang saat load save), serta otomatis memicu hadiah bonus atau log berita dengan {{@achievementId}} dan {{@achievementTitle}} saat achievement terbuka.',
+      'Widget Baru — Activity Feed / Log Berita: tampilan linimasa scrollable dengan titik aksen, lencana tag, waktu, urutan terbaru di atas, dan pilihan sumber data dari array kustom maupun riwayat game bawaan di Studio, Playtest, dan Export HTML5.',
+    ],
+  },
   {
     version: '2.73.0',
     shortVersion: 'v2.73',

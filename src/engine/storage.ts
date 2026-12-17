@@ -629,6 +629,16 @@ export function deleteSaveSlot(slotId: number, project: GameProject): Array<Save
   return slots;
 }
 
+export function clearAutoSaveSlot(project: GameProject): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(`${AUTOSAVE_STORAGE_PREFIX}${project.id}`);
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export function exportSaveSlotsJson(slots: Array<SaveSlot | null>, project: GameProject): string {
   return JSON.stringify(
     {

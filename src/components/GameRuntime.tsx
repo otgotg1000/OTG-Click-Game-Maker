@@ -156,6 +156,7 @@ import type {
   OfflineProgressResult,
 } from '../engine/logic';
 import {
+  clearAutoSaveSlot,
   createPlaytestCheckpoint,
   deletePlaytestCheckpoint,
   deleteSaveSlot,
@@ -688,6 +689,16 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     onConfirm: () => void;
     onCancel?: () => void;
   } | null>(null);
+  const [activePrompt, setActivePrompt] = useState<{
+    title: string;
+    message: string;
+    placeholder: string;
+    okLabel: string;
+    cancelLabel: string;
+    onSubmit: (val: string) => void;
+    onCancel?: () => void;
+  } | null>(null);
+  const [promptInputValue, setPromptInputValue] = useState<string>('');
   const [localInputValues, setLocalInputValues] = useState<Record<string, string>>({});
   const [openSelectWidgetId, setOpenSelectWidgetId] = useState<string | null>(null);
   const [widgetSearchQueries, setWidgetSearchQueries] = useState<Record<string, string>>({});
@@ -732,6 +743,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
   const enteredNativeFullscreenRef = useRef<boolean>(false);
 
   const lastSceneEnteredRef = useRef<string | null>(null);
+  const gameStartFiredRef = useRef<boolean>(false);
   const lastDialogueBoxLineRef = useRef<Record<string, string>>({});
   const pendingWaitTimersRef = useRef<number[]>([]);
   const lastPointerPctRef = useRef<{ xPct: number; yPct: number }>({ xPct: 50, yPct: 42 });
@@ -985,6 +997,7 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       if (res.resetGame) {
         clearPendingWaitTimers();
         lastSceneEnteredRef.current = null;
+        gameStartFiredRef.current = false;
         lastDialogueBoxLineRef.current = {};
       }
 
@@ -1182,6 +1195,15 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
         writeAutoSaveSlot(res.nextState, project);
       }
 
+      if (res.deleteSlotId) {
+        const updated = deleteSaveSlot(res.deleteSlotId, project);
+        setSaveSlots(updated);
+      }
+
+      if (res.deleteAutoSave) {
+        clearAutoSaveSlot(project);
+      }
+
       if (res.loadSlotId) {
         const slot = loadSaveSlots(project)[res.loadSlotId - 1];
         if (slot?.state) {
@@ -1282,6 +1304,54 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
           },
         });
       }
+
+      if (res.pendingPrompt) {
+        const pp = res.pendingPrompt;
+        setPromptInputValue(pp.defaultValue);
+        setActivePrompt({
+          title: pp.title,
+          message: pp.message,
+          placeholder: pp.placeholder,
+          okLabel: pp.okLabel,
+          cancelLabel: pp.cancelLabel,
+          onSubmit: (typedVal: string) => {
+            setActivePrompt(null);
+            const updatedState = pp.targetPath
+              ? setPathValue(stateRef.current, pp.targetPath, typedVal)
+              : stateRef.current;
+            stateRef.current = updatedState;
+            setState(updatedState);
+            const nextRes = executeEventActions(
+              pp.remainingActions,
+              updatedState,
+              project,
+              sceneEvents,
+              { ...pp.ctx, inputValue: typedVal },
+              0,
+              Math.random,
+              { eventName: pp.eventName, scope: pp.scope },
+            );
+            processExecutionResult(nextRes, sceneEvents);
+          },
+          onCancel: () => {
+            setActivePrompt(null);
+            if (pp.cancelEventName) {
+              const curSc =
+                project.scenes.find((s) => s.id === stateRef.current.currentSceneId) ?? project.scenes[0];
+              const cancelRes = triggerAllEvents(
+                curSc?.events ?? [],
+                project.globalEvents ?? [],
+                'on_custom_event',
+                { eventName: pp.cancelEventName },
+                stateRef.current,
+                project,
+                pp.ctx,
+              );
+              processExecutionResult(cancelRes, curSc?.events ?? []);
+            }
+          },
+        });
+      }
     },
     [project, clearPendingWaitTimers],
   );
@@ -1336,9 +1406,36 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     };
   }, [clearPendingWaitTimers]);
 
-  // Trigger on_scene_start events when scene changes
+  // Trigger on_game_start (once per fresh game/reset) & on_scene_start events when scene changes
   useEffect(() => {
     if (!currentScene) return;
+
+    if (!gameStartFiredRef.current) {
+      gameStartFiredRef.current = true;
+      const startRes = triggerAllEvents(
+        currentScene.events,
+        project.globalEvents ?? [],
+        'on_game_start',
+        {},
+        stateRef.current,
+        project,
+      );
+      if (
+        startRes.nextState !== stateRef.current ||
+        startRes.notices.length > 0 ||
+        startRes.traces.length > 0 ||
+        startRes.audioCommand ||
+        startRes.delayedContinuations.length > 0 ||
+        Boolean(startRes.pendingConfirm) ||
+        Boolean(startRes.pendingPrompt)
+      ) {
+        processExecutionResult(startRes, currentScene.events);
+        if (startRes.nextState.currentSceneId !== currentScene.id) {
+          return;
+        }
+      }
+    }
+
     if (lastSceneEnteredRef.current === currentScene.id) return;
     lastSceneEnteredRef.current = currentScene.id;
 
@@ -1356,7 +1453,8 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       res.traces.length > 0 ||
       res.audioCommand ||
       res.delayedContinuations.length > 0 ||
-      Boolean(res.pendingConfirm)
+      Boolean(res.pendingConfirm) ||
+      Boolean(res.pendingPrompt)
     ) {
       processExecutionResult(res, currentScene.events);
     }
@@ -1706,12 +1804,14 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
     clearPendingWaitTimers();
     audioEngine.stop();
     lastSceneEnteredRef.current = null;
+    gameStartFiredRef.current = false;
     const fresh = createInitialRuntimeState(project);
     stateRef.current = fresh;
     setState(fresh);
     setLocalInputValues({});
     setOpenSelectWidgetId(null);
     setActiveConfirm(null);
+    setActivePrompt(null);
     setTraces([]);
     setNotice('Playtest state reset to initial project data.');
   };
@@ -2375,6 +2475,95 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               style={p.borderColor ? { borderTopColor: p.borderColor } : undefined}
             />
           )}
+        </div>
+      );
+    }
+
+    if (widget.type === 'divider') {
+      const lineStyle = p.dividerStyle ?? 'solid';
+      const label = resolveTemplateString(p.dividerLabel, state, project).trim();
+      const lineColor = p.borderColor || 'rgba(148, 163, 184, 0.45)';
+      return (
+        <div
+          data-testid="runtime-divider"
+          className="w-full flex items-center gap-3 py-2"
+          style={customStyle}
+          role="separator"
+          aria-label={label || undefined}
+        >
+          <div
+            className="flex-1"
+            style={{ borderTopWidth: 1, borderTopStyle: lineStyle, borderTopColor: lineColor }}
+          />
+          {label && (
+            <span
+              className="text-xs font-bold uppercase tracking-wider shrink-0"
+              style={{ color: p.textColor || theme.textColor, opacity: p.textColor ? 1 : 0.72 }}
+            >
+              {label}
+            </span>
+          )}
+          {label && (
+            <div
+              className="flex-1"
+              style={{ borderTopWidth: 1, borderTopStyle: lineStyle, borderTopColor: lineColor }}
+            />
+          )}
+        </div>
+      );
+    }
+
+    if (widget.type === 'callout') {
+      const tone = p.calloutTone ?? 'info';
+      const palette =
+        tone === 'success'
+          ? { accent: '#16a34a', bg: 'rgba(22, 163, 74, 0.10)', border: 'rgba(22, 163, 74, 0.35)', icon: '✓' }
+          : tone === 'warning'
+            ? { accent: '#d97706', bg: 'rgba(217, 119, 6, 0.12)', border: 'rgba(217, 119, 6, 0.40)', icon: '!' }
+            : tone === 'danger'
+              ? { accent: '#dc2626', bg: 'rgba(220, 38, 38, 0.10)', border: 'rgba(220, 38, 38, 0.35)', icon: '✕' }
+              : { accent: '#2563eb', bg: 'rgba(37, 99, 235, 0.10)', border: 'rgba(37, 99, 235, 0.35)', icon: 'i' };
+      const titleText = resolveTemplateString(p.calloutTitle, state, project).trim();
+      const bodyText = resolveTemplateString(p.text, state, project);
+      return (
+        <div
+          data-testid="runtime-callout"
+          data-callout-tone={tone}
+          role="note"
+          className="w-full rounded-lg px-4 py-3 flex items-start gap-3 text-left"
+          style={{
+            backgroundColor: p.bgColor || palette.bg,
+            border: `1px solid ${p.borderColor || palette.border}`,
+            borderLeftWidth: 4,
+            borderLeftColor: p.borderColor || palette.accent,
+            ...customStyle,
+          }}
+        >
+          <span
+            className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+            style={{ backgroundColor: palette.accent }}
+            aria-hidden="true"
+          >
+            {palette.icon}
+          </span>
+          <div className="min-w-0 flex-1 space-y-1">
+            {titleText && (
+              <div
+                className="text-sm font-bold leading-snug"
+                style={{ color: p.textColor || palette.accent }}
+              >
+                {titleText}
+              </div>
+            )}
+            {bodyText && (
+              <div
+                className="text-sm leading-relaxed whitespace-pre-line"
+                style={{ color: p.textColor || theme.textColor }}
+              >
+                {bodyText}
+              </div>
+            )}
+          </div>
         </div>
       );
     }
@@ -6365,6 +6554,125 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
       );
     }
 
+    // ---- ACTIVITY FEED / NEWS LOG ----
+    if (widget.type === 'activity_log') {
+      const dsRaw = (p.dataSource || '').trim();
+      const newestFirst = p.logNewestFirst !== false;
+      const maxEntries = Math.max(1, Number(p.maxItems ?? 20) || 20);
+      const maxH = Math.max(100, Number(p.maxHeight ?? 240) || 240);
+      const titleKey = p.itemTitleKey || 'title';
+      const subKey = p.itemSubtitleKey || 'detail';
+      const badgeKey = p.itemBadgeKey || 'tag';
+      const tsKey = p.logTimestampKey || 'date';
+
+      interface LogRowView {
+        id: string;
+        title: string;
+        detail: string;
+        tag: string;
+        ts: string;
+      }
+
+      let rows: LogRowView[] = [];
+      if (dsRaw) {
+        const arrVal = resolvePathValue(dsRaw, state, project);
+        const list = Array.isArray(arrVal) ? arrVal : [];
+        const ordered = newestFirst ? [...list].reverse() : list;
+        rows = ordered.slice(0, maxEntries).map((item, idx) => {
+          const rec = (item && typeof item === 'object' ? item : { title: String(item ?? '') }) as Record<
+            string,
+            unknown
+          >;
+          return {
+            id: String(rec.id ?? idx),
+            title: String(rec[titleKey] ?? rec.text ?? rec.name ?? ''),
+            detail: String(rec[subKey] ?? ''),
+            tag: String(rec[badgeKey] ?? ''),
+            ts: String(rec[tsKey] ?? ''),
+          };
+        });
+      } else {
+        const list = state.historyLog ?? [];
+        const ordered = newestFirst ? [...list].reverse() : list;
+        rows = ordered.slice(0, maxEntries).map((h) => ({
+          id: h.id,
+          title: h.speaker ? `${h.speaker}: ${h.text}` : h.text,
+          detail: h.sceneName ? `Scene: ${h.sceneName}` : '',
+          tag: h.kind === 'achievement' ? 'Achievement' : h.kind === 'dialogue' ? 'Dialogue' : 'Event',
+          ts: h.timestamp,
+        }));
+      }
+
+      return (
+        <div
+          data-testid="runtime-activity-log"
+          className={`w-full rounded-xl border p-4 space-y-3 ${animClass}`}
+          style={{
+            backgroundColor: theme.surfaceColor,
+            color: theme.textColor,
+            borderColor: themeBorder,
+            borderRadius: themeRadius,
+            ...themeGlassSurface,
+            ...customStyle,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} aria-hidden="true" />
+              <span className="text-sm font-bold">
+                {resolveTemplateString(p.fieldLabel || widget.name || 'Activity Log', state, project)}
+              </span>
+            </div>
+            <span className="text-[11px] font-mono opacity-65 tabular-nums">{rows.length}</span>
+          </div>
+          <div
+            className="overflow-y-auto pl-2 pr-1"
+            style={{ maxHeight: `${maxH}px` }}
+          >
+            {rows.length === 0 ? (
+              <div className="py-5 text-center text-xs opacity-60">
+                {resolveTemplateString(p.emptyText || 'No activity recorded yet.', state, project)}
+              </div>
+            ) : (
+              <div
+                className="relative pl-4 border-l-2 space-y-2.5"
+                style={{ borderColor: themeBorder }}
+              >
+                {rows.map((row) => (
+                  <div key={row.id} className="relative" data-testid="runtime-activity-log-entry">
+                    <span
+                      className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full"
+                      style={{
+                        backgroundColor: theme.accentColor,
+                        boxShadow: `0 0 0 2px ${theme.surfaceColor}`,
+                      }}
+                    />
+                    <div className="flex items-start justify-between gap-2 text-xs">
+                      <span className="font-semibold leading-snug">{row.title}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {row.tag && (
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                            style={{ backgroundColor: themeAccentSoft, color: theme.accentColor }}
+                          >
+                            {row.tag}
+                          </span>
+                        )}
+                        {row.ts && <span className="text-[10px] font-mono opacity-60">{row.ts}</span>}
+                      </div>
+                    </div>
+                    {row.detail && (
+                      <div className="text-[11px] opacity-75 leading-relaxed mt-0.5">{row.detail}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     // ---- ACHIEVEMENTS & QUESTS GALLERY ----
     if (widget.type === 'achievements_list') {
       const allAchievements = project.achievements ?? [];
@@ -9698,6 +10006,84 @@ export function GameRuntime({ project, initialSceneId, onClose }: GameRuntimePro
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {activePrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="runtime-prompt-title"
+          data-testid="runtime-prompt-dialog"
+          className="fixed inset-0 z-[106] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              activePrompt.onSubmit(promptInputValue);
+            }}
+            style={{
+              backgroundColor: theme.surfaceColor,
+              color: theme.textColor,
+              borderColor: themeBorder,
+              borderRadius: themeRadius,
+            }}
+            className="w-full max-w-sm border p-6 shadow-2xl space-y-4"
+          >
+            <div className="space-y-1.5 text-center">
+              <h3 id="runtime-prompt-title" className="font-display text-lg font-bold">
+                {activePrompt.title}
+              </h3>
+              {activePrompt.message && (
+                <p className="text-xs opacity-85 leading-relaxed whitespace-pre-wrap">
+                  {activePrompt.message}
+                </p>
+              )}
+            </div>
+            <input
+              type="text"
+              autoFocus
+              aria-label={activePrompt.title}
+              data-testid="runtime-prompt-input"
+              value={promptInputValue}
+              onChange={(e) => setPromptInputValue(e.target.value)}
+              placeholder={activePrompt.placeholder}
+              style={{
+                borderColor: themeBorder,
+                backgroundColor: isDarkTheme ? 'rgba(15,23,42,0.7)' : 'rgba(255,255,255,0.9)',
+                color: theme.textColor,
+              }}
+              className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:ring-2"
+            />
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="runtime-prompt-cancel"
+                onClick={() => {
+                  if (activePrompt.onCancel) activePrompt.onCancel();
+                  else setActivePrompt(null);
+                }}
+                style={{
+                  borderColor: themeBorder,
+                  color: theme.textColor,
+                }}
+                className="py-2.5 px-4 rounded-xl border text-xs font-semibold hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                {activePrompt.cancelLabel}
+              </button>
+              <button
+                type="submit"
+                data-testid="runtime-prompt-ok"
+                style={{
+                  backgroundColor: theme.accentColor,
+                  color: accentInk,
+                }}
+                className="py-2.5 px-4 rounded-xl text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                {activePrompt.okLabel}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
